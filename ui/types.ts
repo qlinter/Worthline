@@ -1,0 +1,250 @@
+export type Scope = 'main' | 'edu' | 'family'
+export type Page =
+  'overview' | 'accounts' | 'review' | 'activity' | 'special' | 'history' | 'markets' | 'data'
+export type Modal =
+  | { type: 'position'; id?: string; category?: string }
+  | { type: 'detail'; id: string }
+  | { type: 'event'; kind?: string; src?: string; dst?: string }
+  | { type: 'payment' }
+  | { type: 'goals' }
+  | { type: 'price'; symbol?: string; date?: string; quote?: Quote }
+  | { type: 'backup' }
+  | { type: 'restore' }
+  | { type: 'export'; id?: string }
+  | { type: 'import' }
+  | { type: 'batch'; id: string }
+  | { type: 'snapshot'; id: string }
+  | { type: 'privacy' }
+  | { type: 'lock' }
+export type Position = {
+  id: string
+  name: string
+  category: string
+  unit: string
+  book: Scope
+  region: string
+  use: string
+  share: string
+  due: string
+  institution: string
+  cost: string
+  equity: string
+  network: string
+  note: string
+  renew: boolean
+  certain: boolean
+  start: string
+  source: string
+  closed?: string
+  origin?: string
+  pendingOwner?: boolean
+}
+export type Line = Position & {
+  checked: string
+  actual: string
+  basis: string
+  value: string
+  base: string
+  price: string | null
+  fx: string | null
+  portion: string
+  required: string[]
+  missing: string[]
+  stale: string[]
+  sign: number
+  cny: string | null
+  free: string
+  transit?: boolean
+  observation: string
+}
+export type Quote = {
+  symbol: string
+  unit: string
+  price: string
+  source: string
+  at: string
+  received: string
+  kind: string
+  path: string
+  historical: boolean
+  stale: boolean
+  on: string
+  until?: string
+  batch?: string
+  cached?: boolean
+}
+export type View = {
+  on: string
+  scope: Scope
+  prices: Record<string, Quote>
+  missing: string[]
+  stale: string[]
+  lines: Line[]
+  assets: string
+  debts: string
+  cash: string
+  allCash: string
+  pendingOwners: string[]
+  net: string
+  count: number
+  checked: number
+}
+export type Entry = {
+  id: string
+  src: string
+  dst: string
+  on: string
+  type: string
+  amount: string
+  received: string
+  unit: string
+  targetUnit: string
+  note: string
+  fee: string
+  cny: string | null
+  pending: boolean
+  arrived?: string
+  void?: string
+  reason?: string
+  included: boolean
+}
+export type Report = {
+  id: string
+  on: string
+  scope: Scope
+  version: number
+  kind: string
+  reason: string
+  previous: string
+  created: string
+  net: string
+  assets: string
+  debts: string
+  cash: string
+  count: number
+  note: string
+  current: boolean
+  review: boolean
+}
+export type Evidence = {
+  id: string
+  position: string
+  name: string
+  on: string
+  at: string
+  size: number
+  digest: string
+}
+export type Snapshot = View &
+  Report & {
+    events: Entry[]
+    evidence?: Evidence[]
+    diff: { position: string; expected: string; delta: string; mode: string }[]
+  }
+export type Delta = {
+  total: string
+  parts: Record<string, string>
+  rounding: string
+  accounts: { id: string; name: string; delta: string; from: string; to: string }[]
+  events: Entry[]
+}
+export type Market = {
+  busy: string[]
+  message: string
+  revision: number
+  checkedMinute: number
+  offline: boolean
+  minute: boolean
+  sources: { id: string; received: string; on: string; notes: string[]; count: number }[]
+}
+export type Plan = { id: string; name: string; amount: string; due: string; income: boolean; done: boolean }
+export type Liquidity = {
+  days: number
+  initial: string
+  end: string
+  low: string
+  first: string | null
+  gap: string
+  schedule: { name: string; cny: string; unit: string; value: string; due: string }[]
+  unknown: string[]
+  timeline: { on: string; cash: string }[]
+}
+export type Item = { mode: 'keep' | 'actual' | 'zero' | 'unchecked'; value: string; note?: string }
+export type Draft = {
+  id: string
+  on: string
+  scope: Scope
+  items: Record<string, Item>
+  state: string
+  note: string
+  at: string
+  kind: string
+  baseRev: number
+}
+export type Summary = {
+  id: string
+  filename: string
+  format: string
+  count: number
+  verified?: number
+  at: string
+  on: string
+  undone?: string
+  comparison?: Record<string, { legacy: string; diff: string | null; net: string; missing: string[] }>
+}
+export type State = {
+  version: string
+  today: string
+  rev: number
+  demo: boolean
+  current: View
+  positions: Position[]
+  events: Entry[]
+  market: Market
+  settings: { auto: boolean; goal: string; budget: string }
+  categories: string[]
+  units: string[]
+  types: string[]
+  drafts: Draft[]
+  reports: Report[]
+  delta: Delta | null
+  estimates: { on: string; scope: Scope; net: string; count: number; checked: number; backfilled: boolean }[]
+  plans: Plan[]
+  liquidity: Liquidity[]
+  folder: string
+  backups: string[]
+  imports: Summary[]
+  warning: string
+  audit: { action: string; time: string; id: string; rev: number }[]
+}
+export type Status = {
+  exists: boolean
+  unlocked: boolean
+  version: string
+  today: string
+  idle: number
+  offline: boolean
+}
+export type Auth = { token: string; demo: boolean }
+export type Data = Record<string, unknown>
+export type Ctx = {
+  state: State
+  scope: Scope
+  page: Page
+  privateMode: boolean
+  busy: boolean
+  refreshing: boolean
+  go: (page: Page, date?: string, kind?: string) => void
+  setScope: (s: Scope) => void
+  open: (modal: Modal | null) => void
+  msg: (s: string, err?: boolean) => void
+  reload: () => Promise<void>
+  mutate: (
+    cmd: string,
+    payload: Data,
+    msg?: string,
+  ) => Promise<{ id?: string; count?: number; warning?: string }>
+  refresh: (on?: string) => Promise<void>
+  auth: (a: Auth) => Promise<void>
+  lock: () => void
+}

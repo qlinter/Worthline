@@ -1,0 +1,445 @@
+"""Local-only HTTP API and the packaged React client."""
+
+from __future__ import annotations
+
+import os
+import sys
+from contextlib import asynccontextmanager, contextmanager
+from decimal import DecimalException
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+
+from . import VERSION, evidence, exports, ledger, migration, pricing, reports
+from .common import Issue, check, day, dec, num, today
+from .runtime import IDLE, Runtime, settings
+from .store import MAX_SIZE
+
+
+def token(request):
+    return request.headers.get("authorization", "").removeprefix("Bearer ")
+
+
+def json_error(msg, code=422):
+    return JSONResponse({"error": msg}, status_code=code)
+
+
+def payload(data, filename, kind="application/octet-stream"):
+    return Response(
+        data, media_type=kind, headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
+
+
+def app_root():
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "Worthline"
+
+
+def stats(book):
+    return {"counts": book.counts(), "reports": reports.catalog(book)[:3], "rev": book.rev}
+
+
+def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
+    runtime = Runtime(Path(root) if root else app_root(), offline=offline)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        runtime.start()
+        try:
+            yield
+        finally:
+            runtime.shutdown()
+
+    app = FastAPI(
+        title="Worthline",
+        version=VERSION,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    app.state.runtime = runtime
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    if dev:
+        hosts.add("127.0.0.1:5173")
+
+    @app.middleware("http")
+    async def local(req, call):
+        host = req.headers.get("host", "")
+        if host not in hosts or (req.headers.get("origin") and req.headers["origin"] != "http://" + host):
+            return json_error("只接受本机同源访问", 403)
+        if req.url.path.startswith("/api/") and req.headers.get("x-worthline") != "local":
+            return json_error("请从 Worthline 打开账本", 403)
+        if req.method not in ("GET", "HEAD"):
+            limit = (
+                MAX_SIZE + 4096
+                if req.url.path == "/api/restore"
+                else 6 * 1024 * 1024
+                if req.url.path == "/api/mutate/evidence"
+                else migration.LIMIT
+                if req.url.path == "/api/import"
+                else 1024 * 1024
+            )
+            size = req.headers.get("content-length", "")
+            if (
+                not size.isdigit()
+                or len(size) > 10
+                or int(size) > limit
+                or "transfer-encoding" in req.headers
+            ):
+                return json_error("请求内容过大或不完整", 413)
+        response = await call(req)
+        response.headers.update(
+            {
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+                "X-Frame-Options": "DENY",
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "Content-Security-Policy": "default-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:",
+            }
+        )
+        return response
+
+    @app.exception_handler(Issue)
+    async def issue(req, exc):
+        return json_error(exc.message, exc.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(req, exc):
+        return json_error("请求格式不正确")
+
+    async def invalid_type(req, exc):
+        return json_error("请检查输入字段、日期或数据类型")
+
+    for kind in (ValueError, KeyError, TypeError, AttributeError, DecimalException):
+        app.add_exception_handler(kind, invalid_type)
+
+    @app.exception_handler(OSError)
+    async def storage_error(req, exc):
+        return json_error("本机文件读写失败，请检查目录权限和磁盘空间", 507)
+
+    @contextmanager
+    def session(request):
+        with runtime.lock:
+            v = runtime.require(token(request))
+            yield v, v.ledger
+
+    @app.get("/api/status")
+    def status(request: Request):
+        with runtime.lock:
+            runtime.expire()
+            return {
+                "version": VERSION,
+                "exists": runtime.path.is_file(),
+                "today": today(),
+                "idle": IDLE,
+                "offline": runtime.offline,
+                "unlocked": bool(runtime.token and token(request) == runtime.token),
+            }
+
+    @app.post("/api/auth")
+    def auth(data: dict):
+        with runtime.lock:
+            return runtime.auth(data)
+
+    @app.post("/api/lock")
+    def lock(request: Request):
+        with session(request):
+            runtime.end()
+        return {"ok": True}
+
+    @app.post("/api/ping")
+    def ping(request: Request, data: dict):
+        with session(request) as (_, b):
+            if data.get("activity"):
+                runtime.heart(data.get("visible", False))
+            elif data.get("visible"):
+                runtime.seen()
+            return {"rev": b.rev, "today": today(), "market": runtime.status()}
+
+    @app.get("/api/state")
+    def state(request: Request, scope: str = "main"):
+        with session(request) as (v, b):
+            current = ledger.valuation(b, today(), scope)
+            plans = b.all("plan")
+            history = reports.catalog(b)
+            base = next((s for s in history if s["scope"] == scope and s["current"]), None)
+            delta = None
+            if base and not current["missing"] and not (scope == "family" and current["pendingOwners"]):
+                delta = reports.compare(
+                    b.require("snapshot", base["id"]),
+                    {**current, "events": ledger.active_events(b, today())},
+                )
+            return {
+                "version": VERSION,
+                "demo": not v.root,
+                "today": today(),
+                "rev": b.rev,
+                "current": current,
+                "settings": settings(b),
+                "market": runtime.status(),
+                "categories": ledger.CATEGORIES,
+                "units": ledger.UNITS,
+                "types": ledger.TYPES,
+                "positions": b.all("position"),
+                "events": list(reversed(b.all("event"))),
+                "drafts": b.all("draft"),
+                "reports": history,
+                "estimates": b.all("estimate"),
+                "delta": delta,
+                "plans": plans,
+                "liquidity": [reports.liquidity(current, plans, n) for n in (30, 90)],
+                "backups": v.backups()[:60],
+                "folder": str(v.root or ""),
+                "warning": v.warning,
+                "audit": b.all("audit")[-30:][::-1],
+                "imports": [
+                    {
+                        k: r.get(k)
+                        for k in (
+                            "id",
+                            "filename",
+                            "format",
+                            "count",
+                            "verified",
+                            "at",
+                            "on",
+                            "undone",
+                            "comparison",
+                        )
+                    }
+                    for r in b.all("import")
+                ][::-1],
+            }
+
+    @app.get("/api/prices")
+    def prices(request: Request, on: str):
+        with session(request) as (_, b):
+            return pricing.latest(b, day(on))
+
+    @app.get("/api/position/{pid}")
+    def position(request: Request, pid: str):
+        with session(request) as (_, b):
+            return {
+                "position": b.require("position", pid),
+                "history": [o for o in reversed(b.all("observation")) if o["position"] == pid],
+                "evidence": [f for f in reversed(b.all("evidence")) if f["position"] == pid],
+            }
+
+    @app.get("/api/evidence/{fid}")
+    def attachment(request: Request, fid: str):
+        with session(request) as (_, b):
+            raw, ext = evidence.read(b, fid)
+            return payload(raw, "Worthline-evidence-" + fid + ext)
+
+    @app.get("/api/review")
+    def review(request: Request, scope: str, on: str, kind: str):
+        with session(request) as (_, b):
+            view = ledger.valuation(b, day(on), scope)
+            key = reports.period_key(scope, on, kind)
+            base = next((s for s in reports.catalog(b) if s["period"] == key and s["current"]), None)
+            return {
+                "view": view,
+                "base": base,
+                "pin": runtime.pin(view["prices"], on, scope),
+                "rev": b.rev,
+                "draft": b.get("draft", scope + ":" + on),
+            }
+
+    @app.post("/api/review/preview")
+    def preview(request: Request, data: dict):
+        with session(request) as (_, b):
+            return reports.preview(b, data, prices=runtime.pinned(data))
+
+    @app.get("/api/snapshot/{sid}")
+    def get_snapshot(request: Request, sid: str):
+        with session(request) as (_, b):
+            return b.require("snapshot", sid)
+
+    @app.get("/api/compare")
+    def compare(request: Request, start: str, end: str):
+        with session(request) as (_, b):
+            return reports.compare(b.require("snapshot", start), b.require("snapshot", end))
+
+    @app.get("/api/batch/{bid}")
+    def batch(request: Request, bid: str):
+        with session(request) as (_, b):
+            return b.require("import", bid)
+
+    @app.post("/api/mutate/{command}")
+    def mutate(request: Request, command: str, data: dict):
+        with session(request) as (v, b):
+            check(isinstance(data.get("rev"), int), "缺少账本版本")
+            action = {
+                "position": "维护账户",
+                "close": "关闭账户",
+                "event": "记录变动",
+                "event_update": "更新变动",
+                "settings": "更新设置",
+                "plan": "更新资金安排",
+                "price": "手动报价",
+                "draft": "保存盘点",
+                "freeze": "确认盘点",
+                "commit": "导入表格",
+                "undo": "撤回导入",
+                "evidence": "保存凭证",
+                "remove_evidence": "移除未引用凭证",
+            }.get(command)
+            check(action, "无效操作")
+            result = {}
+            with v.change(
+                action,
+                rev=data["rev"],
+                before="import" if command in ("commit", "undo") else "",
+                after="report" if command == "freeze" else "",
+            ):
+                if command == "position":
+                    p = ledger.position(b, data)
+                    ledger.validate_balances(b, [today(), data.get("on") or today()])
+                    result = {"id": p["id"]}
+                elif command == "close":
+                    ledger.close_position(b, data["id"])
+                elif command == "event":
+                    result = ledger.add_event(b, data)
+                elif command == "event_update":
+                    ledger.update_event(b, data)
+                elif command == "settings":
+                    prefs = settings(b)
+                    if "auto" in data:
+                        check(isinstance(data["auto"], bool), "开关无效")
+                        prefs["auto"] = data["auto"]
+                    for k in ("budget", "goal"):
+                        if k in data:
+                            prefs[k] = dec(num(data[k])) if data[k] != "" else ""
+                    b.put("settings", prefs, key="app")
+                elif command == "plan":
+                    reports.plan_payment(b, data)
+                elif command == "price":
+                    pricing.set_override(b, data)
+                elif command == "draft":
+                    reports.drafts(b, data)
+                elif command == "freeze":
+                    snap = reports.freeze(b, data, prices=runtime.pinned(data))
+                    result = {"id": snap["id"], "net": snap["net"], "version": snap["version"]}
+                elif command == "commit":
+                    doc = runtime.previews.get(data["id"])
+                    check(doc, "请重新预览文件")
+                    result = migration.commit(b, doc, data)
+                elif command == "undo":
+                    migration.undo(b, data["id"])
+                elif command == "evidence":
+                    result = {"id": evidence.add(b, data)["id"]}
+                elif command == "remove_evidence":
+                    evidence.remove(b, data["id"])
+            if command == "commit":
+                runtime.previews.clear()
+            if command in ("position", "commit"):
+                runtime.queue_recent()
+            return {"rev": b.rev, "warning": v.warning, **result}
+
+    @app.post("/api/refresh")
+    def refresh(request: Request, data: dict):
+        with session(request) as (v, b):
+            check(not runtime.offline, "当前为离线模式")
+            if data.get("on") and data["on"] != today():
+                runtime.backfill(day(data["on"]))
+            else:
+                for group in ("fx", "coin"):
+                    runtime.schedule(group, force=True)
+            return runtime.status()
+
+    @app.post("/api/import")
+    async def upload(request: Request):
+        with session(request):
+            pass
+        blob = await request.body()
+
+        def parse():
+            with session(request) as (_, b):
+                doc = migration.preview(b, request.query_params.get("filename", ""), blob)
+                runtime.previews.clear()
+                if "id" in doc:
+                    runtime.previews[doc["id"]] = doc
+                return doc
+
+        return await run_in_threadpool(parse)
+
+    @app.get("/api/blueprint")
+    def blueprint(request: Request):
+        from .template import blueprint as generate
+
+        with session(request):
+            pass
+        return payload(generate(), "Worthline-accounts.xlsx")
+
+    @app.get("/api/template")
+    def template(request: Request):
+        with session(request):
+            pass
+        return payload(exports.blank(), "Worthline-template.xlsx")
+
+    @app.post("/api/export")
+    def export(request: Request, data: dict):
+        with session(request) as (v, b):
+            if data.get("snapshot"):
+                view = b.require("snapshot", data["snapshot"])
+                events = view["events"]
+            else:
+                view = ledger.valuation(b, today(), data["scope"])
+                events = b.all("event")
+            tables = exports.tables(view, events, data.get("full") is not True)
+            name = "Worthline-" + view["on"]
+            if data.get("format") == "csv":
+                return payload(exports.csv_bytes(tables["持仓"]), name + ".csv", "text/csv")
+            return payload(exports.workbook(tables), name + ".xlsx")
+
+    @app.post("/api/backup")
+    def backup(request: Request, data: dict):
+        with session(request) as (v, b):
+            check(v.root, "演示账本不会产生真实备份")
+            if data.get("local"):
+                v.backup("manual")
+                v.warning = ""
+                return {"ok": True}
+            name = data.get("name")
+            if name:
+                check(name in v.backups(), "备份不存在")
+                return payload((v.root / "backups" / name).read_bytes(), name)
+            return payload(v.bytes(data.get("password") or None), "Worthline-" + today() + ".wlb")
+
+    @app.post("/api/restore")
+    async def restore(request: Request):
+        # Password is transmitted only in the local request body, never the URL.
+        raw = await request.body()
+
+        def handle():
+            with runtime.lock:
+                if runtime.path.exists():
+                    check(runtime.require(token(request)).root, "请先解锁正式账本")
+                prefix, sep, blob = raw.partition(b"\n")
+                check(sep and len(prefix) < 4096, "恢复参数不完整")
+                import json
+
+                meta = json.loads(prefix)
+                candidate = runtime.inspect(blob, meta["password"])
+                if meta.get("confirm") == "恢复":
+                    return runtime.restore(candidate, token(request), meta["confirm"])
+                try:
+                    return stats(candidate.ledger)
+                finally:
+                    candidate.close()
+
+        return await run_in_threadpool(handle)
+
+    web = (
+        Path(dist)
+        if dist
+        else Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "dist"
+    )
+    if web.is_dir():
+        app.mount("/", StaticFiles(directory=str(web), html=True))
+    return app

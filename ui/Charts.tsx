@@ -1,0 +1,195 @@
+import { useEffect, useRef } from 'react'
+import * as echarts from 'echarts/core'
+import { LineChart, PieChart } from 'echarts/charts'
+import { TooltipComponent, GridComponent } from 'echarts/components'
+import { SVGRenderer } from 'echarts/renderers'
+import { cash, shortDate } from './shared'
+echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
+export const palette = [
+  '#127963',
+  '#68baa0',
+  '#edb664',
+  '#738ebd',
+  '#9787bb',
+  '#d28371',
+  '#94ab65',
+  '#76a8b8',
+]
+export type Slice = { name: string; value: number }
+export type Point = { date: string; value: number; current?: boolean; id?: string; estimated?: boolean }
+function Draw({
+  option,
+  label,
+  select,
+}: {
+  option: echarts.EChartsCoreOption
+  label: string
+  select?: (i: number) => void
+}) {
+  const el = useRef<HTMLDivElement>(null)
+  const chart = useRef<echarts.ECharts | null>(null)
+  const handler = useRef(select)
+  handler.current = select
+  useEffect(() => {
+    if (!el.current) return
+    const c = echarts.init(el.current, undefined, { renderer: 'svg' })
+    chart.current = c
+    c.on('click', (e) => {
+      if (typeof e.dataIndex === 'number') handler.current?.(e.dataIndex)
+    })
+    const ro = new ResizeObserver(() => {
+      if (!c.isDisposed()) c.resize()
+    })
+    ro.observe(el.current)
+    return () => {
+      ro.disconnect()
+      c.dispose()
+      chart.current = null
+    }
+  }, [])
+  useEffect(() => {
+    chart.current?.setOption(option, true)
+  }, [option])
+  return <div className="drawing" ref={el} role="img" aria-label={label} />
+}
+export function Donut({ data }: { data: Slice[] }) {
+  const rows = data.map((d, i) => ({ ...d, itemStyle: { color: palette[i % palette.length] } }))
+  return (
+    <Draw
+      label="资产类别占比"
+      option={{
+        animation: false,
+        tooltip: {
+          trigger: 'item',
+          confine: true,
+          renderMode: 'richText',
+          valueFormatter: (v: number) => cash(v),
+        },
+        series: [
+          {
+            type: 'pie',
+            radius: ['70%', '94%'],
+            startAngle: 90,
+            padAngle: 1.6,
+            data: rows,
+            label: { show: false },
+            emphasis: { scaleSize: 2 },
+          },
+        ],
+      }}
+    />
+  )
+}
+export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Point) => void }) {
+  const fg = '#697c78',
+    line = '#12826a'
+  const dates = points.map((p) => p.date)
+  const array: (Point | null)[] = [],
+    labels: string[] = []
+  points.forEach((p, i) => {
+    if (i && !p.estimated && !points[i - 1].estimated) {
+      const count = (s: string) => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7))
+      if (count(p.date) - count(points[i - 1].date) > 1) {
+        array.push(null)
+        labels.push('缺失月份')
+      }
+    }
+    labels.push(p.date)
+    array.push(p)
+  })
+  const base = {
+    type: 'line',
+    smooth: false,
+    connectNulls: false,
+    symbol: 'circle',
+    clip: false,
+    lineStyle: { width: 2.5, color: line },
+    itemStyle: { color: line, borderWidth: 1.5, borderColor: '#fff' },
+  }
+  const option = {
+    animation: false,
+    grid: { left: 3, right: 18, bottom: 4, top: 12, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      renderMode: 'richText',
+      formatter: (items: { dataIndex: number }[]) => {
+        const p = array[items[0]?.dataIndex]
+        return p
+          ? p.date +
+              '  ' +
+              (p.current ? '当前估值' : p.estimated ? '日终估算' : '已确认') +
+              '\n' +
+              cash(p.value)
+          : '未盘点'
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      boundaryGap: false,
+      axisTick: { show: false },
+      axisLine: { show: false },
+      axisLabel: {
+        color: fg,
+        margin: 14,
+        fontSize: 11,
+        hideOverlap: true,
+        formatter: (s: string, i: number) => (array[i]?.current ? '今天' : array[i] ? shortDate(s) : '···'),
+      },
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      splitNumber: 3,
+      minInterval: 0.01,
+      splitLine: { lineStyle: { color: '#e4ebe8', type: 'dashed' } },
+      axisLabel: {
+        color: fg,
+        fontSize: 11,
+        formatter: (v: number) => (Math.abs(v) >= 10000 ? +(v / 10000).toFixed(2) + '万' : v),
+      },
+    },
+    series: [
+      {
+        ...base,
+        data: array.map((p) => (p && !p.current && !p.estimated ? p.value : null)),
+        symbolSize: dates.length > 60 ? 3 : 7,
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(41,164,123,.24)' },
+            { offset: 1, color: 'rgba(155,218,174,0)' },
+          ]),
+        },
+      },
+      {
+        ...base,
+        symbolSize: 6,
+        lineStyle: { width: 2, type: 'dashed', color: '#4da788' },
+        data: array.map((p, i) =>
+          p &&
+          (p.estimated ||
+            p.current ||
+            array[i + 1]?.current ||
+            array[i + 1]?.estimated ||
+            array[i - 1]?.estimated)
+            ? {
+                value: p.value,
+                symbolSize: p.current ? 11 : 6,
+                itemStyle: p.current ? { color: line, borderColor: '#e2f5ed', borderWidth: 3 } : undefined,
+              }
+            : null,
+        ),
+      },
+    ],
+  }
+  return (
+    <Draw
+      option={option}
+      label="净资产变化趋势"
+      select={(i) => {
+        if (array[i]) onSelect?.(array[i]!)
+      }}
+    />
+  )
+}

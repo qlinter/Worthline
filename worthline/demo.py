@@ -1,0 +1,125 @@
+"""Fictional, in-memory book with actual snapshots for exploring the application."""
+
+from datetime import date, timedelta
+
+from .common import today
+from .ledger import add_event, position, valuation
+from .markets import SYMBOLS, quote, reference_time
+from .reports import freeze, plan_payment
+
+
+def seed(vault):
+    d = date.fromisoformat(today())
+    ends = []
+    cursor = d.replace(day=1)
+    for _ in range(9):
+        end = cursor - timedelta(days=1)
+        ends.insert(0, end.isoformat())
+        cursor = end.replace(day=1)
+    base = ends[0]
+    pos = {}
+
+    def put(key, name, cat, value, unit="CNY", **kw):
+        pos[key] = position(b, dict(name=name, category=cat, value=str(value), unit=unit, on=base, **kw))[
+            "id"
+        ]
+
+    def prices(on, i):
+        for s, px in zip(
+            SYMBOLS,
+            [
+                [7.2, 7.16, 7.11, 7.18, 7.07, 7.10, 7.03, 7.06, 7.04, 7.06][i],
+                "0.90",
+                "5.08",
+                "9.15",
+                "7.72",
+                [68000, 72000, 67500, 73000, 76000, 73500, 81000, 79500, 84500, 86200][i],
+                2650 + i * 50,
+                790,
+                161,
+                35,
+                "0.28",
+                "0.9995",
+                "1.0001",
+                1,
+                "0.715",
+            ],
+            strict=True,
+        ):
+            q = quote(s, px, "模拟行情", reference_time(on), "demo", "仅用于演示")
+            b.put("quote", {**q, "on": on}, key=on + s)
+
+    def after(days):
+        return (d + timedelta(days=days)).isoformat()
+
+    with vault.change() as b:
+        put("bank", "日常账户", "活期", 138260, institution="日常银行")
+        put("cash", "随身现金", "现金", 1850)
+        put("term", "一年期定存", "定存", 180000, due=after(18), institution="储蓄银行")
+        put("usd", "美元储蓄", "活期", 8500, "USD", region="境外")
+        put("hk", "港股账户", "证券基金", 126000, "HKD", region="境外")
+        put("fund", "宽基组合", "证券基金", 260000)
+        put("btc", "长期钱包", "数字资产", "0.24", "BTC", share=20, network="Bitcoin", region="其他")
+        put("eth", "交易账户", "数字资产", 2, "ETH", region="其他")
+        put(
+            "store",
+            "咖啡店 · 权益",
+            "门店权益",
+            160000,
+            cost=150000,
+            equity=15,
+            note="本人持有份额，按季复核",
+        )
+        put("collect", "球星卡收藏", "球星卡", 32000, cost=29000)
+        put("budget", "收藏专款", "活期", 10000, use="球星卡专款")
+        put("card", "日常信用卡", "信用卡", 8200, due=after(6))
+        put("loan", "长期借款", "借款", 90000, due=after(70))
+        put("edu", "教育金组合", "证券基金", 75000, book="edu")
+        b.put("settings", {"auto": False, "budget": "26000", "goal": "300000"}, key="app")
+    for i, on in enumerate(ends):
+        with vault.change() as b:
+            prices(on, i)
+            if i:
+                add_event(b, dict(on=on, type="收入", dst=pos["bank"], amount=12000, note="收入结余"))
+            for scope in ("family", "main", "edu"):
+                view = valuation(b, on, scope)
+                items = {p["id"]: {"mode": "keep"} for p in view["lines"]}
+                if scope == "family":
+                    items[pos["fund"]] = {
+                        "mode": "actual",
+                        "value": [260000, 268400, 246000, 249100, 269500, 258400, 280000, 270100, 290500][
+                            i
+                        ],
+                    }
+                freeze(
+                    b,
+                    {
+                        "on": on,
+                        "scope": scope,
+                        "items": items,
+                        "kind": "month",
+                        "note": "示例月末核对，演示数据",
+                    },
+                )
+    with vault.change() as b:
+        prices(today(), 9)
+        add_event(
+            b,
+            dict(
+                on=today(), type="转账", src=pos["bank"], dst=pos["fund"], amount=10000, note="组合定投"
+            ),
+        )
+        add_event(b, dict(on=today(), type="分红", dst=pos["bank"], amount=6200, note="门店季度分红"))
+        add_event(
+            b,
+            dict(
+                on=today(),
+                type="买入",
+                src=pos["budget"],
+                dst=pos["collect"],
+                amount=2700,
+                note="更新收藏",
+            ),
+        )
+        add_event(b, dict(on=today(), type="收入", dst=pos["bank"], amount=15800, note="本月结余"))
+        plan_payment(b, dict(name="年度保费", due=after(25), amount="3800"))

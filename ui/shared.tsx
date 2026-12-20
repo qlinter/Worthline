@@ -1,0 +1,361 @@
+import { createContext, useContext, useEffect, useRef, useState, ReactNode, FormEvent } from 'react'
+import { ArrowRight, ChevronLeft, ChevronRight, Info, LoaderCircle, ShieldCheck, X } from 'lucide-react'
+import type { Ctx, Scope, Quote, Entry, Position } from './types'
+import { errorText } from './api'
+export const Context = createContext<Ctx | null>(null)
+export const useBook = () => useContext(Context)!
+export const scopes: Record<Scope, string> = { main: '个人主账', edu: '教育金', family: '家庭合并' }
+export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']
+export const crypto = ['BTC', 'ETH', 'BNB', 'SOL', 'HYPE', 'TRX', 'USDT', 'USDC', 'XUSD', 'XSGD']
+export const uses = ['自由', '受限', '球星卡专款', '教育金', '在途']
+export const debts = ['借款', '信用卡', '应付']
+export const isCoin = (unit: string) => crypto.includes(unit)
+export const chinaDay = (s: string) => s.replaceAll('-', '.')
+export const shortDate = (s: string) => s.slice(5, 10).replace('-', '/')
+export const time = (s?: string) => s?.slice(0, 16).replace('T', ' ') || '—'
+export const quoted = (q: Quote) =>
+  ['reference', 'manual', 'import', 'demo'].includes(q.kind) ? q.at.slice(0, 10) : time(q.at)
+export function offset(day: string, n: number) {
+  const d = new Date(day + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+export function previousMonthEnd(day: string) {
+  return offset(day.slice(0, 8) + '01', -1)
+}
+export function fmt(n: string | number | undefined | null, digits = 2, sign = false) {
+  if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return '—'
+  // Intl accepts decimal strings directly in the supported browsers. Keep cents beyond 2^53.
+  const printer = new Intl.NumberFormat('zh-CN', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })
+  return (sign && Number(n) > 0 ? '+' : '') + printer.format(n as number)
+}
+export const cash = (n: number | string | null | undefined, digits = 2, sign = false) =>
+  n == null
+    ? '—'
+    : (Number(n) < 0 ? '−' : sign && Number(n) > 0 ? '+' : '') +
+      '¥' +
+      fmt(String(n).replace(/^[+-]/, ''), digits)
+export const tone = (n: number | string) => (+n === 0 ? 'muted' : +n > 0 ? 'positive' : 'negative')
+export function qty(n: number | string | null | undefined) {
+  if (n == null) return '—'
+  const s = String(n),
+    [a, b] = s.split('.')
+  return a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b ? '.' + b : '')
+}
+/** Preserve the full units entered while reserving a column for the currency code. */
+export function balance(value: string | null | undefined, unit: string) {
+  const raw = qty(value)
+  return value == null || !unit || isCoin(unit)
+    ? raw
+    : raw.includes('.')
+      ? raw.padEnd(raw.indexOf('.') + 3, '0')
+      : raw + '.00'
+}
+export function UnitAmount({ value, unit }: { value: string | null | undefined; unit: string }) {
+  const display = balance(value, unit)
+  return (
+    <span className="amountUnit">
+      <span>{display}</span>
+      <span className="unitCode">{unit}</span>
+    </span>
+  )
+}
+export function Brand() {
+  return (
+    <div className="brand">
+      <svg className="brandMark" viewBox="0 0 36 36" width="34" height="34" aria-hidden>
+        <rect width="36" height="36" rx="10" fill="currentColor" />
+        <path
+          d="M6 11.5 11.5 25 18 13.5 23.8 25 30 9M23.5 12 30 9l-.3 7"
+          fill="none"
+          stroke="var(--logo-ink,#fff)"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      Worthline
+    </div>
+  )
+}
+export function Secret({ children }: { children: ReactNode }) {
+  return <span className="secret">{children}</span>
+}
+export function Note({ children, warn = false }: { children: ReactNode; warn?: boolean }) {
+  return (
+    <div className={'note ' + (warn ? 'warn' : '')}>
+      <Info size={16} />
+      <div>{children}</div>
+    </div>
+  )
+}
+export function Empty({ title, desc, action }: { title: string; desc?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <div className="emptyMark">
+        <i />
+        <i />
+        <i />
+      </div>
+      <strong>{title}</strong>
+      {desc && <p>{desc}</p>}
+      {action}
+    </div>
+  )
+}
+export function More({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button className="link" onClick={onClick}>
+      {children}
+      <ArrowRight size={15} />
+    </button>
+  )
+}
+export function Tag({ children, kind = '' }: { children: ReactNode; kind?: string }) {
+  return <span className={'tag ' + kind}>{children}</span>
+}
+export function Field({
+  label,
+  children,
+  hint,
+  wide,
+}: {
+  label: string
+  children: ReactNode
+  hint?: ReactNode
+  wide?: boolean
+}) {
+  return (
+    <label className={'field ' + (wide ? 'wide' : '')}>
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  )
+}
+export function Select({
+  value,
+  values,
+  onChange,
+  disabled,
+  name,
+}: {
+  value: string
+  values: readonly string[] | Record<string, string>
+  onChange: (s: string) => void
+  disabled?: boolean
+  name?: string
+}) {
+  const opts = Array.isArray(values) ? values.map((s) => [s, s]) : Object.entries(values)
+  return (
+    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label={name}>
+      {opts.map(([k, l]) => (
+        <option key={k} value={k}>
+          {l}
+        </option>
+      ))}
+    </select>
+  )
+}
+export function Tabs({
+  items,
+  value,
+  onChange,
+}: {
+  items: Record<string, string>
+  value: string
+  onChange: (s: string) => void
+}) {
+  return (
+    <div className="seg">
+      {Object.entries(items).map(([k, label]) => (
+        <button
+          key={k}
+          type="button"
+          className={k === value ? 'chosen' : ''}
+          onClick={() => onChange(k)}
+          aria-pressed={value === k}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+export function Panel({
+  title,
+  action,
+  children,
+  className = '',
+}: {
+  title: ReactNode
+  action?: ReactNode
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={'panel ' + className}>
+      <div className="panelHead">
+        <h2>{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+export function Dialog({
+  title,
+  desc,
+  children,
+  large = false,
+  close,
+}: {
+  title: string
+  desc?: string
+  children: ReactNode
+  large?: boolean
+  close?: () => void
+}) {
+  const ctx = useContext(Context)
+  const ref = useRef<HTMLDialogElement>(null)
+  const dismiss = () => {
+    if (!ctx?.busy) {
+      if (close) close()
+      else ctx?.open(null)
+    }
+  }
+  useEffect(() => {
+    const d = ref.current!
+    d.showModal()
+    return () => d.close()
+  }, [])
+  return (
+    <dialog
+      className={large ? 'large' : ''}
+      ref={ref}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault()
+        dismiss()
+      }}
+    >
+      <div className="dialogHeader">
+        <div>
+          <h2>{title}</h2>
+          {desc && <p>{desc}</p>}
+        </div>
+        <button type="button" className="icon" aria-label="关闭" onClick={dismiss}>
+          <X />
+        </button>
+      </div>
+      <div className="dialogBody">{children}</div>
+    </dialog>
+  )
+}
+export function Actions({
+  label,
+  disabled,
+  cancel,
+  children,
+}: {
+  label: string
+  disabled?: boolean
+  cancel?: () => void
+  children?: ReactNode
+}) {
+  const ctx = useContext(Context)
+  return (
+    <div className="actions">
+      {children}
+      <button type="button" className="btn" onClick={() => (cancel ? cancel() : ctx?.open(null))}>
+        取消
+      </button>
+      <button type="submit" className="btn primary" disabled={disabled || ctx?.busy}>
+        {ctx?.busy && <LoaderCircle size={16} className="spin" />}
+        {label}
+      </button>
+    </div>
+  )
+}
+export function useTask() {
+  const [pending, set] = useState(false),
+    [error, fail] = useState('')
+  const running = useRef(false)
+  async function run(fn: () => Promise<unknown>) {
+    if (running.current) return
+    running.current = true
+    set(true)
+    fail('')
+    try {
+      await fn()
+    } catch (e) {
+      fail(errorText(e))
+    } finally {
+      set(false)
+      running.current = false
+    }
+  }
+  const submit = (fn: () => Promise<unknown>) => (e: FormEvent) => {
+    e.preventDefault()
+    void run(fn)
+  }
+  const alert = error ? (
+    <div role="alert" className="error">
+      {error}
+    </div>
+  ) : null
+  return { pending, error, alert, run, submit, fail }
+}
+export function Loading() {
+  return (
+    <div className="loading">
+      <LoaderCircle className="spin" size={22} />
+      正在读取…
+    </div>
+  )
+}
+export function Pages({
+  n,
+  index,
+  change,
+  size = 15,
+}: {
+  n: number
+  index: number
+  change: (i: number) => void
+  size?: number
+}) {
+  if (n <= size) return null
+  return (
+    <div className="pages">
+      <span>共 {n} 项</span>
+      <button className="icon" disabled={!index} onClick={() => change(index - 1)} aria-label="上一页">
+        <ChevronLeft />
+      </button>
+      {index + 1} / {Math.ceil(n / size)}
+      <button
+        className="icon"
+        disabled={index + 1 >= Math.ceil(n / size)}
+        onClick={() => change(index + 1)}
+        aria-label="下一页"
+      >
+        <ChevronRight />
+      </button>
+    </div>
+  )
+}
+export function EventName({ item, positions }: { item: Entry; positions: Position[] }) {
+  const names = (id: string) => positions.find((p) => p.id === id)?.name || '其他账户'
+  return <Secret>{[item.src, item.dst].filter(Boolean).map(names).join(' → ')}</Secret>
+}
+export function Safety() {
+  return (
+    <span className="inline muted">
+      <ShieldCheck size={14} />
+      仅保存在这台电脑
+    </span>
+  )
+}

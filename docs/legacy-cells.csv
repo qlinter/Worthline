@@ -1,0 +1,171 @@
+﻿原工作表,坐标,用途,暂定单位或报价对,录入方式或原逻辑示意,原表处理或校验用途,关联核对项
+Blance Sheet,G3,录入,CNY,原币余额,计入主表,
+Blance Sheet,L3,录入,CNY,原币余额,从主表扣除,
+Blance Sheet,L5,录入,CNY,原币余额,从主表扣除,D04
+Blance Sheet,L6,录入,HKD,原币余额,从主表扣除,D04
+Blance Sheet,G7,录入,CNY,原币余额,计入主表,
+Blance Sheet,G8,录入,CNY,账户净值,计入主表,
+Blance Sheet,G9,录入,CNY,原币余额,计入主表,
+Blance Sheet,G10,录入,CNY,原币余额,计入主表,
+Blance Sheet,G12,录入,CNY,原币余额,计入主表,
+Blance Sheet,G13,录入,CNY,账户净值,计入主表,
+Blance Sheet,G14,录入,CNY,原币余额,计入主表,
+Blance Sheet,G16,录入,CNY,原币余额,计入主表,
+Blance Sheet,G17,录入,CNY,原币余额,计入主表,D10
+Blance Sheet,G18,录入,CNY,原币余额,计入主表,
+Blance Sheet,G19,录入,CNY,原币余额,计入主表,
+Blance Sheet,G20,录入,CNY,原币余额,计入主表,
+Blance Sheet,G21,录入,CNY,原币余额,计入主表,
+Blance Sheet,G22,录入,CNY,原币余额,计入主表,
+Blance Sheet,G25,录入,SGD,原币余额,计入主表,
+Blance Sheet,G26,录入,SGD,原币余额,计入主表,
+Blance Sheet,G27,录入,SGD,原币余额,计入主表,
+Blance Sheet,G28,录入,USD,原币余额,计入主表,
+Blance Sheet,G29,录入,USD,原币余额,计入主表,
+Blance Sheet,G31,录入,HKD,原币余额,计入主表,D13
+Blance Sheet,G32,录入,HKD,账户净值,计入主表,D13
+Blance Sheet,G33,录入,USD,原币余额,计入主表,D13
+Blance Sheet,G34,录入,USD,原币余额,计入主表,D13
+Blance Sheet,G35,录入,USD,账户净值,计入主表,D13
+Blance Sheet,G37,录入,SGD,原币余额,计入主表,D13
+Blance Sheet,G38,录入,SGD,账户净值,计入主表,D13
+Blance Sheet,G39,录入,USD,原币余额,计入主表,D13
+Blance Sheet,G40,录入,USD,账户净值,计入主表,D13
+Blance Sheet,G42,录入,HKD,原币余额,计入主表,
+Blance Sheet,G43,录入,HKD,原币余额,计入主表,
+Blance Sheet,G44,录入,USD,原币余额,计入主表,
+Blance Sheet,G45,录入,USD,原币余额,计入主表,
+Blance Sheet,G46,录入,USD,手填小计待核,旧口径取手填小计,D05
+Blance Sheet,G47,录入,HKD,原币余额,旧口径不入总额，待核,D05
+Blance Sheet,G48,录入,USD,原币余额,旧口径不入总额，待核,D05
+Blance Sheet,G49,录入,USD,账户净值,旧口径不入总额，待核,D05
+Blance Sheet,G51,录入,HKD,原币余额,计入主表,
+Blance Sheet,G52,录入,HKD,原币余额,计入主表,
+Blance Sheet,G53,录入,USD,原币余额,计入主表,
+Blance Sheet,G55,录入,HKD,原币余额,计入主表,
+Blance Sheet,G56,录入,USD,原币余额,计入主表,
+Blance Sheet,G57,录入,USD,原币余额,计入主表,
+Blance Sheet,G59,录入,HKD,原币余额,计入主表,
+Blance Sheet,G61,录入,GBP,原币余额,计入主表,D03
+Blance Sheet,G62,录入,USD,原币余额,计入主表,D03
+Blance Sheet,G64,录入,USD,原币余额,计入主表,D03
+Blance Sheet,G65,录入,EUR,原币余额,计入主表,D03
+Blance Sheet,G67,录入,USD,原币余额,计入主表,
+Blance Sheet,G68,录入,USD,原币余额,计入主表,
+Blance Sheet,G69,录入,USD,原币余额,计入主表,
+Blance Sheet,G70,录入,USD,原币余额,计入主表,
+Blance Sheet,G73,录入,CNY,账户净值,计入主表,D13
+Blance Sheet,G74,录入,CNY,账户净值,计入主表,D13
+Blance Sheet,G75,录入,CNY,账户净值,计入主表,D13
+Blance Sheet,G77,录入,USD,账户净值,计入主表,D13
+Blance Sheet,G78,录入,USD,账户净值,计入主表,D13
+Blance Sheet,G79,录入,USD,账户净值,计入主表,D13
+Blance Sheet,G80,录入,USD,账户净值,计入主表,D13
+Blance Sheet,G81,录入,USD,账户净值,计入主表,D13
+Blance Sheet,G85,录入,BTC,数量 × 行情,计入主表,D09 D14
+Blance Sheet,G87,录入,USD,账户美元估值,计入主表,D12 D14
+Blance Sheet,G88,录入,ETH,数量 × 行情,计入主表,D14
+Blance Sheet,G89,录入,USD,合并估值待核,计入主表,D12 D14
+Blance Sheet,G90,录入,USD,合并估值待核,计入主表,D12 D14
+Blance Sheet,G91,录入,TRX,数量 × 行情,计入主表,D12 D14
+Blance Sheet,G92,录入,USD,合并估值待核,计入主表,D12 D14
+Blance Sheet,G94,录入,SOL,数量 × 行情,计入主表,D14
+Blance Sheet,G95,录入,USD,合并估值待核,计入主表,D12 D14
+Blance Sheet,G97,录入,USD,合并估值待核,计入主表,D12 D14
+Blance Sheet,G99,录入,USD,账户美元估值,计入主表,D14
+Blance Sheet,G100,录入,USD,账户美元估值,计入主表,D14
+Blance Sheet,G101,录入,USD,账户美元估值,计入主表,D14
+Blance Sheet,G103,录入,USD,手填小计待核,旧口径取手填小计,D06 D14
+Blance Sheet,G104,录入,USD,合并估值待核,旧口径未计明细,D06 D12 D14
+Blance Sheet,G105,录入,XSGD?,确认数量或等值,旧口径未计明细,D06 D12 D14
+Blance Sheet,G107,录入,BTC,数量 × 行情,计入主表,D09 D14
+Blance Sheet,G108,录入,ETH,数量 × 行情,计入主表,D14
+Blance Sheet,G109,录入,BNB,数量 × 行情,计入主表,D14
+Blance Sheet,G110,录入,SOL,数量 × 行情,计入主表,D14
+Blance Sheet,G111,录入,HYPE,数量 × 行情,计入主表,D14
+Blance Sheet,G112,录入,USD,合并估值待核,计入主表,D12 D14
+Blance Sheet,G114,录入,HYPE,数量 × 行情,计入主表,D14
+Blance Sheet,G115,录入,USD,合并估值待核,计入主表,D12 D14
+Blance Sheet,G116,录入,USD,账户美元估值,计入主表,D14
+Blance Sheet,G117,录入,USD,账户美元估值,计入主表,D14
+Blance Sheet,G118,录入,USD,账户美元估值,计入主表,D14
+Blance Sheet,G119,录入,USD,账户美元估值,计入主表,D14
+Blance Sheet,G121,录入,USD,账户美元估值,计入主表,D07 D14
+Blance Sheet,G122,录入,USD,账户美元估值,计入主表,D07 D14
+Blance Sheet,G124,录入,CNY,权益估值,计入主表,D11
+Blance Sheet,G125,录入,CNY,权益估值,计入主表,D11
+Blance Sheet,G126,录入,CNY,权益估值,计入主表,D11
+Blance Sheet,G128,录入,CNY,收藏总估值,计入主表,D10
+Blance Sheet,L133,录入,CNY,应付或预算,仅备忘，先核定已发生或预算,D08
+Blance Sheet,L134,录入,CNY,应付或预算,仅备忘，先核定已发生或预算,D08
+Education Fund,F3,录入,CNY,账户净值,仅教育金，合并待核,D09
+Education Fund,F4,录入,CNY,账户净值,仅教育金，合并待核,D09
+Education Fund,F6,录入,CNY,账户净值,仅教育金，合并待核,D09
+Education Fund,F7,录入,CNY,账户净值,仅教育金，合并待核,D09
+Education Fund,F8,录入,CNY,账户净值,仅教育金，合并待核,D09
+Education Fund,F11,录入,BTC,数量 × 行情,仅教育金，合并待核,D09 D14
+Blance Sheet,G143,报价,USD/CNY,USD → CNY,仅供旧表复算,D02
+Blance Sheet,G144,报价,SGD/USD,SGD → CNY,仅供旧表复算,
+Blance Sheet,G145,报价,HKD/USD,HKD → CNY,仅供旧表复算,
+Blance Sheet,G146,报价,GBP/USD,GBP → CNY,仅供旧表复算,D03
+Blance Sheet,G147,报价,EUR/USD,EUR → CNY,仅供旧表复算,D03
+Blance Sheet,G149,报价,BTC/USD,BTC → CNY,仅供旧表复算,
+Blance Sheet,G150,报价,ETH/USD,ETH → CNY,仅供旧表复算,
+Blance Sheet,G151,报价,BNB/USD,BNB → CNY,仅供旧表复算,
+Blance Sheet,G152,报价,SOL/USD,SOL → CNY,仅供旧表复算,
+Blance Sheet,G153,报价,HYPE/USD,HYPE → CNY,仅供旧表复算,
+Blance Sheet,G154,报价,TRX/USD,TRX → CNY,仅供旧表复算,
+Education Fund,F15,报价,USD/CNY,USD → CNY,仅供旧表复算,D09 D02
+Education Fund,F17,报价,BTC/USD,BTC → CNY,仅供旧表复算,D09 D14 D02
+Blance Sheet,N2,旁列,日期,不参与净值,隔离核对,D01 D10
+Blance Sheet,O3,旁列,CNY,不参与净值,隔离核对,D10
+Blance Sheet,P3,旁列,CNY,不参与净值,隔离核对,D10
+Blance Sheet,M134,旁列,CNY,隔离待确认,隔离核对,D08
+Blance Sheet,G4,公式,CNY,G5+G23*[固定倍率],仅复算，不作为新持仓,D02
+Blance Sheet,L4,公式,CNY,L5+L6,仅复算，不作为新持仓,D04
+Blance Sheet,G5,公式,CNY,"SUM(G6,G10,G11,G14,G15,G18:G22)",仅复算，不作为新持仓,
+Blance Sheet,G6,公式,CNY,SUM(G7:G9),仅复算，不作为新持仓,
+Blance Sheet,G11,公式,CNY,SUM(G12:G13),仅复算，不作为新持仓,
+Blance Sheet,G15,公式,CNY,SUM(G16:G17),仅复算，不作为新持仓,
+Blance Sheet,G23,公式,USD,"SUM(G24,G30,G36,G41,G46,G50,G54,G58,G60,G63,G66,G70)",仅复算，不作为新持仓,
+Blance Sheet,G24,公式,USD,SUM(G25:G27)*G144+SUM(G28:G29),仅复算，不作为新持仓,
+Blance Sheet,G30,公式,USD,SUM(G31:G32)*G145+SUM(G33:G35),仅复算，不作为新持仓,
+Blance Sheet,G36,公式,USD,SUM(G37:G38)*G144+SUM(G39:G40),仅复算，不作为新持仓,D13
+Blance Sheet,G41,公式,USD,SUM(G42:G43)*G145+SUM(G44:G45),仅复算，不作为新持仓,
+Blance Sheet,G50,公式,USD,(G51+G52)*G145+G53,仅复算，不作为新持仓,
+Blance Sheet,G54,公式,USD,G55*G145+SUM(G56:G57),仅复算，不作为新持仓,
+Blance Sheet,G58,公式,USD,G59*G145,仅复算，不作为新持仓,
+Blance Sheet,G60,公式,USD,SUM(G61:G62),仅复算，不作为新持仓,D03
+Blance Sheet,G63,公式,USD,SUM(G64:G65),仅复算，不作为新持仓,D03
+Blance Sheet,G66,公式,USD,SUM(G67:G69),仅复算，不作为新持仓,
+Blance Sheet,G71,公式,CNY,G72+G76*[固定倍率],仅复算，不作为新持仓,D02 D13
+Blance Sheet,L71,公式,CNY,SUM(L72:L81),仅复算，不作为新持仓,
+Blance Sheet,G72,公式,CNY,SUM(G73:G75),仅复算，不作为新持仓,D13
+Blance Sheet,G76,公式,USD,SUM(G77:G81),仅复算，不作为新持仓,D13
+Blance Sheet,G82,公式,CNY,"SUM(G83,G102)*G143",仅复算，不作为新持仓,D14
+Blance Sheet,L82,公式,CNY,L3+L4+L71,旧表控制总额,
+Blance Sheet,G83,公式,USD,"SUM(G84,G86,G93,G96,G98)",仅复算，不作为新持仓,D14
+Blance Sheet,G84,公式,USD,G85*G149,仅复算，不作为新持仓,D14
+Blance Sheet,G86,公式,USD,"SUM(G87,G89,G90,G92)+G88*G150+G91*G154",仅复算，不作为新持仓,D14
+Blance Sheet,G93,公式,USD,G94*G152+G95,仅复算，不作为新持仓,D14
+Blance Sheet,G96,公式,USD,G97,仅复算，不作为新持仓,D14
+Blance Sheet,G98,公式,USD,SUM(G99:G101),仅复算，不作为新持仓,D14
+Blance Sheet,G102,公式,USD,"SUM(G103,G106,G113,G116,G117,G118,G119:G122)",仅复算，不作为新持仓,D07 D14
+Blance Sheet,G106,公式,USD,G107*G149+G108*G150+G109*G151+G110*G152+G111*G153+G112,仅复算，不作为新持仓,D14
+Blance Sheet,G113,公式,USD,G114*G153+G115,仅复算，不作为新持仓,D14
+Blance Sheet,G120,公式,USD,SUM(G121:G122),仅复算，不作为新持仓,D07 D14
+Blance Sheet,G123,公式,CNY,SUM(G124:G126),仅复算，不作为新持仓,D11
+Blance Sheet,G127,公式,CNY,SUM(G128:G128),仅复算，不作为新持仓,
+Blance Sheet,L127,公式,CNY,L129-L82,旧表控制总额,D08
+Blance Sheet,G129,公式,CNY,"SUM(G3,G4,G71,G82,G123,G127)",旧表控制总额,
+Blance Sheet,L129,公式,CNY,G129,仅复算，不作为新持仓,
+Blance Sheet,G131,公式,CNY,G132+G136,仅复算，不作为新持仓,D08
+Blance Sheet,L131,公式,CNY,L132+L136,仅复算，不作为新持仓,D08
+Blance Sheet,G132,公式,CNY,SUM(G133:G135),仅复算，不作为新持仓,D08
+Blance Sheet,L132,公式,CNY,SUM(L133:L135),仅复算，不作为新持仓,D08
+Blance Sheet,G136,公式,CNY,SUM(G137:G139),仅复算，不作为新持仓,D08
+Blance Sheet,L136,公式,CNY,SUM(L137:L139),仅复算，不作为新持仓,D08
+Education Fund,F2,公式,CNY,"SUM(F3,F4,F5,F9)",旧表控制总额,D09
+Education Fund,F5,公式,CNY,SUM(F6:F8),仅复算，不作为新持仓,D09
+Education Fund,F9,公式,CNY,F10*F15,仅复算，不作为新持仓,D09 D14
+Education Fund,F10,公式,USD,F11*F17,仅复算，不作为新持仓,D09 D14

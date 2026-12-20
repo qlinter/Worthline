@@ -1,0 +1,31 @@
+# Build / dev
+.venv/
+node_modules/
+dist/
+build/
+release/
+*.spec
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.ruff_cache/
+tmp/
+.local/
+test-results/
+playwright-report/
+*.log
+*.tsbuildinfo
+# Private ledger & exports
+.env*
+*.sqlite*
+*.db*
+*.wlv
+*.wlb
+*.xlsx
+*.xls
+*.csv
+!docs/legacy-cells.csv
+*.pdf
+*.pem
+*.key
