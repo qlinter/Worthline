@@ -4,6 +4,9 @@ node_modules/
 dist/
 build/
 release/
+/.cindy-worktrees/
+Worthline*.exe
+Worthline*.zip
 *.spec
 __pycache__/
 *.py[cod]

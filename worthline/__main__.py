@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import sys
 import threading
 import time
 import webbrowser
@@ -12,6 +13,8 @@ import uvicorn
 
 from worthline import VERSION
 from worthline.api import app_root, create_app
+
+DEFAULT_PORT = 8765
 
 
 @contextmanager
@@ -36,10 +39,29 @@ def exclusive(root):
         yield
 
 
+def make_server(root, port, *, offline=False, dev=False):
+    app = create_app(root, offline=offline, port=port, dev=dev)
+    return uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            # A Windows GUI executable has no terminal for Uvicorn's colour detection.
+            use_colors=False if sys.stdout is None else None,
+            access_log=False,
+            proxy_headers=False,
+            ws="none",
+            loop="asyncio",
+            http="h11",
+        )
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(prog="Worthline")
     parser.add_argument("--version", action="version", version=VERSION)
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--data", type=Path, default=app_root())
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
@@ -47,20 +69,7 @@ def main():
     args = parser.parse_args()
     with exclusive(args.data):
         url = f"http://127.0.0.1:{args.port}"
-        app = create_app(args.data, offline=args.offline, port=args.port, dev=args.dev)
-        server = uvicorn.Server(
-            uvicorn.Config(
-                app,
-                host="127.0.0.1",
-                port=args.port,
-                log_level="warning",
-                access_log=False,
-                proxy_headers=False,
-                ws="none",
-                loop="asyncio",
-                http="h11",
-            )
-        )
+        server = make_server(args.data, args.port, offline=args.offline, dev=args.dev)
         print(f"\n  Worthline v{VERSION}   {url}\n  请保持此窗口运行，按 Ctrl+C 安全退出。\n", flush=True)
         if not args.no_browser:
 
