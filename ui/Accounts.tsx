@@ -25,7 +25,7 @@ import {
   scopes,
   useTask,
 } from './shared'
-import type { Scope, Modal, View, Line, Entry } from './types'
+import type { Scope, Line, Entry } from './types'
 import { api, errorText } from './api'
 import { Metrics, Arrival } from './Overview'
 
@@ -116,7 +116,7 @@ export function Accounts() {
                   <th className="num">折合人民币</th>
                   <th className="date">核对日</th>
                   <th className="status">状态</th>
-                  <th />
+                  <th className="num">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -127,14 +127,18 @@ export function Accounts() {
                     onClick={() => !p.transit && open({ type: 'detail', id: p.id })}
                   >
                     <td>
-                      <button className="textBtn">{p.name}</button>
+                      {p.transit ? <b>{p.name}</b> : <button className="textBtn">{p.name}</button>}
                       <small>
                         {[p.institution, p.region, p.use === '自由' ? '' : p.use].filter(Boolean).join(' · ')}
                       </small>
                     </td>
                     <td>
                       <Tag kind={p.sign === -1 ? 'warn' : ''}>{p.category}</Tag>
-                      {+p.share > 0 && <small>教育金 {p.share}%</small>}
+                      {+p.share > 0 && (
+                        <small>
+                          {scopes.edu} {p.share}%
+                        </small>
+                      )}
                     </td>
                     <td className="num">
                       <UnitAmount value={p.value} unit={p.unit} />
@@ -160,8 +164,18 @@ export function Accounts() {
                         <Tag kind="ok">已核对</Tag>
                       )}
                     </td>
-                    <td>
-                      <ChevronRight size={16} />
+                    <td className="num">
+                      {!p.transit && (
+                        <button
+                          className="link"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            open({ type: 'balance', id: p.id })
+                          }}
+                        >
+                          {p.category === '球星卡' ? '更新总值' : '更新余额'}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -194,6 +208,7 @@ export function Accounts() {
           </details>
         )}
       </Panel>
+      {!!state.legacyEvents.length && <LegacyEvents key={v.scope} />}
     </div>
   )
 }
@@ -290,7 +305,7 @@ export function AccountDetail({ id }: { id: string }) {
           )}
           {+p.share > 0 && (
             <>
-              <span>教育金占用</span>
+              <span>教育基金占用</span>
               <b>{p.share}%</b>
             </>
           )}
@@ -341,12 +356,12 @@ export function AccountDetail({ id }: { id: string }) {
                   关闭账户
                 </button>
                 <span className="grow" />
-                <button className="btn" onClick={() => open({ type: 'event', kind: '转账', src: id })}>
-                  转账
-                </button>
-                <button className="btn primary" onClick={() => open({ type: 'position', id })}>
+                <button className="btn" onClick={() => open({ type: 'position', id })}>
                   <Edit3 size={15} />
                   编辑与核对
+                </button>
+                <button className="btn primary" onClick={() => open({ type: 'balance', id })}>
+                  {p.category === '球星卡' ? '更新总值' : '更新余额'}
                 </button>
               </>
             )}
@@ -363,10 +378,10 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
   const task = useTask()
   const [form, set] = useState({
     pendingOwner: p?.pendingOwner || false,
-    name: p?.name || '',
+    name: p?.name || (category === '球星卡' ? 'Card Vault' : ''),
     institution: p?.institution || '',
     category: p?.category || category || '活期',
-    book: p?.book || (scope === 'edu' || category === '证券基金' ? 'edu' : 'main'),
+    book: p?.book || (category === '证券基金' || (!category && scope === 'edu') ? 'edu' : 'main'),
     region: p?.region || '境内',
     use: p?.use || '自由',
     unit: p?.unit || 'CNY',
@@ -384,13 +399,24 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
   })
   const patch = (v: Partial<typeof form>) => set((f) => ({ ...f, ...v }))
   const debt = debts.includes(form.category),
-    privateAsset = ['门店权益', '球星卡'].includes(form.category)
+    store = form.category === '门店权益',
+    cards = form.category === '球星卡'
   const values = state.categories.filter((c) => !p || debts.includes(c) === debts.includes(p.category))
   const held = scope === 'edu' && form.book === 'main'
+  const [expanded, expand] = useState(false)
+  const compact = !p && cards && category === '球星卡' && !expanded
   return (
     <Dialog
       title={p ? '编辑与核对' : '添加账户'}
-      desc={held ? '填写账户全额，教育金按比例分配。' : p ? '余额留空时只更新资料。' : '负债也填正数。'}
+      desc={
+        cards
+          ? '填入 Card Vault 中该账户的总估值即可，无需逐张登记。已有同一批卡时，请直接更新原账户。'
+          : held
+            ? '填写账户全额，教育基金按比例分配。'
+            : p
+              ? '余额留空时只更新资料。'
+              : '填入核对日的余额或数量。信用卡、借款、应付均填未偿金额的正数。'
+      }
     >
       <form
         onSubmit={task.submit(async () => {
@@ -403,36 +429,48 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
         <div className="formGrid">
           <Field label="账户名称">
             <input
-              autoFocus
+              autoFocus={!compact}
               required
-              placeholder="如 工资卡、美元定存"
+              placeholder={cards ? '如 Card Vault' : '如 工资卡、美元定存'}
               maxLength={120}
               value={form.name}
               onChange={(e) => patch({ name: e.target.value })}
             />
           </Field>
-          <Field label="机构或保管位置">
-            <input
-              value={form.institution}
-              placeholder="可填别名"
-              onChange={(e) => patch({ institution: e.target.value })}
-            />
-          </Field>
+          {!compact && (
+            <Field label="机构或保管位置">
+              <input
+                value={form.institution}
+                placeholder="可填别名"
+                onChange={(e) => patch({ institution: e.target.value })}
+              />
+            </Field>
+          )}
           <Field label="所属账本">
             <Select
               value={form.book}
               disabled={!!p}
-              values={{ main: '个人主账', edu: '独立教育金' }}
-              onChange={(book) => patch({ book: book as Scope, share: '0', pendingOwner: false })}
+              values={{ main: scopes.main, edu: scopes.edu }}
+              onChange={(book) =>
+                patch({
+                  book: book as Scope,
+                  share: book === 'main' && form.use === scopes.edu ? '100' : '0',
+                  pendingOwner: false,
+                })
+              }
             />
           </Field>
           <Field label="分类">
             <Select
+              name="分类"
               values={values}
               value={form.category}
               onChange={(category) =>
                 patch({
                   category,
+                  ...(!p && !form.name && category === '球星卡' ? { name: 'Card Vault' } : {}),
+                  ...(!p && cards && category !== '球星卡' && form.name === 'Card Vault' ? { name: '' } : {}),
+                  ...(category === '球星卡' && form.use === '球星卡专款' ? { use: '自由' } : {}),
                   ...(debts.includes(category) ? { share: '0', use: '自由' } : {}),
                   unit: isCoin(form.unit) && category !== '数字资产' ? 'CNY' : form.unit,
                 })
@@ -442,7 +480,7 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
           <Field label="单位">
             <Select
               disabled={!!p}
-              values={state.units}
+              values={cards ? state.units.filter((u) => !isCoin(u)) : state.units}
               value={form.unit}
               onChange={(unit) => patch({ unit, ...(isCoin(unit) ? { category: '数字资产' } : {}) })}
             />
@@ -453,13 +491,16 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
                 ? '代币数量'
                 : debt
                   ? '未偿余额'
-                  : privateAsset
-                    ? '本人持有价值'
-                    : '原币余额 / 净值'
+                  : cards
+                    ? '账户总估值'
+                    : store
+                      ? '本人持有价值'
+                      : '原币余额 / 净值'
             }
           >
             <input
               inputMode="decimal"
+              autoFocus={compact}
               required={!p}
               value={form.value}
               placeholder={line ? '上次 ' + line.actual : '请输入数字，允许 0'}
@@ -473,7 +514,7 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
                 checked={form.pendingOwner}
                 onChange={(e) => patch({ pendingOwner: e.target.checked })}
               />
-              归属待核，可能已计入主账（暂停家庭合并确认）
+              归属待核，可能已计入「个人」（暂不能确认「合并」报表）
             </label>
           )}
           <Field label="余额核对日">
@@ -486,29 +527,31 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
               onChange={(e) => patch({ on: e.target.value })}
             />
           </Field>
-          <Field label="地区">
-            <Select
-              values={['境内', '境外', '其他']}
-              value={form.region}
-              onChange={(region) => patch({ region })}
-            />
-          </Field>
-          {!debt && (
+          {!compact && (
+            <Field label="地区">
+              <Select
+                values={['境内', '境外', '其他']}
+                value={form.region}
+                onChange={(region) => patch({ region })}
+              />
+            </Field>
+          )}
+          {!compact && !debt && (
             <Field label="资金用途">
               <Select
-                values={uses.slice(0, -1)}
+                values={uses.slice(0, -1).filter((u) => !cards || u !== '球星卡专款' || u === p?.use)}
                 value={form.use}
                 onChange={(use) =>
-                  patch({ use, share: use === '教育金' && form.book === 'main' ? '100' : '0' })
+                  patch({ use, share: use === scopes.edu && form.book === 'main' ? '100' : '0' })
                 }
               />
             </Field>
           )}
-          {form.book === 'main' && !debt && (
-            <Field label="教育金划拨比例 (%)" hint="引用同一份持仓，合并时不重复计入">
+          {!compact && form.book === 'main' && !debt && (
+            <Field label="教育基金划拨比例 (%)" hint="引用同一份持仓，合并时不重复计入">
               <input
                 inputMode="decimal"
-                disabled={['教育金', '球星卡专款'].includes(form.use)}
+                disabled={[scopes.edu, '球星卡专款'].includes(form.use)}
                 value={form.share}
                 onChange={(e) => patch({ share: e.target.value })}
               />
@@ -539,8 +582,8 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
               确认会在到期日收回
             </label>
           )}
-          {privateAsset && (
-            <Field label={form.category === '门店权益' ? '累计实缴' : '持有成本'}>
+          {store && (
+            <Field label="累计实缴">
               <input
                 value={form.cost}
                 inputMode="decimal"
@@ -548,7 +591,7 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
               />
             </Field>
           )}
-          {form.category === '门店权益' && (
+          {store && (
             <Field label="持股比例 (%)" hint="仅作记录，不再乘以本人权益">
               <input
                 value={form.equity}
@@ -576,7 +619,7 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
               />
             </Field>
           )}
-          {privateAsset && (
+          {store && (
             <Field wide label="本次估值依据">
               <input
                 value={form.basis}
@@ -585,15 +628,22 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
               />
             </Field>
           )}
-          <Field label="备注" wide>
-            <input
-              value={form.note}
-              onChange={(e) => patch({ note: e.target.value })}
-              placeholder="如 账户净值已含现金"
-            />
-          </Field>
+          {!compact && (
+            <Field label="备注" wide>
+              <input
+                value={form.note}
+                onChange={(e) => patch({ note: e.target.value })}
+                placeholder="如 账户净值已含现金"
+              />
+            </Field>
+          )}
+          {compact && (
+            <button type="button" className="link wide" onClick={() => expand(true)}>
+              <Plus size={15} /> 更多设置（机构、地区、用途和备注）
+            </button>
+          )}
         </div>
-        {p && form.value !== '' && <Note>实数包含核对日及之前的流水。</Note>}
+        {p && form.value !== '' && <Note>请填写核对日的实际余额，系统按日期保留每次记录。</Note>}
         {task.alert}
         <Actions label={p ? '保存修改' : '保存账户'} disabled={task.pending} />
       </form>
@@ -601,168 +651,89 @@ export function EditAccount({ id, category }: { id?: string; category?: string }
   )
 }
 
-export function EventEdit({ preset }: { preset: Extract<Modal, { type: 'event' }> }) {
-  const { state, mutate, open } = useBook(),
-    task = useTask()
-  const [kind, setKind] = useState(preset.kind || '收入')
-  const [form, set] = useState({
-    src: preset.src || '',
-    dst: preset.dst || '',
-    on: state.today,
-    amount: '',
-    received: '',
-    fee: '',
-    actualCny: '',
-    note: '',
-    pending: false,
-    included: false,
-  })
-  const choices = state.positions.filter((p) => !p.closed)
-  const opts = {
-    '': '选择账户',
-    ...Object.fromEntries(
-      choices.map((p) => [p.id, p.name + ' · ' + p.unit + (p.book === 'edu' ? ' · 教育金' : '')]),
-    ),
-  }
-  const from = !['收入', '分红', '利息'].includes(kind),
-    to = !['支出', '费用'].includes(kind)
-  const out = choices.find((p) => p.id === form.src),
-    into = choices.find((p) => p.id === form.dst)
-  const cross = from && to && out && into && out.unit !== into.unit
-  const unit = (from ? out : into)?.unit || ''
-  const change = (f: Partial<typeof form>) => set((old) => ({ ...old, ...f }))
-  if (!choices.length)
-    return (
-      <Dialog title="记录变动">
-        <Empty
-          title="先添加一个账户"
-
-          action={
-            <button className="btn primary" onClick={() => open({ type: 'position' })}>
-              添加账户
-            </button>
-          }
-        />
-      </Dialog>
-    )
+export function BalanceEdit({ id, line }: { id: string; line?: Line }) {
+  const { state, open, mutate } = useBook()
+  const p = state.positions.find((p) => p.id === id)!
+  const current = state.current.lines.find((l) => l.id === id) || line
+  const [on, setOn] = useState(state.today)
+  const [value, setValue] = useState('')
+  const [basis, setBasis] = useState('')
+  const task = useTask()
+  const cards = p.category === '球星卡'
+  const label = cards
+    ? '账户总估值'
+    : debts.includes(p.category)
+      ? '未偿余额'
+      : isCoin(p.unit)
+        ? '代币数量'
+        : '实际余额 / 净值'
+  const earlier = current && on < current.checked
   return (
-    <Dialog title="记一笔变动">
+    <Dialog
+      title={cards ? '更新总值' : '更新余额'}
+      desc={[p.name, scopes[p.book], p.category, p.unit].join(' · ')}
+    >
       <form
         onSubmit={task.submit(async () => {
           await mutate(
-            'event',
-            {
-              ...form,
-              type: kind,
-              src: from ? form.src : '',
-              dst: to ? form.dst : '',
-              fee: from ? form.fee : '',
-              pending: kind === '转账' && form.pending,
-            },
-            '变动已记录',
+            'balance',
+            { id, on, value, basis },
+            earlier ? '已补录历史余额' : cards ? '账户总值已更新' : '账户余额已更新',
           )
           open(null)
         })}
       >
+        {current && (
+          <div className="pair">
+            <span>当前全额 · 核对日 {current.checked}</span>
+            <b>
+              <UnitAmount value={current.base} unit={p.unit} />
+            </b>
+          </div>
+        )}
         <div className="formGrid">
-          <Field label="变动类型">
-            <Select
-              values={state.types}
-              value={kind}
-              onChange={(v) => {
-                setKind(v)
-                change({ src: '', dst: '', pending: false, fee: '', actualCny: '' })
-              }}
-            />
-          </Field>
-          <Field label="发生日期">
+          <Field label="核对日期">
             <input
               type="date"
-              value={form.on}
+              value={on}
+              min={p.start}
               max={state.today}
               required
-              onChange={(e) => change({ on: e.target.value })}
+              onChange={(e) => setOn(e.target.value)}
             />
           </Field>
-          {from && (
-            <Field wide={!to} label={kind === '借入' ? '借款账户（增加负债）' : '转出账户'}>
-              <Select value={form.src} values={opts} onChange={(src) => change({ src })} />
-            </Field>
-          )}
-          {to && (
-            <Field wide={!from} label={kind === '还款' ? '还入账户（减少负债）' : '转入账户'}>
-              <Select value={form.dst} values={opts} onChange={(dst) => change({ dst })} />
-            </Field>
-          )}
-          <Field label={(cross ? '转出金额 / 数量' : '金额 / 数量') + ' ' + unit}>
+          <Field
+            label={label + '（' + p.unit + '）'}
+            hint={
+              cards
+                ? '手动填写 Card Vault 的账户总值'
+                : debts.includes(p.category)
+                  ? '未偿金额填正数，还清填 0'
+                  : '填账户全额，允许 0'
+            }
+          >
             <input
-              required
+              autoFocus
               inputMode="decimal"
-              placeholder="不含手续费"
-              value={form.amount}
-              onChange={(e) => change({ amount: e.target.value })}
+              required
+              placeholder="请输入数字，允许 0"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
             />
           </Field>
-          {cross && (
-            <Field label={'实际到账 ' + into.unit}>
-              <input
-                required
-                inputMode="decimal"
-                value={form.received}
-                onChange={(e) => change({ received: e.target.value })}
-              />
-            </Field>
-          )}
-          {from && (
-            <Field label={'手续费 ' + unit} hint="从转出账户额外扣除">
-              <input
-                inputMode="decimal"
-                placeholder="0"
-                value={form.fee}
-                onChange={(e) => change({ fee: e.target.value })}
-              />
-            </Field>
-          )}
-          {unit && unit !== 'CNY' && (
-            <Field label="发生额折合人民币" hint="可留空，优先采用当日可用行情">
-              <input
-                value={form.actualCny}
-                inputMode="decimal"
-                onChange={(e) => change({ actualCny: e.target.value })}
-              />
-            </Field>
-          )}
-          <Field wide label="备注">
-            <input value={form.note} onChange={(e) => change({ note: e.target.value })} />
+          <Field label="本次说明（选填）" wide>
+            <input
+              maxLength={500}
+              value={basis}
+              onChange={(e) => setBasis(e.target.value)}
+              placeholder={cards ? '如 Card Vault 月末总值' : '如 月末对账单'}
+            />
           </Field>
         </div>
-        {kind === '转账' && !cross && (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={form.pending}
-              onChange={(e) => change({ pending: e.target.checked })}
-            />
-            在途，尚未到账
-          </label>
-        )}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={form.included}
-            onChange={(e) => change({ included: e.target.checked })}
-          />
-          本笔已包含在同日核对的实数里
-        </label>
-        <Note>
-          {kind === '分红'
-            ? '如已确认为应收，请改用「收回」，从应收转入银行，避免重复。'
-            : kind === '还款'
-              ? '本金填入发生额，利息请另记费用。'
-              : '晚于该笔的核对实数优先。已确认的月报不会自动改变。'}
-        </Note>
+        {+p.share > 0 && <Note>请填写个人账户全额，教育基金自动按 {p.share}% 计算。</Note>}
+        {earlier && <Note warn>这次补录早于最近核对日，后续已记录的余额和已确认报表保持不变。</Note>}
         {task.alert}
-        <Actions label="保存变动" disabled={task.pending || (from && !form.src) || (to && !form.dst)} />
+        <Actions label={cards ? '保存总值' : '保存余额'} disabled={task.pending} />
       </form>
     </Dialog>
   )
@@ -820,29 +791,11 @@ export function PaymentEdit() {
     </Dialog>
   )
 }
-export function ActivityPage() {
-  const { state, open, mutate, scope } = useBook()
-  const [action, setAction] = useState<{ e: Entry; kind: 'arrive' | 'void' } | null>(null),
-    [reason, why] = useState(''),
-    [on, when] = useState(state.today),
-    [included, include] = useState(false)
+export function Plans() {
+  const { state, open, mutate } = useBook()
   const task = useTask()
-  const [tab, set] = useState('all'),
-    [page, index] = useState(0)
-  const ids = new Set(
-    state.positions
-      .filter((p) => scope === 'family' || p.book === scope || (scope === 'edu' && +p.share > 0))
-      .map((p) => p.id),
-  )
-  const events = state.events
-    .filter(
-      (e) =>
-        (ids.has(e.src) || ids.has(e.dst)) &&
-        (tab === 'void' ? !!e.void : !e.void && (tab === 'all' || e.pending)),
-    )
-    .sort((a, b) => b.on.localeCompare(a.on))
   return (
-    <div className="stack">
+    <Dialog large title="安排与收支计划" desc="仅用于预计可用资金，不会自动更改账户余额。">
       <div className="split">
         <Arrival />
         <Panel
@@ -883,11 +836,42 @@ export function ActivityPage() {
           ) : (
             <Empty title="没有手动计划" desc="信用卡、借款和定存自动列入资金安排。" />
           )}
-          {!action && task.alert}
+          {task.alert}
         </Panel>
       </div>
+    </Dialog>
+  )
+}
+
+function LegacyEvents() {
+  const { state, mutate, scope } = useBook()
+  const [action, setAction] = useState<Entry | null>(null),
+    [on, when] = useState(state.today),
+    [included, include] = useState(false)
+  const task = useTask()
+  const [tab, set] = useState('all'),
+    [page, index] = useState(0)
+  const ids = new Set(
+    state.positions
+      .filter((p) => scope === 'family' || p.book === scope || (scope === 'edu' && +p.share > 0))
+      .map((p) => p.id),
+  )
+  const legacy = state.legacyEvents.filter((e) => ids.has(e.src) || ids.has(e.dst))
+  const pending = legacy.filter((e) => e.pending && !e.void)
+  const events = legacy
+    .filter((e) => (tab === 'void' ? !!e.void : !e.void && (tab === 'all' || e.pending)))
+    .sort((a, b) => b.on.localeCompare(a.on))
+  if (!legacy.length) return null
+  return (
+    <details className="panel legacy" open={pending.length > 0}>
+      <summary>
+        旧版入账流水 · {legacy.length} 笔{pending.length > 0 && ' · ' + pending.length + ' 笔在途'}
+      </summary>
+      <p className="small muted">
+        这些流水已用于计算旧版余额。请勿重复录入。新建的「重大资产变动」只供复盘。
+      </p>
       <Panel
-        title="重要变动"
+        title="历史流水"
         action={
           <Tabs
             items={{ all: '全部', pending: '在途', void: '已作废' }}
@@ -950,21 +934,10 @@ export function ActivityPage() {
                             onClick={() => {
                               include(false)
                               when(state.today)
-                              setAction({ e, kind: 'arrive' })
+                              setAction(e)
                             }}
                           >
                             确认到账
-                          </button>
-                        )}
-                        {!e.void && (
-                          <button
-                            className="link dim"
-                            onClick={() => {
-                              why('')
-                              setAction({ e, kind: 'void' })
-                            }}
-                          >
-                            作废
                           </button>
                         )}
                       </div>
@@ -980,72 +953,58 @@ export function ActivityPage() {
         <Pages n={events.length} index={page} change={index} />
       </Panel>
       {action && (
-        <Dialog title={action.kind === 'void' ? '作废这笔变动？' : '确认到账'} close={() => setAction(null)}>
+        <Dialog title="确认旧版在途到账" close={() => setAction(null)}>
           <form
             onSubmit={task.submit(async () => {
-              await mutate(
-                'event_update',
-                { id: action.e.id, action: action.kind, reason, on, included },
-                '已更新',
-              )
+              await mutate('legacy_arrive', { id: action.id, on, included }, '已确认旧版转账到账')
               setAction(null)
+              index(0)
             })}
           >
             <p>
-              {action.e.type} · {qty(action.e.amount)} {action.e.unit}
+              <EventName item={action} positions={state.positions} /> · {qty(action.received)}{' '}
+              {action.targetUnit}
             </p>
-            {action.kind === 'void' ? (
-              <Field label="作废原因" hint="保留原记录，不更改已确认报表。">
-                <input required value={reason} onChange={(e) => why(e.target.value)} />
-              </Field>
-            ) : (
-              <Field label="实际到账日期">
-                <input
-                  required
-                  type="date"
-                  value={on}
-                  max={state.today}
-                  min={action.e.on}
-                  onChange={(e) => when(e.target.value)}
-                />
-              </Field>
-            )}
-            {action.kind === 'arrive' && (
-              <label className="check">
-                <input type="checkbox" checked={included} onChange={(e) => include(e.target.checked)} />
-                收款账户当日实数已含这笔到账
-              </label>
-            )}
+            <Note warn>
+              确认后将移除在途金额，并按到账日计入收款账户。若当日实数已含此款，请勾选下方选项避免重复计算。
+            </Note>
+            <Field label="实际到账日期">
+              <input
+                required
+                type="date"
+                value={on}
+                max={state.today}
+                min={action.on}
+                onChange={(e) => when(e.target.value)}
+              />
+            </Field>
+            <label className="check">
+              <input type="checkbox" checked={included} onChange={(e) => include(e.target.checked)} />
+              收款账户当日实数已含这笔到账
+            </label>
             {task.alert}
-            <Actions
-              cancel={() => setAction(null)}
-              label={action.kind === 'void' ? '确认作废' : '确认到账'}
-            />
+            <Actions cancel={() => setAction(null)} label="确认到账" />
           </form>
         </Dialog>
       )}
-    </div>
+    </details>
   )
 }
 export function Goals() {
   const { state, mutate, open } = useBook(),
     task = useTask()
-  const [goal, g] = useState(state.settings.goal),
-    [budget, b] = useState(state.settings.budget)
+  const [goal, g] = useState(state.settings.goal)
   return (
-    <Dialog title="目标与额度" desc="单位为人民币，留空取消设置。">
+    <Dialog title="设置教育基金目标" desc="单位为人民币，留空取消设置。">
       <form
         className="stack"
         onSubmit={task.submit(async () => {
-          await mutate('settings', { goal, budget }, '目标已保存')
+          await mutate('settings', { goal }, '目标已保存')
           open(null)
         })}
       >
-        <Field label="教育金目标">
+        <Field label="教育基金目标">
           <input value={goal} inputMode="decimal" onChange={(e) => g(e.target.value)} />
-        </Field>
-        <Field label="本年球星卡购买预算" hint="仅统计已记录的买入，不含存量收藏。">
-          <input inputMode="decimal" value={budget} onChange={(e) => b(e.target.value)} />
         </Field>
         {task.alert}
         <Actions label="保存设置" />
@@ -1053,41 +1012,49 @@ export function Goals() {
     </Dialog>
   )
 }
+type SpecialView = {
+  education: Line[]
+  educationTotal: string | null
+  pending: boolean
+  stores: Line[]
+  cards: Line[]
+  cardTotal: string | null
+  reserved: Line[]
+  reservedTotal: string | null
+}
+
 export function Special() {
-  const { state, open, scope } = useBook()
-  const [family, set] = useState<View>(),
-    task = useTask()
+  const { state, open } = useBook()
+  const [data, set] = useState<SpecialView>()
+  const [error, fail] = useState('')
   useEffect(() => {
-    if (scope === 'family') {
-      set(state.current)
-      return
+    let active = true
+    fail('')
+    api<SpecialView>('special')
+      .then((v) => {
+        if (active) set(v)
+      })
+      .catch((e) => {
+        if (active) fail(errorText(e))
+      })
+    return () => {
+      active = false
     }
-    void task.run(async () => set((await api<{ current: View }>('state?scope=family')).current))
-  }, [state.rev, state.market.revision, scope])
-  if (!family) return task.alert || <Loading />
-  const edu = family.lines.filter((p) => p.book === 'edu' || +p.share > 0)
-  const stores = family.lines.filter((p) => p.category === '门店权益')
-  const cards = family.lines.filter((p) => p.category === '球星卡')
-  const fund = family.lines.filter((p) => p.use === '球星卡专款')
-  const sum = (lines: Line[], allocated = false) =>
-    lines.reduce(
-      (n, p) => n + Number(p.cny) * p.sign * (allocated && p.book !== 'edu' ? +p.share / 100 : 1),
-      0,
+  }, [state.rev, state.market.revision, state.today])
+  if (error)
+    return (
+      <p role="alert" className="error">
+        {error}
+      </p>
     )
-  const education = sum(edu, true),
-    goal = +state.settings.goal
-  const buys = state.events.filter(
-    (e) =>
-      !e.void &&
-      e.type === '买入' &&
-      e.on.slice(0, 4) === state.today.slice(0, 4) &&
-      state.positions.some((p) => p.id === e.dst && p.category === '球星卡'),
-  )
-  const used = buys.reduce((n, e) => n + Number(e.cny), 0)
+  if (!data) return <Loading />
+  const { education: edu, educationTotal: education, stores, cards, reserved: fund } = data
+  const goal = +state.settings.goal
+  const percent = goal > 0 && education !== null ? (Number(education) / goal) * 100 : null
   const list = (lines: Line[], allocation = false) => (
     <div className="entryList">
       {lines.map((p) => (
-        <button key={p.id} onClick={() => open({ type: 'detail', id: p.id })}>
+        <button key={p.id} disabled={p.transit} onClick={() => open({ type: 'detail', id: p.id })}>
           <div className="grow">
             <b>{p.name}</b>
             <small>
@@ -1096,27 +1063,22 @@ export function Special() {
                   ? p.pendingOwner
                     ? '归属待核'
                     : '独立账户'
-                  : '主账划拨 ' + p.share + '%'
+                  : '从「个人」划拨 ' + p.share + '%'
                 : p.category + ' · ' + p.checked}
             </small>
           </div>
-          <strong>{p.cny === null ? '缺价' : cash(sum([p], allocation))}</strong>
-          <ChevronRight size={15} />
+          <strong>{p.cny === null ? '缺价' : cash(p.sign < 0 ? '-' + p.cny : p.cny)}</strong>
+          {!p.transit && <ChevronRight size={15} />}
         </button>
       ))}
     </div>
   )
   return (
     <div className="stack">
-      {(!!family.missing.length || !!family.pendingOwners.length) && (
-        <Note warn>
-          {family.missing.length ? '仅统计有报价的持仓。' : ''}
-          {family.pendingOwners.length ? '教育金归属待核，合计为试算。' : ''}
-        </Note>
-      )}
+      {data.pending && <Note warn>教育基金归属待核，合计为试算。</Note>}
       <div className="split">
         <Panel
-          title="教育金"
+          title={scopes.edu}
           action={
             <button className="link" onClick={() => open({ type: 'position', category: '证券基金' })}>
               新增账户
@@ -1126,52 +1088,66 @@ export function Special() {
         >
           <div className="subHero">
             <small>专项现值</small>
-            <strong>{cash(education)}</strong>
+            <strong>{education === null ? '待补报价' : cash(education)}</strong>
           </div>
-          {goal > 0 ? (
+          {percent !== null ? (
             <>
               <div className="progressBar">
-                <i style={{ width: Math.max(0, Math.min(100, (education / goal) * 100)) + '%' }} />
+                <i style={{ width: Math.max(0, Math.min(100, percent)) + '%' }} />
               </div>
               <div className="pair small">
                 <span>目标 {cash(goal, 0)}</span>
-                <b>{fmt((education / goal) * 100, 1)}%</b>
+                <b>{fmt(percent, 1)}%</b>
               </div>
             </>
           ) : (
-            <p className="muted">可从主账按比例划入，或单独建账。</p>
+            <p className="muted">可从「个人」按比例划入，或在「教育基金」单独添加账户。</p>
           )}
           {list(edu, true)}
         </Panel>
         <Panel
-          title="球星卡"
+          title="球星卡账户"
           action={
             <button className="link" onClick={() => open({ type: 'position', category: '球星卡' })}>
-              新增藏品
+              添加账户
               <Plus size={14} />
             </button>
           }
         >
           <div className="subHero">
-            <small>收藏资产</small>
-            <strong>{cash(sum(cards))}</strong>
+            <small>账户总估值 · {cards.length} 个账户</small>
+            <strong>{data.cardTotal === null ? '待补报价' : cash(data.cardTotal)}</strong>
           </div>
-          <div className="pair">
-            <span>购买专款</span>
-            <b>{cash(sum(fund))}</b>
+          <p className="small muted">
+            手动填入 Card Vault 的账户总估值，明细留在 Card Vault。总览按所属账本计入估值。
+          </p>
+          <div className="entryList">
+            {cards.map((p) => (
+              <div key={p.id} className="cardBalance">
+                <button className="grow textBtn" onClick={() => open({ type: 'detail', id: p.id })}>
+                  {p.name}
+                  <small>
+                    {scopes[p.book]} · {p.checked}
+                  </small>
+                </button>
+                <strong>
+                  <UnitAmount value={p.base} unit={p.unit} />
+                </strong>
+                <button className="link" onClick={() => open({ type: 'balance', id: p.id, line: p })}>
+                  更新总值
+                </button>
+              </div>
+            ))}
           </div>
-          <div className="pair">
-            <span>本年已记录买入</span>
-            <b>
-              {cash(used)}
-              {buys.some((e) => !e.cny) ? '（部分）' : ''}
-            </b>
-          </div>
-          <div className="pair">
-            <span>剩余预算</span>
-            <b>{state.settings.budget ? cash(+state.settings.budget - used) : '未设置'}</b>
-          </div>
-          {list([...cards, ...fund])}
+          {!!fund.length && (
+            <details>
+              <summary>
+                另列专款 · {data.reservedTotal === null ? '待补报价' : cash(data.reservedTotal)}
+              </summary>
+              <p className="small muted">专款保留在原账户中，不计入球星卡估值。</p>
+              {list(fund)}
+            </details>
+          )}
         </Panel>
       </div>
       <Panel

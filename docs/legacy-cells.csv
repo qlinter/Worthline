@@ -95,15 +95,15 @@ Blance Sheet,G122,录入,USD,账户美元估值,计入主表,D07 D14
 Blance Sheet,G124,录入,CNY,权益估值,计入主表,D11
 Blance Sheet,G125,录入,CNY,权益估值,计入主表,D11
 Blance Sheet,G126,录入,CNY,权益估值,计入主表,D11
-Blance Sheet,G128,录入,CNY,收藏总估值,计入主表,D10
+Blance Sheet,G128,录入,CNY,球星卡账户总估值,计入主表,D10
 Blance Sheet,L133,录入,CNY,应付或预算,仅备忘，先核定已发生或预算,D08
 Blance Sheet,L134,录入,CNY,应付或预算,仅备忘，先核定已发生或预算,D08
-Education Fund,F3,录入,CNY,账户净值,仅教育金，合并待核,D09
-Education Fund,F4,录入,CNY,账户净值,仅教育金，合并待核,D09
-Education Fund,F6,录入,CNY,账户净值,仅教育金，合并待核,D09
-Education Fund,F7,录入,CNY,账户净值,仅教育金，合并待核,D09
-Education Fund,F8,录入,CNY,账户净值,仅教育金，合并待核,D09
-Education Fund,F11,录入,BTC,数量 × 行情,仅教育金，合并待核,D09 D14
+Education Fund,F3,录入,CNY,账户净值,仅教育基金，合并待核,D09
+Education Fund,F4,录入,CNY,账户净值,仅教育基金，合并待核,D09
+Education Fund,F6,录入,CNY,账户净值,仅教育基金，合并待核,D09
+Education Fund,F7,录入,CNY,账户净值,仅教育基金，合并待核,D09
+Education Fund,F8,录入,CNY,账户净值,仅教育基金，合并待核,D09
+Education Fund,F11,录入,BTC,数量 × 行情,仅教育基金，合并待核,D09 D14
 Blance Sheet,G143,报价,USD/CNY,USD → CNY,仅供旧表复算,D02
 Blance Sheet,G144,报价,SGD/USD,SGD → CNY,仅供旧表复算,
 Blance Sheet,G145,报价,HKD/USD,HKD → CNY,仅供旧表复算,

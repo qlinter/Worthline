@@ -1234,6 +1234,51 @@ select.smallSelect {
 .meter i.down {
   background: #d99979;
 }
+.meter i.internal {
+  background: #859aad;
+}
+.changeIntro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.changeIntro p {
+  margin-top: 4px;
+}
+.changeGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr));
+  gap: 18px 36px;
+}
+.changeGroups .pair {
+  padding: 0 0 8px;
+  flex-wrap: wrap;
+  border: 0;
+}
+.changeGroups .meter {
+  display: block;
+}
+.entryList .cardBalance {
+  flex-wrap: wrap;
+}
+.cardBalance .textBtn {
+  display: block;
+  min-width: 124px;
+}
+.cardBalance strong {
+  min-width: 0;
+}
+.cardBalance .link {
+  white-space: nowrap;
+  margin-left: auto;
+}
+.legacy .panel {
+  border: 0;
+  padding: 0;
+  margin-top: 16px;
+}
 .progressBar {
   margin: 12px 0;
 }
@@ -1328,8 +1373,11 @@ td:last-child:has(> .lucide) {
   text-align: left;
   font-weight: 500;
 }
+.accountTable td:last-child .link {
+  white-space: nowrap;
+}
 .accountTable td:first-child {
-  width: 24%;
+  width: 22%;
 }
 .accountTable td:nth-child(4),
 .historyTable td:nth-child(3) {
@@ -2127,7 +2175,10 @@ body:has(.curtain) .toast {
     grid-template-columns: minmax(0, auto) auto;
     gap: 5px;
   }
-  .accountTable tbody tr td:last-child,
+  .accountTable tbody tr td:last-child {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
   .historyTable tbody tr td:last-child {
     display: none;
   }
@@ -2268,7 +2319,7 @@ body:has(.curtain) .toast {
     content: '分类';
   }
   .importRows tbody td:nth-child(7):before {
-    content: '教育金 %';
+    content: '教育基金 %';
   }
   .formulaTable tbody td:nth-child(3):before {
     content: '缓存';

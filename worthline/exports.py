@@ -9,8 +9,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from .ledger import CATEGORIES, SCOPES, UNITS, USES
-from .migration import COLS
+from .ledger import CATEGORIES, SCOPES, UNITS, USES, normalize_use
+from .migration import COLS, SHARE_COLUMN
 
 
 def clean(x):
@@ -64,7 +64,7 @@ def workbook(tables, *, template=False):
         for c, choices in (
             ("B", CATEGORIES),
             ("C", UNITS),
-            ("E", ("个人主账", "教育金")),
+            ("E", (SCOPES["main"], SCOPES["edu"])),
             ("G", ("境内", "境外", "其他")),
             ("H", tuple(s for s in USES if s != "在途")),
         ):
@@ -84,8 +84,8 @@ def workbook(tables, *, template=False):
 def blank():
     rows = [COLS]
 
-    def add(name, category, unit="CNY", scope="个人主账", use="自由"):
-        rows.append([name, category, unit, "", scope, "", "境内", use])
+    def add(name, category, unit="CNY", scope="main", use="自由"):
+        rows.append([name, category, unit, "", SCOPES[scope], "", "境内", use])
 
     for category in ("现金", "活期", "定存", "理财", "证券基金"):
         add(category, category)
@@ -96,19 +96,19 @@ def blank():
     for name in ("门店 A", "门店 B", "门店 C"):
         add(name, "门店权益")
     add("球星卡专款", "活期", use="球星卡专款")
-    add("球星卡收藏", "球星卡")
+    add("Card Vault", "球星卡")
     for cat in ("信用卡", "借款", "应收", "应付"):
         add(cat, cat)
-    add("教育金 · 基金", "证券基金", scope="教育金")
-    add("教育金 · BTC", "数字资产", "BTC", scope="教育金")
+    add("教育基金 · 基金", "证券基金", scope="edu")
+    add("教育基金 · BTC", "数字资产", "BTC", scope="edu")
     return workbook(
         {
             "持仓": rows,
             "填写说明": [
                 ["项目", "填写要求"],
                 ["余额或数量", "空白不导入，负债填正数"],
-                ["教育金比例", "主账中划拨的比例，填 0 到 100"],
-                ["主账已有的专项", "请勿重复填入独立教育金"],
+                [SHARE_COLUMN, "从「个人」划给「教育基金」的比例，填 0 到 100"],
+                ["避免重复", "已在「个人」划拨的部分，请勿在「教育基金」重复填写。"],
                 ["日期", "YYYY-MM-DD，留空则采用导入页面的核对日"],
                 ["数字资产", "有数量用代币单位，仅有总估值用法币"],
                 ["机构与备注", "请勿填写密码、私钥或完整账户号码"],
@@ -118,7 +118,7 @@ def blank():
     )
 
 
-def tables(view, events, masked):
+def tables(view, events, masked, *, changes=()):
     rows = [COLS + ("折合人民币", "原核对日", "取价依据", "来源", "版本", "计入方式", "实数依据")]
     names = {}
 
@@ -137,7 +137,7 @@ def tables(view, events, masked):
                 SCOPES[p["book"]],
                 private(p["institution"]),
                 p["region"],
-                p["use"],
+                normalize_use(p)["use"],
                 private(p["share"]),
                 private(p["due"]),
                 private(p["note"]),
@@ -150,7 +150,7 @@ def tables(view, events, masked):
                 view.get("version", "当前估值"),
                 "在途"
                 if p.get("transit")
-                else ("教育金份额" if view["scope"] == "edu" and p["book"] == "main" else "完整持仓"),
+                else ("教育基金份额" if view["scope"] == "edu" and p["book"] == "main" else "完整持仓"),
                 private(p.get("basis", "")),
             ]
         )
@@ -201,4 +201,25 @@ def tables(view, events, masked):
                 private(e["note"]),
             ]
         )
-    return {"持仓": rows, "总览": facts, "变动": flow, "行情": quotes}
+    sheets = {"持仓": rows, "总览": facts, "行情": quotes}
+    if changes is not None:
+        journal = [["日期", "归属", "类型", "方向", "金额（人民币）", "说明（仅供独立分析）"]]
+        for row in changes:
+            if row.get("void") or row["on"] > view["on"]:
+                continue
+            if view["scope"] != "family" and row["book"] != view["scope"]:
+                continue
+            journal.append(
+                [
+                    row["on"],
+                    SCOPES[row["book"]],
+                    row["type"],
+                    row["direction"],
+                    private(row["amount"]),
+                    private(row["note"]),
+                ]
+            )
+        sheets["重大资产变动"] = journal
+    if len(flow) > 1:
+        sheets["旧版流水"] = flow
+    return sheets

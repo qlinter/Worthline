@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 const titles: Record<string, string> = {
   overview: '财务总览',
   accounts: '账户与资产',
-  events: '资金往来',
+  events: '重大资产变动',
   review: '财务盘点',
   history: '历史分析',
   special: '专项资产',
@@ -15,7 +15,7 @@ const titles: Record<string, string> = {
 
 // Only the isolated, offline release test can create the preview. Never use a personal vault.
 export function demoGallery() {
-  const enabled = process.env.WL_E2E_EXE === '1' && !process.env.WL_E2E_LIVE
+  const enabled = process.env.WL_E2E_EXE === '1' && process.env.WL_E2E_LIVE !== '1'
   const shots = new Map<string, Buffer>()
   async function capture(page: Page, name: string) {
     if (!enabled) return
@@ -24,7 +24,7 @@ export function demoGallery() {
     const key = name.replace(/^mobile-/, '')
     if (!titles[key]) return
     const safe =
-      key === 'welcome' ? page.getByRole('heading', { name: '创建个人账本' }) : page.locator('.demoTag')
+      key === 'welcome' ? page.getByRole('heading', { name: '创建账本' }) : page.locator('.demoTag')
     if (!(await safe.isVisible())) throw Error('Missing demo or new-vault marker')
     if (!mobile) {
       // Use the application's full height so the fixed sidebar reaches the bottom of the image.

@@ -56,7 +56,7 @@ export function Metrics({ view }: { view: View }) {
             {kind === 'available' && view.cash !== view.allCash && (
               <button
                 className="cashMode"
-                title={all ? '仅看自由现金' : '含专项现金'}
+                title={all ? '切换到自由现金，净资产不变' : '计入专项现金，仅切换现金口径，净资产不变'}
                 aria-label={all ? '仅看自由现金' : '含专项现金'}
                 aria-pressed={all}
                 onClick={() => toggle(!all)}
@@ -267,7 +267,7 @@ export function Allocation({ view }: { view: View }) {
   )
 }
 export function Arrival({ short = false }: { short?: boolean }) {
-  const { state, go } = useBook()
+  const { state, open } = useBook()
   const [n, set] = useState('30'),
     x = state.liquidity[n === '30' ? 0 : 1]
   return (
@@ -277,7 +277,7 @@ export function Arrival({ short = false }: { short?: boolean }) {
       action={<Tabs value={n} items={{ 30: '30 天', 90: '90 天' }} onChange={set} />}
     >
       {state.current.missing.length > 0 && <p className="small negative">有持仓缺价，资金安排仅供参考。</p>}
-      {state.current.scope === 'edu' && <p className="small muted">教育金全额计入专项。</p>}
+      {state.current.scope === 'edu' && <p className="small muted">教育基金全额计入专项。</p>}
       <div className="cashStrip">
         <div>
           <small>区间最低余额</small>
@@ -331,7 +331,7 @@ export function Arrival({ short = false }: { short?: boolean }) {
       )}
       {short && (
         <div className="footLink">
-          <More onClick={() => go('activity')}>全部往来</More>
+          <More onClick={() => open({ type: 'plans' })}>查看安排与收支计划</More>
         </div>
       )}
     </Panel>
@@ -361,7 +361,7 @@ function Contributions() {
               onClick={() =>
                 state.positions.some((p) => p.id === r.id)
                   ? open({ type: 'detail', id: r.id })
-                  : go('activity')
+                  : go('accounts')
               }
             >
               <span title={r.name}>{r.name}</span>
@@ -392,7 +392,7 @@ export function Overview() {
     <div className="stack dashboard">
       {v.scope === 'family' && v.pendingOwners.length > 0 && (
         <Note warn>
-          {v.pendingOwners.length} 项教育金归属待核，合并金额仅供试算。
+          {v.pendingOwners.length} 项教育基金归属待核，合并金额仅供试算。
           <button className="link" onClick={() => open({ type: 'detail', id: v.pendingOwners[0] })}>
             核对归属
           </button>
@@ -422,12 +422,12 @@ export function Overview() {
                 <small>净资产 · CNY</small>
                 <Secret>¥ —</Secret>
               </div>
-              <h2>{scope === 'edu' ? '记录第一笔教育金' : '添加第一笔余额'}</h2>
+              <h2>{scope === 'edu' ? '记录第一笔教育基金' : '添加第一笔余额'}</h2>
               <p>填写原币余额或持币数量。</p>
               <div className="row wrap">
                 <button className="btn primary" onClick={() => open({ type: 'position' })}>
                   <Plus size={16} />
-                  手动录入
+                  添加账户
                 </button>
                 <button className="btn" onClick={() => open({ type: 'import' })}>
                   <FileSpreadsheet size={16} />
@@ -460,6 +460,7 @@ export function Overview() {
               </svg>
             </div>
           </section>
+          <Arrival short />
           <MarketPreview />
           {state.reports.some((r) => r.scope === scope) && <Net />}
         </>

@@ -29,8 +29,8 @@ const decisions = [
   'StraitsX 总额与明细',
   '交易所小计去重',
   '应收应付与预算',
-  '教育金归属',
-  '专款、藏品与额度',
+  '教育基金归属',
+  '球星卡账户总估值与专款',
   '门店权益口径',
   '合并代币估值',
   '券商净值重叠',
@@ -226,7 +226,7 @@ export function Backup() {
     [password, p] = useState(''),
     [confirm, c] = useState('')
   return (
-    <Dialog title="导出加密备份" desc="含账户、历史版本、行情、变动、凭证和导入记录。">
+    <Dialog title="导出加密备份" desc="含账户、历史版本、行情、重大资产变动、旧版流水、凭证和导入记录。">
       <form
         className="stack compact"
         onSubmit={task.submit(async () => {
@@ -330,7 +330,8 @@ export function Restore({ close, onAuth }: { close: () => void; onAuth: (a: Auth
         {result && (
           <>
             <Note>
-              校验通过，含 {result.counts.position || 0} 个账户，{result.counts.event || 0} 笔变动，
+              校验通过，含 {result.counts.position || 0} 个账户，{result.counts.change || 0} 笔重大资产变动，
+              {!!result.counts.event && `${result.counts.event} 笔旧版流水，`}
               {result.counts.snapshot || 0} 份报表，{result.counts.evidence || 0} 份附件。
             </Note>
             {result.reports.map((r) => (
@@ -366,7 +367,14 @@ export function ExportDialog({ id }: { id?: string }) {
   const [format, set] = useState('xlsx'),
     [full, show] = useState(false)
   return (
-    <Dialog title={id ? '导出确认版本' : '导出当前估值'} desc="Excel 含四张复核表，CSV 仅含持仓。">
+    <Dialog
+      title={id ? '导出确认版本' : '导出当前估值'}
+      desc={
+        id
+          ? 'Excel 仅含确认时的数据，CSV 仅含持仓。'
+          : 'Excel 单列所选账本的有效重大资产变动和已有旧版流水。CSV 仅含持仓。'
+      }
+    >
       <form
         className="stack"
         onSubmit={task.submit(async () => {
@@ -556,7 +564,9 @@ export function ImportDialog() {
             <input type="date" value={on} max={state.today} onChange={(e) => set(e.target.value)} />
           </Field>
           {legacy && (
-            <Note warn>核对外币单位。合计与明细只选一组。教育金已含在主账时，取消独立行并填写划拨比例。</Note>
+            <Note warn>
+              核对外币单位。合计与明细只选一组。若教育基金已计入「个人」，取消独立行并填写划拨比例。
+            </Note>
           )}
           <div className="row wrap">
             <button className="link" onClick={() => update(rows.map((r) => ({ ...r, include: false })))}>
@@ -577,7 +587,7 @@ export function ImportDialog() {
                   <th className="num">原值</th>
                   <th>单位</th>
                   <th>分类</th>
-                  <th className="num">教育金 %</th>
+                  <th className="num">教育基金 %</th>
                 </tr>
               </thead>
               <tbody>
@@ -628,7 +638,7 @@ export function ImportDialog() {
                     <td>
                       {r.book === 'main' && (
                         <input
-                          aria-label={'教育金 ' + r.source}
+                          aria-label={scopes.edu + ' ' + r.source}
                           value={r.share || ''}
                           inputMode="decimal"
                           onChange={(e) => patch(i, { share: e.target.value })}

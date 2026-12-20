@@ -34,7 +34,7 @@ import { EvidenceList } from './Evidence'
 type Packet = { view: View; pin: string; rev: number; base: Report | null; draft: Draft | null }
 type Items = Record<string, Item>
 type Proposal = Pick<Snapshot, 'assets' | 'debts' | 'cash' | 'net' | 'diff' | 'count' | 'version' | 'stale'>
-const modes = { unchecked: '本期未核', keep: '确认推算值', actual: '填写实数', zero: '已清零' }
+const modes = { unchecked: '本期未核', keep: '确认参考值', actual: '填写实数', zero: '已清零' }
 function amount(line: Line, item: Item) {
   return item.mode === 'zero' ? '0' : item.mode === 'actual' ? item.value : line.base
 }
@@ -126,7 +126,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
             blank[key] =
               stale && saved.items[key].mode === 'keep' ? { mode: 'unchecked', value: '' } : saved.items[key]
           }
-      if (stale) msg('保存草稿后账本有变化，请复核推算值')
+      if (stale) msg('保存草稿后账本有变化，请复核参考值')
       set(blank)
       write(saved?.note || '')
       why('')
@@ -308,7 +308,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
       ) : (
         <>
           {scope === 'family' && view.pendingOwners.length > 0 && (
-            <Note warn>教育金可能重复，请先核实归属。</Note>
+            <Note warn>教育基金可能重复，请先核实归属。</Note>
           )}
           {packet.rev !== state.rev && <Note warn>账本已更新，请重新取值并核对本期实数。</Note>}
           {packet.base && <Note>正在修订 {reportLabel(packet.base)}，保留原版。</Note>}
@@ -360,7 +360,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
                   <tr>
                     <th>账户 / 单位</th>
                     <th className="num">上次实数</th>
-                    <th className="num">推算值</th>
+                    <th className="num">参考值</th>
                     <th className="num">本期实数</th>
                     <th>核对状态</th>
                     <th className="num">原值差额</th>
@@ -430,7 +430,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
           <section className="panel stack compact">
             <div className="panelHead">
               <h2>确认本期</h2>
-              <span className="muted small">{diff.length} 项与推算有差异</span>
+              <span className="muted small">{diff.length} 项与参考值有差异</span>
             </div>
             <details>
               <summary>查看本次使用的行情依据</summary>
@@ -533,7 +533,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
                     )}
                     {proposal.diff.some((r) => +r.delta !== 0) && (
                       <details>
-                        <summary>查看实数与推算值的差异</summary>
+                        <summary>查看实数与参考值的差异</summary>
                         {proposal.diff
                           .filter((r) => +r.delta !== 0)
                           .map((r) => (
@@ -557,10 +557,10 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
             </Dialog>
           )}
           {preview && (
-            <Dialog title="确认推算值未变" close={() => display(false)}>
+            <Dialog title="确认参考值未变" close={() => display(false)}>
               <p>
                 对当前筛选中的 {shown.filter((l) => items[l.id].mode === 'unchecked').length}{' '}
-                个未核账户使用推算值。仅在你已经逐项对照后继续。
+                个未核账户使用参考值。仅在你已经逐项对照后继续。
               </p>
               <div className="actions">
                 <button className="btn" onClick={() => display(false)}>
@@ -640,11 +640,13 @@ export function Changes({ delta }: { delta: Delta }) {
         {+delta.rounding !== 0 && <small>显示尾差 {cash(delta.rounding)}</small>}
         <details>
           <summary>计算口径</summary>
-          <p>价格与汇率影响按期初持有量计算。缺少记录的资金进出计入待解释差额。</p>
+          <p>
+            价格与汇率影响按期初持有量计算。未能归因的余额变化列为待解释差额。「重大资产变动」单独分析，不参与此处计算。
+          </p>
         </details>
         {!!delta.events.length && (
           <details>
-            <summary>关联变动 · {delta.events.length} 笔</summary>
+            <summary>旧版关联流水 · {delta.events.length} 笔</summary>
             <div className="scrollList">
               {delta.events.map((e) => (
                 <div key={e.id} className="pair">
@@ -1060,7 +1062,7 @@ export function SnapshotDialog({ id }: { id: string }) {
                 <div key={r.position} className="pair sensitive">
                   <div>
                     {snap.lines.find((p) => p.id === r.position)?.name}
-                    <small>推算 {r.expected}</small>
+                    <small>参考值 {r.expected}</small>
                   </div>
                   <b>{qty(r.delta)}</b>
                 </div>

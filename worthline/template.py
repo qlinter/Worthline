@@ -2,7 +2,7 @@
 
 from .exports import workbook
 from .ledger import SCOPES
-from .migration import COLS, EDU, default_fields, index
+from .migration import COLS, EDU, EDU_ITEMS, default_fields, index
 
 # Only the calculation inputs. Intermediate totals and unverified duplicate rows
 # are intentionally absent; no value, price, answer or date is carried over.
@@ -38,19 +38,14 @@ SECTIONS = [
 NAMES = {
     "G3": "手持现金",
     "G17": "球星卡专款",
-    "G128": "球星卡收藏",
+    "G128": "Card Vault",
     "L3": "借款本金",
     "L5": "信用卡 · 人民币",
     "L6": "信用卡 · 港币",
     "G124": "西单店",
     "G125": "合生汇店",
     "G126": "小屋电玩",
-    "F3": "教育金 · 证券一",
-    "F4": "教育金 · 证券二",
-    "F6": "教育金 · 债券型基金",
-    "F7": "教育金 · 货币与理财",
-    "F8": "教育金 · 指数基金",
-    "F11": "教育金 · BTC",
+    **{code: f"{SCOPES['edu']} · {item}" for code, item in EDU_ITEMS.items()},
 }
 
 
@@ -67,7 +62,9 @@ def blueprint():
         title = NAMES.get(c, (institution or f["category"]) + " · " + f["unit"] + " " + c)
         hint = "按实际类别及单位填写"
         if sheet == EDU:
-            hint = "仅填独立持仓；主账已有份额请在主账填比例"
+            hint = "仅填独立持仓。已在「个人」持有的，请在「个人」对应行填比例。"
+        elif c == "G128":
+            hint = "填 Card Vault 账户总估值，无需单卡明细。专款另列。"
         elif c in ("G46", "G103"):
             hint = "仅填账户合计；如改填底层明细请清空本行"
         elif c in ("G61", "G65", "L6"):
@@ -118,7 +115,10 @@ def blueprint():
                     "交易所",
                     "Bybit 原行为小计。若确有独立余额，请新增一行。交易所和钱包不可同时填总值与全部明细。",
                 ],
-                ["教育金", "如属于主账持仓，将比例（0–100）填在主账对应行，教育金独立行留空。"],
+                [
+                    "教育基金",
+                    "如在「个人」中持有，将比例（0–100）填在「个人」对应行，「教育基金」独立行留空。",
+                ],
                 ["锁定资金", "养老金、冻结存款等须将用途设为受限。定存请填写到期日。"],
                 ["新增行", "可追加其他银行、券商或币种。稳定币按实际数量填 USDT、USDC、XUSD 或 XSGD。"],
                 ["保护个人信息", "请使用别名。不要填写银行登录信息、钱包私钥、地址或助记词。"],

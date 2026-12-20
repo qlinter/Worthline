@@ -5,8 +5,70 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 
 from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today
-from .ledger import DEBT, INCOME, OUTCOME, active_events, observe, validate_balances, valuation
+from .ledger import BOOKS, DEBT, INCOME, OUTCOME, active_events, observe, validate_balances, valuation
 from .pricing import latest
+
+
+def special_assets(book, on):
+    """Use the same holdings, rates and decimal arithmetic as the two overview scopes."""
+    family = valuation(book, on, "family")
+    education = valuation(book, on, "edu", prices=family["prices"])
+    cards = [p for p in family["lines"] if p["category"] == "球星卡"]
+    reserved = [p for p in family["lines"] if p["use"] == "球星卡专款" and p["category"] != "球星卡"]
+
+    def total(lines):
+        if any(line["cny"] is None for line in lines):
+            return None
+        return money(sum((D(line["cny"]) * line["sign"] for line in lines), ZERO))
+
+    return {
+        "education": education["lines"],
+        "educationTotal": education["net"] if not education["missing"] else None,
+        "pending": bool(education["pendingOwners"]),
+        "stores": [p for p in family["lines"] if p["category"] == "门店权益"],
+        "cards": cards,
+        "cardTotal": total(cards),
+        "reserved": reserved,
+        "reservedTotal": total(reserved),
+    }
+
+
+def major_changes(book, scope, start="", end=""):
+    """Summarize only the selected journal entries, independently of valuations and statements."""
+    check(scope in BOOKS, "账本无效")
+    start = day(start) if start else ""
+    end = day(end) if end else today()
+    check(start <= end, "开始日期不能晚于结束日期")
+    rows = [
+        row
+        for row in book.all("change")
+        if (scope == "family" or row["book"] == scope) and start <= row["on"] <= end
+    ]
+    rows.reverse()
+    rows.sort(key=lambda row: row["on"], reverse=True)
+    totals = {"增加": ZERO, "减少": ZERO, "内部调整": ZERO}
+    groups = {}
+    for row in rows:
+        if row.get("void"):
+            continue
+        direction = row["direction"]
+        amount = D(row["amount"])
+        totals[direction] += amount
+        key = (row["type"], direction)
+        group = groups.setdefault(
+            key, {"type": row["type"], "direction": direction, "count": 0, "amount": ZERO}
+        )
+        group["count"] += 1
+        group["amount"] += amount
+    breakdown = sorted(groups.values(), key=lambda group: group["amount"], reverse=True)
+    return {
+        "rows": rows,
+        "increase": money(totals["增加"]),
+        "decrease": money(totals["减少"]),
+        "internal": money(totals["内部调整"]),
+        "net": money(totals["增加"] - totals["减少"]),
+        "groups": [{**group, "amount": money(group["amount"])} for group in breakdown],
+    }
 
 
 def drafts(book, data):
@@ -101,7 +163,7 @@ def freeze(book, data, *, prices=None):
                 "mode": mode,
             }
         )
-        if n != D(line["base"]) or line["checked"] != on:
+        if mode != "keep" or line["checked"] != on:
             observe(
                 book,
                 line,
@@ -117,10 +179,10 @@ def freeze(book, data, *, prices=None):
     if result["stale"]:
         check(data.get("staleOk") is True and note, "含延迟报价，请明确接受并填写依据")
     if any(D(x["delta"]) for x in diff):
-        check(note, "实数与推算不同，请填写本期说明。原因未明也可单独说明")
+        check(note, "实数与参考值不同，请填写本期说明。原因未明也可单独说明")
     check(
         all(not line.get("pendingOwner") for line in result["lines"]) or scope != "family",
-        "请先核对教育金归属",
+        "请先核对教育基金归属",
     )
     referenced = {line["id"] for line in result["lines"]}
     snap = book.put(

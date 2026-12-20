@@ -17,6 +17,36 @@ def create(b, name, value, unit="CNY", category="活期", on=T0, **kw):
     return L.position(b, dict(name=name, category=category, value=value, unit=unit, on=on, **kw))
 
 
+def legacy_posting(book, data):
+    """Reconstruct a posting written by an old release for valuation regression tests."""
+    src, dst = data.get("src", ""), data.get("dst", "")
+    unit = book.require("position", src or dst)["unit"]
+    prices = P.latest(book, data["on"])
+    amount, fee = str(data["amount"]), str(data.get("fee", 0))
+    row = book.put(
+        "event",
+        dict(
+            on=data["on"],
+            type=data["type"],
+            src=src,
+            dst=dst,
+            unit=unit,
+            targetUnit=book.require("position", dst or src)["unit"],
+            amount=amount,
+            received=str(data.get("received", amount)) if dst else "0",
+            fee=fee,
+            pending=data.get("pending", False),
+            included=data.get("included", False),
+            seq=book.rev + 1,
+            cny=str(P.convert(D(amount), unit, prices)),
+            feeCny=str(P.convert(D(fee), unit, prices)),
+            note="",
+        ),
+    )
+    L.validate_balances(book, [data["on"], NOW])
+    return row
+
+
 def fx(b, on, s, v):
     P.set_override(b, dict(on=on, symbol=s, price=v, reason="合成报价"))
 
@@ -46,7 +76,7 @@ def test_t01_frozen(vault, book):
 
 def test_t06_allocations(book):
     create(book, "BTC", 1, "BTC", "数字资产", share="20")
-    create(book, "教育金", 100, book="edu")
+    create(book, "教育基金", 100, book="edu")
     fx(book, JAN, "USD", 7)
     fx(book, JAN, "BTC", 80000)
     assert L.valuation(book, JAN, "family")["net"] == "560100.00"
@@ -74,11 +104,11 @@ def test_t06_pending_education_and_available_cash(vault, book):
         create(book, "可用", 500, share="20")
         create(book, "专款", 80, use="球星卡专款")
         create(book, "受限", 20, use="受限")
-        p = create(book, "教育金", 100, book="edu", pendingOwner=True)
+        p = create(book, "教育基金", 100, book="edu", pendingOwner=True)
     view = L.valuation(book, JAN, "family")
     assert (view["cash"], view["allCash"], view["pendingOwners"]) == ("400.00", "680.00", [p["id"]])
     assert L.valuation(book, JAN, "edu")["allCash"] == "200.00"
-    with pytest.raises(Issue, match="教育金归属"), vault.change():
+    with pytest.raises(Issue, match="教育基金归属"), vault.change():
         R.freeze(book, review(book, JAN, "family"))
     with vault.change():
         L.position(book, {**p, "pendingOwner": False})
@@ -91,13 +121,13 @@ def test_t13_arrival_already_in_same_day_confirmed_balance(book, vault):
         a = create(book, "转出", 120)
         b = create(book, "收款", 80)
     with vault.change():
-        e = L.add_event(
+        e = legacy_posting(
             book, dict(on=JAN, type="转账", src=a["id"], dst=b["id"], amount="50", pending=True)
         )
     with vault.change():
         L.observe(book, b, FEB, "130")
     with vault.change():
-        L.update_event(book, dict(action="arrive", on=FEB, id=e["id"], included=True))
+        L.settle_legacy(book, dict(action="arrive", on=FEB, id=e["id"], included=True))
     assert L.valuation(book, JAN)["net"] == L.valuation(book, FEB)["net"] == "200.00"
     assert L.balance(book, b["id"], FEB) == 130
 
@@ -107,13 +137,13 @@ def test_t13_transit_fee_and_observation(vault, book):
         bank = create(book, "银行", 60000)["id"]
         broker = create(book, "券商", 20000, category="证券基金")["id"]
     with vault.change():
-        e = L.add_event(
+        e = legacy_posting(
             book, dict(type="转账", on=JAN, src=bank, dst=broker, amount=50000, pending=True, fee="10")
         )
     assert L.valuation(book, JAN)["net"] == "79990.00"
     assert L.balance(book, broker, JAN) == 20000
     with vault.change():
-        L.update_event(book, {"action": "arrive", "id": e["id"], "on": FEB})
+        L.settle_legacy(book, {"action": "arrive", "id": e["id"], "on": FEB})
     assert L.valuation(book, JAN)["net"] == "79990.00"
     assert L.balance(book, broker, FEB) == 70000
     with vault.change():
@@ -121,7 +151,7 @@ def test_t13_transit_fee_and_observation(vault, book):
     assert L.valuation(book, FEB)["net"] == "79990.00"
     assert L.balance(book, broker, FEB) == 70000
     with pytest.raises(Issue), vault.change():
-        L.add_event(book, dict(on=FEB, type="支出", src=bank, amount="30000"))
+        legacy_posting(book, dict(on=FEB, type="支出", src=bank, amount="30000"))
     assert L.balance(book, bank, FEB) == 9990
 
 
@@ -132,8 +162,8 @@ def test_t14_card_receivable(vault, book):
         bank = create(book, "现金", 0)["id"]
         rec = create(book, "分红应收", 2000, category="应收")["id"]
     with vault.change():
-        L.add_event(book, dict(on=JAN, type="买入", src=savings, dst=card, amount=3000))
-        L.add_event(book, dict(on=JAN, type="收回", src=rec, dst=bank, amount=2000))
+        legacy_posting(book, dict(on=JAN, type="买入", src=savings, dst=card, amount=3000))
+        legacy_posting(book, dict(on=JAN, type="收回", src=rec, dst=bank, amount=2000))
     snap = L.valuation(book, JAN)
     assert snap["net"] == "7000.00"
     assert snap["cash"] == "2000.00"
@@ -156,7 +186,7 @@ def test_t15_principal_and_interest(vault, book):
         src = create(book, "活期", 5000)["id"]
         dst = create(book, "借款", 3000, category="借款")["id"]
     with vault.change():
-        L.add_event(book, dict(type="还款", on=JAN, src=src, dst=dst, amount=1000, fee=50))
+        legacy_posting(book, dict(type="还款", on=JAN, src=src, dst=dst, amount=1000, fee=50))
     assert L.valuation(book, JAN)["net"] == "1950.00"
 
 
@@ -208,9 +238,9 @@ def test_t18_t19_t24_two_month_synthetic(vault, book):
     with vault.change():
         start = R.freeze(book, review(book, JAN))
     with vault.change():
-        L.add_event(book, dict(on=FEB, type="收入", dst=bank["id"], amount=20000))
-        L.add_event(book, dict(on=FEB, type="转账", src=bank["id"], dst=broker["id"], amount=50000))
-        L.add_event(book, dict(on=FEB, type="买入", src=cash["id"], dst=card["id"], amount=3000))
+        legacy_posting(book, dict(on=FEB, type="收入", dst=bank["id"], amount=20000))
+        legacy_posting(book, dict(on=FEB, type="转账", src=bank["id"], dst=broker["id"], amount=50000))
+        legacy_posting(book, dict(on=FEB, type="买入", src=cash["id"], dst=card["id"], amount=3000))
         fx(book, FEB, "USD", "7.10")
         fx(book, FEB, "BTC", "88000")
     with vault.change():
@@ -245,7 +275,7 @@ def test_t20_exchange_fee_and_broker_change(vault, book):
     with vault.change():
         a = R.freeze(book, review(book, JAN))
     with vault.change():
-        L.add_event(
+        legacy_posting(
             book,
             dict(on=FEB, type="换汇", amount=7000, received=1000, src=cny["id"], dst=usd["id"], fee=10),
         )
@@ -265,9 +295,9 @@ def test_high_precision_and_overwrite(vault, book):
         fx(book, JAN, "ETH", 3000)
         fx(book, JAN, "USD", 7)
     with vault.change():
-        L.add_event(book, dict(on=JAN, type="收入", amount=1, dst=p["id"], included=True))
+        legacy_posting(book, dict(on=JAN, type="收入", amount=1, dst=p["id"], included=True))
     assert L.balance(book, p["id"], JAN) == D(amount)
     assert L.valuation(book, JAN)["net"] == "2592.59"
     with vault.change():
-        L.add_event(book, dict(on=JAN, type="收入", amount=1, dst=p["id"]))
+        legacy_posting(book, dict(on=JAN, type="收入", amount=1, dst=p["id"]))
     assert L.balance(book, p["id"], JAN) == D(amount) + 1

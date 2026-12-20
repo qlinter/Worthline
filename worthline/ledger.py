@@ -1,4 +1,4 @@
-"""Account records, two-sided events and point-in-time valuation."""
+"""Account balances, legacy postings and a separate journal of major changes."""
 
 from __future__ import annotations
 
@@ -24,13 +24,24 @@ CATEGORIES = (
     *DEBT,
 )
 UNITS = ("CNY", *SYMBOLS)
-USES = ("自由", "受限", "球星卡专款", "教育金", "在途")
-BOOKS = ("main", "edu", "family")
+SCOPES = {"main": "个人", "edu": "教育基金", "family": "合并"}
+BOOKS = tuple(SCOPES)
+USES = ("自由", "受限", "球星卡专款", SCOPES["edu"], "在途")
 INCOME = ("收入", "分红", "利息")
 OUTCOME = ("支出", "费用")
-PAIRED = ("转账", "换汇", "买入", "卖出", "出资", "返本", "借入", "还款", "借出", "收回", "划拨")
-TYPES = (*INCOME, *OUTCOME, *PAIRED)
-SCOPES = {"main": "个人主账", "edu": "教育金", "family": "家庭合并"}
+INTERNAL = ("转账", "换汇", "买入", "卖出", "出资", "返本", "借入", "还款", "借出", "收回", "划拨")
+CHANGE_DIRECTIONS = {
+    **dict.fromkeys((*INCOME, "资产增值"), "增加"),
+    **dict.fromkeys((*OUTCOME, "资产减值"), "减少"),
+    **dict.fromkeys((*INTERNAL, "其他"), "内部调整"),
+}
+
+
+def normalize_use(fields):
+    """Translate only the old purpose field, leaving names, notes and stored snapshots intact."""
+    if fields.get("use") == "教育金":
+        return {**fields, "use": SCOPES["edu"]}
+    return fields
 
 
 def sign(pos):
@@ -50,22 +61,22 @@ def pos_data(data):
     cat = data["category"]
     unit = data["unit"]
     book = data.get("book", "main")
-    use = data.get("use", "自由")
+    use = normalize_use(data).get("use", "自由")
     check(
         cat in CATEGORIES and unit in UNITS and book in ("main", "edu") and use in USES and use != "在途",
         "分类、单位或账本无效",
     )
     check(unit not in COINS or cat == "数字资产", "代币数量请选择数字资产分类")
-    share = num(data.get("share") or "0", label="教育金比例")
+    share = num(data.get("share") or "0", label="教育基金比例")
     check(
         share <= 100 and not (share and (cat in DEBT or book == "edu" or use == "球星卡专款")),
-        "教育金比例不能超过 100% 或重复指定用途",
+        "教育基金比例不能超过 100% 或重复指定用途",
     )
-    if use == "教育金" and book == "main":
-        check(cat not in DEBT, "负债不可划为教育金")
+    if use == SCOPES["edu"] and book == "main":
+        check(cat not in DEBT, "负债不可划为教育基金")
         share = D(100)
     pending_owner = bool(data.get("pendingOwner", False))
-    check(not pending_owner or book == "edu", "只有独立教育金可以标为待核归属")
+    check(not pending_owner or book == "edu", "只有「教育基金」中的独立账户可以标为归属待核")
     due = day(data.get("due"), future=True) if data.get("due") else ""
     region = data.get("region", "境内")
     check(region in ("境内", "境外", "其他"), "地区无效")
@@ -168,6 +179,7 @@ def close_position(book, key):
 
 
 def active_events(book, on):
+    """Only postings saved by previous releases affect balances and frozen comparisons."""
     return [e for e in book.all("event") if not e.get("void") and e["on"] <= on]
 
 
@@ -246,68 +258,49 @@ def balance(book, key, on):
     return None
 
 
-def add_event(book, data):
+def record_balance(book, data):
+    """Change just the dated balance, without rewriting account metadata or allocated shares."""
+    pos = book.require("position", data["id"])
+    check(not pos.get("closed"), "账户已关闭")
+    row = observe(book, pos, data["on"], data["value"], note=data.get("basis", ""))
+    validate_balances(book, [row["on"], today()])
+    return row
+
+
+def change_fields(data):
     typ = data["type"]
-    check(typ in TYPES, "不支持此变动")
-    on = day(data["on"])
-    src = data.get("src") or ""
-    dst = data.get("dst") or ""
-    check(src != dst, "请选择不同的转出和转入账户")
-    check(bool(src) == (typ not in INCOME) and bool(dst) == (typ not in OUTCOME), "请核对转出与转入账户")
-    out = book.require("position", src) if src else None
-    into = book.require("position", dst) if dst else None
-    for p in (out, into):
-        if p:
-            check(p["start"] <= on and not p.get("closed"), "变动日期不能早于建账日期，账户须为启用状态")
-    if typ == "换汇":
-        check(out["unit"] != into["unit"], "换汇请选择不同的币种")
-    if typ == "借入":
-        check(sign(out) < 0 and sign(into) > 0, "借入请从负债账户转入资产账户")
-    if typ == "还款":
-        check(sign(out) > 0 and sign(into) < 0, "还款请从资产账户转入负债账户")
-    pending = bool(data.get("pending"))
-    if pending:
-        check(
-            typ == "转账" and out["unit"] == into["unit"] and sign(out) > 0 and sign(into) > 0,
-            "仅同单位资产转账可标为在途",
-        )
-    qty = num(data["amount"], positive=True, label="发生额")
-    fee = num(data.get("fee") or "0", label="手续费")
-    check(not fee or out, "收入按净额填写，不另扣手续费")
-    if out and into and out["unit"] != into["unit"]:
-        received = num(data.get("received"), positive=True, label="实际到账额")
-    else:
-        received = qty
-    unit = (out or into)["unit"]
-    prices = latest(book, on)
-    value = convert(qty, unit, prices)
-    fee_value = convert(fee, unit, prices)
-    if data.get("actualCny") not in (None, "") and unit != "CNY":
-        value = num(data["actualCny"], positive=True, label="实际折合人民币")
-        fee_value = fee * value / qty
-    event = book.put(
-        "event",
-        dict(
-            on=on,
-            type=typ,
-            src=src,
-            dst=dst,
-            unit=unit,
-            targetUnit=(into or out)["unit"],
-            amount=dec(qty),
-            received=dec(received) if dst else "0",
-            fee=dec(fee),
-            pending=pending,
-            included=bool(data.get("included")),
-            recorded=stamp(),
-            seq=book.rev + 1,
-            cny=None if value is None else dec(value),
-            feeCny=None if fee_value is None else dec(fee_value),
-            note=string(data.get("note", ""), "备注", 500, True),
-        ),
+    check(typ in CHANGE_DIRECTIONS, "不支持此变动")
+    owner = data.get("book", "main")
+    check(owner in ("main", "edu"), "变动归属请选择个人或教育基金")
+    direction = data.get("direction", CHANGE_DIRECTIONS[typ])
+    check(direction in CHANGE_DIRECTIONS.values(), "请选择变动方向")
+    check(data.get("unit", "CNY") == "CNY", "请填写折合人民币金额")
+    amount = num(data["amount"], positive=True, label="变动金额")
+    check(amount == D(money(amount)), "人民币金额最多保留两位小数")
+    return dict(
+        on=day(data["on"]),
+        book=owner,
+        type=typ,
+        direction=direction,
+        amount=money(amount),
+        note=string(data.get("note", ""), "说明", 500, True),
     )
-    validate_balances(book, [on, today()])
-    return event
+
+
+def add_event(book, data):
+    # Deliberately separate from "event". A journal entry has no posting or account IDs.
+    return book.put("change", {**change_fields(data), "recorded": stamp()})
+
+
+def update_event(book, data):
+    entry = book.require("change", data["id"])
+    check(not entry.get("void"), "此变动已作废")
+    if data.get("action") == "edit":
+        entry.update(change_fields(data), edited=stamp())
+    else:
+        check(data.get("action") == "void", "操作无效")
+        entry.update(void=stamp(), reason=string(data.get("reason"), "作废原因", 300))
+    return book.put("change", entry)
 
 
 def validate_balances(book, dates):
@@ -318,24 +311,21 @@ def validate_balances(book, dates):
     boundaries.update(e["on"] for e in book.all("event") if e["on"] >= first and not e.get("void"))
     for d in sorted(boundaries):
         for p, _, value in balances(book, d)[0]:
-            check(value >= 0, f"{p['name']} 的余额将为负，请核对录入值或标记已包含在实数中")
+            check(value >= 0, f"{p['name']} 的余额将为负，请核对该日实数与后续旧版流水")
 
 
-def update_event(book, data):
+def settle_legacy(book, data):
+    """Finish an already posted transfer. Never create new two-sided postings."""
     e = book.require("event", data["id"])
-    check(not e.get("void"), "此变动已作废")
-    if data.get("action") == "arrive":
-        on = day(data["on"])
-        check(e.get("pending") and on >= e["on"], "到达日期或在途状态不正确")
-        e.update(
-            pending=False,
-            arrived=on,
-            arrivalSeq=book.rev + 1,
-            arrivalIncluded=data.get("included") is True,
-        )
-    else:
-        check(data.get("action") == "void", "操作无效")
-        e.update(void=stamp(), reason=string(data.get("reason"), "作废原因", 300))
+    on = day(data["on"])
+    check(not e.get("void") and e.get("pending") and on >= e["on"], "到达日期或在途状态不正确")
+    check(isinstance(data.get("included", False), bool), "请确认到账金额是否已计入余额")
+    e.update(
+        pending=False,
+        arrived=on,
+        arrivalSeq=book.rev + 1,
+        arrivalIncluded=data.get("included") is True,
+    )
     book.put("event", e)
     validate_balances(book, [today(), e["on"]])
 
@@ -379,7 +369,7 @@ def valuation(book, on, scope="main", *, prices=None):
                     cash += free
         lines.append(
             {
-                **p,
+                **normalize_use(p),
                 "observation": o["id"],
                 "checked": o["on"],
                 "actual": o["value"],

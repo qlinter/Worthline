@@ -4,7 +4,9 @@ export type Page =
 export type Modal =
   | { type: 'position'; id?: string; category?: string }
   | { type: 'detail'; id: string }
-  | { type: 'event'; kind?: string; src?: string; dst?: string }
+  | { type: 'balance'; id: string; line?: Line }
+  | { type: 'event'; entry?: Change }
+  | { type: 'plans' }
   | { type: 'payment' }
   | { type: 'goals' }
   | { type: 'price'; symbol?: string; date?: string; quote?: Quote }
@@ -88,6 +90,26 @@ export type View = {
   net: string
   count: number
   checked: number
+}
+export type Direction = '增加' | '减少' | '内部调整'
+export type Change = {
+  id: string
+  on: string
+  book: 'main' | 'edu'
+  type: string
+  direction: Direction
+  amount: string
+  note: string
+  void?: string
+  reason?: string
+}
+export type ChangeSummary = {
+  rows: Change[]
+  groups: { type: string; direction: Direction; amount: string; count: number }[]
+  increase: string
+  decrease: string
+  internal: string
+  net: string
 }
 export type Entry = {
   id: string
@@ -199,12 +221,12 @@ export type State = {
   demo: boolean
   current: View
   positions: Position[]
-  events: Entry[]
+  legacyEvents: Entry[]
   market: Market
-  settings: { auto: boolean; goal: string; budget: string }
+  settings: { auto: boolean; goal: string }
   categories: string[]
   units: string[]
-  types: string[]
+  changeTypes: Record<string, Direction>
   drafts: Draft[]
   reports: Report[]
   delta: Delta | null

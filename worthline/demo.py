@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 from .common import today
-from .ledger import add_event, position, valuation
+from .ledger import add_event, observe, position, valuation
 from .markets import SYMBOLS, quote, reference_time
 from .reports import freeze, plan_payment
 
@@ -70,17 +70,18 @@ def seed(vault):
             equity=15,
             note="本人持有份额，按季复核",
         )
-        put("collect", "球星卡收藏", "球星卡", 32000, cost=29000)
-        put("budget", "收藏专款", "活期", 10000, use="球星卡专款")
+        put("collect", "Card Vault", "球星卡", 32000)
+        put("reserved", "球星卡专款", "活期", 10000, use="球星卡专款")
         put("card", "日常信用卡", "信用卡", 8200, due=after(6))
         put("loan", "长期借款", "借款", 90000, due=after(70))
-        put("edu", "教育金组合", "证券基金", 75000, book="edu")
-        b.put("settings", {"auto": False, "budget": "26000", "goal": "300000"}, key="app")
+        put("edu", "教育基金组合", "证券基金", 75000, book="edu")
+        b.put("settings", {"auto": False, "goal": "300000"}, key="app")
     for i, on in enumerate(ends):
         with vault.change() as b:
             prices(on, i)
             if i:
-                add_event(b, dict(on=on, type="收入", dst=pos["bank"], amount=12000, note="收入结余"))
+                observe(b, b.require("position", pos["bank"]), on, 138260 + i * 12000)
+                add_event(b, dict(on=on, type="收入", amount=12000, note="收入结余"))
             for scope in ("family", "main", "edu"):
                 view = valuation(b, on, scope)
                 items = {p["id"]: {"mode": "keep"} for p in view["lines"]}
@@ -103,23 +104,10 @@ def seed(vault):
                 )
     with vault.change() as b:
         prices(today(), 9)
-        add_event(
-            b,
-            dict(
-                on=today(), type="转账", src=pos["bank"], dst=pos["fund"], amount=10000, note="组合定投"
-            ),
-        )
-        add_event(b, dict(on=today(), type="分红", dst=pos["bank"], amount=6200, note="门店季度分红"))
-        add_event(
-            b,
-            dict(
-                on=today(),
-                type="买入",
-                src=pos["budget"],
-                dst=pos["collect"],
-                amount=2700,
-                note="更新收藏",
-            ),
-        )
-        add_event(b, dict(on=today(), type="收入", dst=pos["bank"], amount=15800, note="本月结余"))
+        for key, balance in (("bank", 246260), ("fund", 300500), ("reserved", 7300), ("collect", 34700)):
+            observe(b, b.require("position", pos[key]), today(), balance)
+        add_event(b, dict(on=today(), type="转账", amount=10000, note="组合定投"))
+        add_event(b, dict(on=today(), type="分红", amount=6200, note="门店季度分红"))
+        add_event(b, dict(on=today(), type="支出", amount=2700, note="年度出行"))
+        add_event(b, dict(on=today(), type="收入", amount=15800, note="本月结余"))
         plan_payment(b, dict(name="年度保费", due=after(25), amount="3800"))

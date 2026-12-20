@@ -184,9 +184,9 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "market": runtime.status(),
                 "categories": ledger.CATEGORIES,
                 "units": ledger.UNITS,
-                "types": ledger.TYPES,
-                "positions": b.all("position"),
-                "events": list(reversed(b.all("event"))),
+                "changeTypes": ledger.CHANGE_DIRECTIONS,
+                "positions": [ledger.normalize_use(p) for p in b.all("position")],
+                "legacyEvents": list(reversed(b.all("event"))),
                 "drafts": b.all("draft"),
                 "reports": history,
                 "estimates": b.all("estimate"),
@@ -216,6 +216,16 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 ][::-1],
             }
 
+    @app.get("/api/special")
+    def special(request: Request):
+        with session(request) as (_, b):
+            return reports.special_assets(b, today())
+
+    @app.get("/api/changes")
+    def changes(request: Request, scope: str, start: str = "", end: str = ""):
+        with session(request) as (_, b):
+            return reports.major_changes(b, scope, start, end)
+
     @app.get("/api/prices")
     def prices(request: Request, on: str):
         with session(request) as (_, b):
@@ -225,7 +235,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def position(request: Request, pid: str):
         with session(request) as (_, b):
             return {
-                "position": b.require("position", pid),
+                "position": ledger.normalize_use(b.require("position", pid)),
                 "history": [o for o in reversed(b.all("observation")) if o["position"] == pid],
                 "evidence": [f for f in reversed(b.all("evidence")) if f["position"] == pid],
             }
@@ -258,7 +268,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     @app.get("/api/snapshot/{sid}")
     def get_snapshot(request: Request, sid: str):
         with session(request) as (_, b):
-            return b.require("snapshot", sid)
+            snapshot = b.require("snapshot", sid)
+            return {**snapshot, "lines": [ledger.normalize_use(p) for p in snapshot["lines"]]}
 
     @app.get("/api/compare")
     def compare(request: Request, start: str, end: str):
@@ -277,8 +288,10 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             action = {
                 "position": "维护账户",
                 "close": "关闭账户",
-                "event": "记录变动",
-                "event_update": "更新变动",
+                "balance": "更新账户余额",
+                "event": "记录重大资产变动",
+                "event_update": "更新重大资产变动",
+                "legacy_arrive": "确认旧版在途到账",
                 "settings": "更新设置",
                 "plan": "更新资金安排",
                 "price": "手动报价",
@@ -301,20 +314,23 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     p = ledger.position(b, data)
                     ledger.validate_balances(b, [today(), data.get("on") or today()])
                     result = {"id": p["id"]}
+                elif command == "balance":
+                    result = ledger.record_balance(b, data)
+                elif command == "legacy_arrive":
+                    ledger.settle_legacy(b, data)
                 elif command == "close":
                     ledger.close_position(b, data["id"])
                 elif command == "event":
                     result = ledger.add_event(b, data)
                 elif command == "event_update":
-                    ledger.update_event(b, data)
+                    result = ledger.update_event(b, data)
                 elif command == "settings":
                     prefs = settings(b)
                     if "auto" in data:
                         check(isinstance(data["auto"], bool), "开关无效")
                         prefs["auto"] = data["auto"]
-                    for k in ("budget", "goal"):
-                        if k in data:
-                            prefs[k] = dec(num(data[k])) if data[k] != "" else ""
+                    if "goal" in data:
+                        prefs["goal"] = dec(num(data["goal"])) if data["goal"] != "" else ""
                     b.put("settings", prefs, key="app")
                 elif command == "plan":
                     reports.plan_payment(b, data)
@@ -337,7 +353,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     evidence.remove(b, data["id"])
             if command == "commit":
                 runtime.previews.clear()
-            if command in ("position", "commit"):
+            if command in ("position", "balance", "commit"):
                 runtime.queue_recent()
             return {"rev": b.rev, "warning": v.warning, **result}
 
@@ -388,10 +404,12 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             if data.get("snapshot"):
                 view = b.require("snapshot", data["snapshot"])
                 events = view["events"]
+                changes = None
             else:
                 view = ledger.valuation(b, today(), data["scope"])
                 events = b.all("event")
-            tables = exports.tables(view, events, data.get("full") is not True)
+                changes = reports.major_changes(b, data["scope"])["rows"]
+            tables = exports.tables(view, events, data.get("full") is not True, changes=changes)
             name = "Worthline-" + view["on"]
             if data.get("format") == "csv":
                 return payload(exports.csv_bytes(tables["持仓"]), name + ".csv", "text/csv")

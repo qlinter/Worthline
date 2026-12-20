@@ -4,10 +4,10 @@ import type { Ctx, Scope, Quote, Entry, Position } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
 export const useBook = () => useContext(Context)!
-export const scopes: Record<Scope, string> = { main: '个人主账', edu: '教育金', family: '家庭合并' }
+export const scopes: Record<Scope, string> = { main: '个人', edu: '教育基金', family: '合并' }
 export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']
 export const crypto = ['BTC', 'ETH', 'BNB', 'SOL', 'HYPE', 'TRX', 'USDT', 'USDC', 'XUSD', 'XSGD']
-export const uses = ['自由', '受限', '球星卡专款', '教育金', '在途']
+export const uses = ['自由', '受限', '球星卡专款', scopes.edu, '在途']
 export const debts = ['借款', '信用卡', '应付']
 export const isCoin = (unit: string) => crypto.includes(unit)
 export const chinaDay = (s: string) => s.replaceAll('-', '.')

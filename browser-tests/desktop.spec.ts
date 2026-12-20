@@ -38,7 +38,7 @@ test('demo, pages and responsive layout', async ({ page }) => {
   await click(page, '恢复显示')
   for (const [label, key] of [
     ['账户与资产', 'accounts'],
-    ['资金往来', 'events'],
+    ['重大资产变动', 'events'],
     ['财务盘点', 'review'],
     ['历史分析', 'history'],
     ['专项资产', 'special'],
@@ -62,7 +62,7 @@ test('demo, pages and responsive layout', async ({ page }) => {
   for (const [label, key] of [
     ['财务总览', 'overview'],
     ['账户与资产', 'accounts'],
-    ['资金往来', 'events'],
+    ['重大资产变动', 'events'],
     ['财务盘点', 'review'],
     ['历史分析', 'history'],
     ['专项资产', 'special'],
@@ -78,6 +78,46 @@ test('demo, pages and responsive layout', async ({ page }) => {
   }
   expect(errors).toEqual([])
   gallery.save()
+})
+
+test('book names in switching, account purposes, special assets and printed reports', async ({ page }) => {
+  await page.goto('/')
+  await click(page, '体验演示账本')
+  const picker = page.getByLabel('切换账本')
+  await expect(picker.locator('option')).toHaveText(['个人', '教育基金', '合并'])
+  await expect(page.locator('.switcher strong')).toHaveText('个人')
+  await click(page, '账户与资产')
+  await page.locator('.headActions').getByText('添加账户').click()
+  const dialog = page.getByRole('dialog')
+  const owner = dialog.getByLabel('所属账本')
+  await expect(owner.locator('option')).toHaveText(['个人', '教育基金'])
+  await dialog.getByLabel('资金用途').selectOption({ label: '教育基金' })
+  const share = dialog.getByLabel(/教育基金划拨比例/)
+  await expect(share).toBeDisabled()
+  await expect(share).toHaveValue('100')
+  await owner.selectOption('edu')
+  await expect(share).toHaveCount(0)
+  await owner.selectOption('main')
+  await expect(share).toHaveValue('100')
+  await click(page, '取消')
+  await picker.selectOption({ label: '教育基金' })
+  await expect(page.locator('.switcher strong')).toHaveText('教育基金')
+  await expect(page.locator('.accountTable')).toContainText('教育基金组合')
+  await click(page, '专项资产')
+  await expect(page.locator('.scopeHint')).toHaveText('合并')
+  await expect(page.getByRole('heading', { name: '教育基金', exact: true })).toBeVisible()
+  await click(page, '历史分析')
+  await page.locator('.historyTable button').first().click()
+  await expect(dialog).toContainText('教育基金 · 确认于')
+  await expect(page.locator('.printReport h1')).toContainText('教育基金 ·')
+  await dialog.getByRole('button', { name: '关闭', exact: true }).first().click()
+  await picker.selectOption({ label: '合并' })
+  await expect(page.locator('.switcher strong')).toHaveText('合并')
+  await page.setViewportSize({ width: 320, height: 800 })
+  await click(page, '展开导航')
+  await picker.selectOption({ label: '教育基金' })
+  await expect(page.locator('.mobile.bookTitle')).toHaveText('教育基金')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 })
 
 const checkFit = async (page: Page, name: string) => {
@@ -120,7 +160,7 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
   for (const label of [
     '财务总览',
     '账户与资产',
-    '资金往来',
+    '重大资产变动',
     '财务盘点',
     '历史分析',
     '专项资产',
@@ -189,6 +229,98 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
       await checkFit(page, '行情详情')
     }
   }
+})
+
+test('Card Vault and debts are updated by full account balance in both views', async ({ page }) => {
+  await page.goto('/')
+  await click(page, '体验演示账本')
+  const dialog = page.getByRole('dialog')
+  const net = page.locator('.bigNet')
+  const amount = async () => Number((await net.innerText()).replace(/[^0-9.]/g, ''))
+  const start = await amount()
+  await click(page, '添加账户')
+  await expect(dialog.getByLabel('账户名称')).toBeVisible()
+  await click(page, '取消')
+  await checkPage(page, '专项资产')
+  const cards = page.locator('section.panel').filter({ hasText: '球星卡账户' })
+  await expect(cards.locator('.subHero')).toContainText('34,700.00')
+  await expect(cards).not.toContainText(/新增藏品|购买预算|已记录买入/)
+  await click(page, '更新总值')
+  await expect(dialog).toContainText('Card Vault')
+  await dialog.getByLabel(/账户总估值/).fill('39700.45')
+  await click(page, '保存总值')
+  await expect(cards.locator('.subHero')).toContainText('39,700.45')
+  await cards.getByRole('button', { name: '添加账户' }).click()
+  await expect(dialog.getByLabel('账户名称')).toHaveValue('Card Vault')
+  await expect(dialog.getByRole('combobox', { name: '分类', exact: true })).toHaveValue('球星卡')
+  await expect(dialog.getByText(/持有成本|估值依据|买入日期/)).toHaveCount(0)
+  await expect(dialog.getByLabel('机构或保管位置')).toHaveCount(0)
+  await dialog.getByRole('button', { name: /更多设置/ }).click()
+  await expect(dialog.getByLabel('机构或保管位置')).toBeVisible()
+  await dialog.getByLabel('账户名称').fill('第二个球星卡账户')
+  await dialog.getByLabel('账户总估值').fill('100')
+  await click(page, '保存账户')
+  await expect(cards.locator('.subHero')).toContainText('39,800.45')
+  await checkPage(page, '财务总览')
+  expect(await amount()).toBeCloseTo(start + 5100.45, 2)
+  await click(page, '查看安排与收支计划')
+  await expect(dialog).toContainText('年度保费')
+  await click(page, '关闭')
+  await checkPage(page, '账户与资产')
+  await expect(
+    page.locator('.accountTable').getByRole('row').filter({ hasText: 'Card Vault' }),
+  ).toContainText('39,700.45')
+  await click(page, '负债')
+  await expect(page.locator('.accountTable')).not.toContainText('Card Vault')
+  await page.getByRole('row').filter({ hasText: '长期借款' }).getByText('更新余额').click()
+  await dialog.getByLabel(/未偿余额/).fill('80000')
+  await click(page, '保存余额')
+  await expect(page.locator('.metric.debt')).toContainText('88,200.00')
+  await checkPage(page, '财务总览')
+  expect(await amount()).toBeCloseTo(start + 15100.45, 2)
+})
+
+test('change analysis by period and book stays independent through edits and voids', async ({ page }) => {
+  await page.goto('/')
+  await click(page, '体验演示账本')
+  const picker = page.getByLabel('切换账本')
+  const dialog = page.getByRole('dialog')
+  const before = await page.locator('.bigNet').innerText()
+  await checkPage(page, '重大资产变动')
+  await click(page, '记录变动')
+  await dialog.getByLabel('归属账本').selectOption('edu')
+  await dialog.getByLabel('变动类型').selectOption('还款')
+  await expect(dialog.getByLabel('统计方向')).toHaveValue('内部调整')
+  await dialog.getByLabel(/变动金额/).fill('6986.12')
+  await dialog.getByLabel(/变动说明/).fill('仅记录这笔大额还款')
+  await click(page, '保存变动')
+  await expect(dialog).toBeHidden()
+  const active = page.locator('.activityTable tbody')
+  await expect(active).not.toContainText('仅记录这笔大额还款')
+  await picker.selectOption('family')
+  await expect(active).toContainText('仅记录这笔大额还款')
+  await picker.selectOption('edu')
+  await expect(page.locator('.switcher strong')).toHaveText('教育基金')
+  await click(page, '本月')
+  const difference = page.locator('.metric').filter({ hasText: '增减差额' })
+  await expect(difference).toContainText('¥0.00')
+  await expect(page.locator('.metric').filter({ hasText: '内部调整' })).toContainText('6,986.12')
+  await click(page, '编辑')
+  await dialog.getByLabel('变动类型').selectOption('支出')
+  await expect(dialog.getByLabel('统计方向')).toHaveValue('减少')
+  await dialog.getByLabel(/变动金额/).fill('8800')
+  await click(page, '保存变动')
+  await expect(difference).toContainText('−¥8,800.00')
+  await click(page, '作废')
+  await dialog.getByLabel('作废原因').fill('重复登记')
+  await click(page, '确认作废')
+  await expect(difference).toContainText('¥0.00')
+  await click(page, '已作废')
+  await expect(active).toContainText('重复登记')
+  await picker.selectOption('main')
+  await expect(page.locator('.switcher strong')).toHaveText('个人')
+  await checkPage(page, '财务总览')
+  await expect(page.locator('.bigNet')).toHaveText(before)
 })
 
 test('long account names, large amounts and high-precision units fit without clipping', async ({ page }) => {

@@ -16,11 +16,36 @@ import openpyxl
 from defusedxml import ElementTree as ET
 
 from .common import ZERO, Issue, check, day, dec, num, stamp, string, uid
-from .ledger import observe, pos_data, position, validate_balances, valuation
+from .ledger import SCOPES, observe, pos_data, position, validate_balances, valuation
 from .pricing import imported
 
 MAIN = "Blance Sheet"
 EDU = "Education Fund"
+# Only the two underlying books can own an account. Accept labels from earlier templates.
+IMPORT_BOOKS = {
+    SCOPES["main"]: "main",
+    SCOPES["edu"]: "edu",
+    "main": "main",
+    "edu": "edu",
+    "个人主账": "main",
+    "教育金": "edu",
+    "独立教育金": "edu",
+}
+SHARE_COLUMN = "教育基金比例"
+# These are the generated account titles shared by the two generations of templates.
+EDU_ITEMS = {
+    "F3": "证券一",
+    "F4": "证券二",
+    "F6": "债券型基金",
+    "F7": "货币与理财",
+    "F8": "指数基金",
+    "F11": "BTC",
+}
+EDU_ALIASES = {
+    f"{before} · {item}": f"{after} · {item}"
+    for item in (*EDU_ITEMS.values(), "基金")
+    for before, after in (("教育金", SCOPES["edu"]), (SCOPES["edu"], "教育金"))
+}
 COLS = (
     "账户名称",
     "分类",
@@ -30,7 +55,7 @@ COLS = (
     "机构",
     "地区",
     "用途",
-    "教育金比例",
+    SHARE_COLUMN,
     "到期日",
     "备注",
     "核对日",
@@ -249,6 +274,7 @@ def legacy(wb, archive):
 
 def standardized(table):
     headers = [str(c or "").strip() for c in next(table, [])]
+    headers = [SHARE_COLUMN if h == "教育金比例" else h for h in headers]
     check(all(k in headers for k in COLS[:4]), "请使用模板，至少包含账户名称、分类、单位、余额或数量")
     check(all(headers) and len(set(headers)) == len(headers) and len(headers) <= 32, "存在重复或空白表头")
     rows = []
@@ -268,16 +294,17 @@ def standardized(table):
             row.get("计入方式", "完整持仓") == "完整持仓" and row.get("用途") != "在途",
             f"第 {n} 行是归属份额或在途金额，请只导入完整底层账户，避免重复计入",
         )
-        check(row.get("账本", "个人主账") in ("个人主账", "教育金", "main", "edu"), f"第 {n} 行账本无效")
+        book = IMPORT_BOOKS.get(row.get("账本", "main"))
+        check(book, f"第 {n} 行账本无效，请选择「个人」或「教育基金」")
         item = dict(
             name=row.get("账户名称", ""),
             category=row.get("分类", ""),
             unit=row.get("单位", "").upper(),
-            book="edu" if row.get("账本") in ("教育金", "edu") else "main",
+            book=book,
             institution=row.get("机构", ""),
             region=row.get("地区", "境内"),
             use=row.get("用途", "自由"),
-            share=row.get("教育金比例", "0"),
+            share=row.get(SHARE_COLUMN, "0"),
             due=row.get("到期日", ""),
             note=row.get("备注", ""),
             network=row.get("网络", ""),
@@ -349,6 +376,20 @@ def identity(p):
     return tuple(p.get(k, "") for k in ("book", "institution", "name", "unit", "network"))
 
 
+def match_account(existing, row):
+    match = existing.get(identity(row))
+    # A template label change must not silently add the same holding twice.
+    if not match and row["book"] == "edu" and row["name"] in EDU_ALIASES:
+        match = existing.get(identity({**row, "name": EDU_ALIASES[row["name"]]}))
+    if not match and row["category"] == "球星卡":
+        alias = {"球星卡收藏": "Card Vault", "Card Vault": "球星卡收藏"}.get(row["name"])
+        if alias:
+            candidate = existing.get(identity({**row, "name": alias}))
+            if candidate and candidate["category"] == "球星卡":
+                match = candidate
+    return match
+
+
 def preview(book, filename, blob):
     digest = hashlib.sha256(blob).hexdigest()
     duplicate = next(
@@ -359,11 +400,15 @@ def preview(book, filename, blob):
     doc = parse_file(filename, blob)
     existing = {identity(p): p for p in book.all("position") if not p.get("closed")}
     for row in doc["rows"]:
-        match = existing.get(identity(row))
+        match = match_account(existing, row)
         if match:
-            row.update(
-                match=match["id"], include=False, hint="已有同名同单位账户，默认跳过。勾选后追加核对记录"
-            )
+            hint = "已有同名同单位账户，默认跳过。勾选后追加核对记录"
+            if match["name"] != row["name"]:
+                hint = (
+                    f"已有另一版模板账户「{match['name']}」，默认跳过。"
+                    "勾选后向该账户追加核对，新增请先改名"
+                )
+            row.update(match=match["id"], include=False, hint=hint)
     return {**doc, "digest": digest, "id": uid(), "rev": book.rev, "filename": Path(filename).name[:180]}
 
 
@@ -419,8 +464,12 @@ def commit(book, doc, data):
         dates.add(when)
         check((identity(fields), when) not in seen, "同一天存在重复持仓，请先合并或改名")
         seen.add((identity(fields), when))
-        p = existing.get(identity(fields))
+        p = match_account(existing, fields)
         if p:
+            check(
+                p["name"] == fields["name"] or row.get("match") == p["id"],
+                "新旧模板的账户名称指向同一持仓，请先统一名称或改名区分",
+            )
             check(p["category"] == fields["category"], "已有同名账户的分类不同，请先区分名称")
             check(
                 not any(o["position"] == p["id"] and o["on"] == when for o in observations)

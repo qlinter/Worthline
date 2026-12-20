@@ -32,12 +32,13 @@ import {
   Accounts,
   AccountDetail,
   EditAccount,
-  ActivityPage,
-  EventEdit,
+  BalanceEdit,
+  Plans,
   PaymentEdit,
   Special,
   Goals,
 } from './Accounts'
+import { ActivityPage, EventEdit } from './Activity'
 import { Review, History, SnapshotDialog } from './Review'
 import { Markets, Override } from './Markets'
 import { DataCenter, ImportDialog, Backup, Restore, ExportDialog, BatchDetail } from './DataCenter'
@@ -46,7 +47,7 @@ import './style.css'
 const nav = [
   ['overview', '财务总览', LayoutDashboard],
   ['accounts', '账户与资产', WalletCards],
-  ['activity', '资金往来', ArrowLeftRight],
+  ['activity', '重大资产变动', ArrowLeftRight],
   ['review', '财务盘点', ClipboardCheck],
   ['history', '历史分析', ChartNoAxesCombined],
   ['special', '专项资产', FolderHeart],
@@ -128,7 +129,7 @@ function Welcome({ status, onAuth }: { status: Status; onAuth: (a: Auth) => Prom
           <div className="mobileBrand">
             <Brand />
           </div>
-          <h2>{exists ? '解锁账本' : '创建个人账本'}</h2>
+          <h2>{exists ? '解锁账本' : '创建账本'}</h2>
           <form onSubmit={task.submit(() => auth(exists ? 'unlock' : 'create'))}>
             <Field label="解锁口令">
               <input
@@ -543,36 +544,30 @@ function App() {
             <div className="pageHead">
               <div className="pageTitle">
                 <h1>{nav.find((x) => x[0] === page)?.[1]}</h1>
-                {page === 'special' && <span className="scopeHint">家庭合并</span>}
+                {page === 'special' && <span className="scopeHint">{scopes.family}</span>}
               </div>
               <div className="headActions">
-                {['overview', 'accounts', 'activity'].includes(page) &&
-                  (page !== 'overview' || !!view.count) && (
-                    <>
-                      {page !== 'activity' && !!view.count && (
-                        <button className="btn" onClick={() => open({ type: 'event' })}>
-                          <ArrowLeftRight size={16} />
-                          记一笔
-                        </button>
-                      )}
-                      {page === 'activity' ? (
-                        <button className="btn primary" onClick={() => open({ type: 'event' })}>
-                          <Plus size={17} />
-                          记录变动
-                        </button>
-                      ) : page === 'accounts' || !view.lines.length ? (
-                        <button className="btn primary" onClick={() => open({ type: 'position' })}>
-                          <Plus size={17} />
-                          添加账户
-                        </button>
-                      ) : (
-                        <button className="btn primary" onClick={() => go('review')}>
-                          <ClipboardCheck size={16} />
-                          开始盘点
-                        </button>
-                      )}
-                    </>
-                  )}
+                {(page === 'accounts' || (page === 'overview' && !!view.count)) && (
+                  <button
+                    className={page === 'accounts' ? 'btn primary' : 'btn'}
+                    onClick={() => open({ type: 'position' })}
+                  >
+                    <Plus size={17} />
+                    添加账户
+                  </button>
+                )}
+                {page === 'overview' && !!view.count && (
+                  <button className="btn primary" onClick={() => go('review')}>
+                    <ClipboardCheck size={16} />
+                    开始盘点
+                  </button>
+                )}
+                {page === 'activity' && (
+                  <button className="btn primary" onClick={() => open({ type: 'event' })}>
+                    <Plus size={17} />
+                    记录变动
+                  </button>
+                )}
                 {page === 'markets' && (
                   <button
                     className="btn primary"
@@ -598,7 +593,7 @@ function App() {
                 {page === 'special' && (
                   <button className="btn primary" onClick={() => open({ type: 'goals' })}>
                     <SlidersHorizontal size={16} />
-                    设置目标与额度
+                    设置教育基金目标
                   </button>
                 )}
               </div>
@@ -617,7 +612,9 @@ function App() {
       </div>
       {modal?.type === 'position' && <EditAccount id={modal.id} category={modal.category} />}
       {modal?.type === 'detail' && <AccountDetail id={modal.id} />}
-      {modal?.type === 'event' && <EventEdit preset={modal} />}
+      {modal?.type === 'balance' && <BalanceEdit id={modal.id} line={modal.line} />}
+      {modal?.type === 'event' && <EventEdit entry={modal.entry} />}
+      {modal?.type === 'plans' && <Plans />}
       {modal?.type === 'payment' && <PaymentEdit />}
       {modal?.type === 'goals' && <Goals />}
       {modal?.type === 'price' && <Override symbol={modal.symbol} date={modal.date} quote={modal.quote} />}
@@ -629,7 +626,7 @@ function App() {
       {modal?.type === 'batch' && <BatchDetail id={modal.id} />}
       {modal?.type === 'lock' && (
         <Dialog title={state.demo ? '退出演示账本？' : '锁定当前账本？'}>
-          <p>{state.demo ? '将清空演示内容，个人账本不受影响。' : '请先保存盘点。再次进入需要口令。'}</p>
+          <p>{state.demo ? '将清空演示内容，正式账本不受影响。' : '请先保存盘点。再次进入需要口令。'}</p>
           <div className="actions">
             <button className="btn" onClick={() => open(null)}>
               取消

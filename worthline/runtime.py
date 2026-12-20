@@ -17,7 +17,7 @@ from .common import Issue, check, today, uid
 from .store import MAX_SIZE, Vault
 
 IDLE = 15 * 60
-DEFAULTS = {"auto": True, "budget": "", "goal": ""}
+DEFAULTS = {"auto": True, "goal": ""}
 
 
 def settings(book):
