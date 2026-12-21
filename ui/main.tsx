@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Activity,
-  ArrowLeftRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  type LucideIcon,
   ArrowRight,
   BookOpen,
-  ChartNoAxesCombined,
   Check,
   CalendarDays,
   ChevronsUpDown,
@@ -27,6 +27,7 @@ import {
 import { api, remember, sessionToken, errorText } from './api'
 import type { Status, Auth, State, Page, Scope, Modal, Market, Ctx } from './types'
 import { Brand, Context, Dialog, Field, Safety, Select, scopes, useTask, Loading } from './shared'
+import { Insights } from './Insights'
 import { Overview } from './Overview'
 import {
   Accounts,
@@ -40,20 +41,44 @@ import {
 } from './Accounts'
 import { ActivityPage, EventEdit } from './Activity'
 import { Review, History, SnapshotDialog } from './Review'
+import { MonthlyChecklist } from './MonthlyChecklist'
 import { Markets, Override } from './Markets'
 import { DataCenter, ImportDialog, Backup, Restore, ExportDialog, BatchDetail } from './DataCenter'
 import './style.css'
 
-const nav = [
-  ['overview', '财务总览', LayoutDashboard],
-  ['accounts', '账户与资产', WalletCards],
-  ['activity', '重大资产变动', ArrowLeftRight],
-  ['review', '财务盘点', ClipboardCheck],
-  ['history', '历史分析', ChartNoAxesCombined],
-  ['special', '专项资产', FolderHeart],
-  ['markets', '行情中心', Activity],
-  ['data', '数据管理', Database],
-] as const
+type Section = {
+  page: Page
+  label: string
+  icon: LucideIcon
+  tabs?: readonly [Page, string][]
+}
+
+const nav: Section[] = [
+  { page: 'overview', label: '财务总览', icon: LayoutDashboard },
+  { page: 'accounts', label: '账户与资产', icon: WalletCards },
+  { page: 'special', label: '专项资产', icon: FolderHeart },
+  {
+    page: 'checklist',
+    label: '盘点与分析',
+    icon: ClipboardCheck,
+    tabs: [
+      ['checklist', '月度清单'],
+      ['review', '财务盘点'],
+      ['insights', '资产分析'],
+      ['history', '历史分析'],
+      ['activity', '重大资产变动'],
+    ],
+  },
+  {
+    page: 'data',
+    label: '数据与行情',
+    icon: Database,
+    tabs: [
+      ['data', '数据管理'],
+      ['markets', '行情中心'],
+    ],
+  },
+]
 
 function Welcome({ status, onAuth }: { status: Status; onAuth: (a: Auth) => Promise<void> }) {
   const [password, setPassword] = useState(''),
@@ -200,8 +225,10 @@ function App() {
   const menuButton = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const [navOpen, setNav] = useState(false),
+    [collapsed, setCollapsed] = useState(false),
     [hide, setHide] = useState(false),
     [busy, setBusy] = useState(false)
+  const [checkDate, setCheckDate] = useState('')
   const [review, setReview] = useState<{ on?: string; kind?: string; key: number }>({ key: 0 })
   const sequence = useRef(0),
     timer = useRef(0),
@@ -218,6 +245,10 @@ function App() {
   }
   function go(p: Page, on?: string, kind?: string) {
     if (!leave()) return
+    if (p === 'checklist' && state) {
+      const month = state.today.slice(0, 7)
+      setCheckDate(on || state.checklist.drafts.find((d) => d.startsWith(month)) || state.today)
+    }
     if (p === 'review') setReview({ on, kind, key: Date.now() })
     show(p)
     open(null)
@@ -241,6 +272,7 @@ function App() {
     open(null)
     setState(null)
     setHide(false)
+    setCheckDate('')
     setToast(null)
     choose('main')
     show('overview')
@@ -425,17 +457,27 @@ function App() {
     lock,
   }
   const view = state.current
+  const section = nav.find((entry) => entry.page === page || entry.tabs?.some(([p]) => p === page))!
+  const draftCount = state.drafts.filter((d) => d.scope === scope).length + state.checklist.drafts.length
+  function navigate(target: Page) {
+    if (page === target) {
+      setNav(false)
+      window.scrollTo(0, 0)
+      return
+    }
+    go(target, page === 'checklist' && target === 'review' ? checkDate : undefined)
+  }
   const latest = Object.values(view.prices).filter(
     (q) => !q.stale && q.kind !== 'import' && q.kind !== 'manual',
   ).length
   const preview = state.demo && Object.values(view.prices).some((q) => q.kind === 'demo')
   return (
     <Context.Provider value={ctx}>
-      <div className={'shell ' + (navOpen ? 'expanded' : '')}>
+      <div className={'shell' + (navOpen ? ' expanded' : '') + (collapsed ? ' collapsed' : '')}>
         {navOpen && <button className="shade" aria-label="关闭导航" onClick={closeDrawer} />}
         <aside className="side" ref={sidebar} id="navigation">
           <Brand />
-          <div className="switcher">
+          <div className="switcher" title={'切换账本 · ' + scopes[scope]}>
             <span className="bookIcon">
               <BookOpen size={17} />
             </span>
@@ -447,23 +489,27 @@ function App() {
             <Select value={scope} values={scopes} onChange={(v) => changeScope(v as Scope)} name="切换账本" />
           </div>
           <nav aria-label="主导航">
-            {nav.map(([k, label, Icon], i) => (
-              <React.Fragment key={k}>
-                {(i === 0 || i === 6) && <div className="navLabel">{i === 0 ? '资产管理' : '工具'}</div>}
-                <button
-                  aria-current={k === page ? 'page' : undefined}
-                  className={k === page ? 'active' : ''}
-                  onClick={() => go(k)}
-                >
-                  <Icon size={19} />
-                  {label}
-                  {k === 'review' && state.drafts.length > 0 && <i>{state.drafts.length}</i>}
-                </button>
-              </React.Fragment>
+            {nav.map((entry) => (
+              <button
+                key={entry.page}
+                title={entry.label}
+                aria-label={entry.label}
+                aria-current={entry === section ? 'page' : undefined}
+                className={entry === section ? 'active' : ''}
+                onClick={() => navigate(entry.page)}
+              >
+                <entry.icon size={19} />
+                <span>{entry.label}</span>
+                {entry.page === 'checklist' && draftCount > 0 && (
+                  <i aria-hidden="true" title="清单草稿与当前账本的草稿、暂结">
+                    {draftCount}
+                  </i>
+                )}
+              </button>
             ))}
           </nav>
           <div className="sideBottom">
-            <button className="secure" onClick={() => go('data')}>
+            <button className="secure" title="打开数据管理" onClick={() => navigate('data')}>
               <ShieldCheck size={18} />
               <div>
                 <strong>{state.demo ? '退出即清空' : '本地加密'}</strong>
@@ -493,7 +539,17 @@ function App() {
               >
                 <Menu />
               </button>
-              <span className="mobile bookTitle">{scopes[scope]}</span>
+              <button
+                className="icon desktop railToggle"
+                title={collapsed ? '展开侧栏' : '收起侧栏'}
+                aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+                aria-controls="navigation"
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsed(!collapsed)}
+              >
+                {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+              </button>
+              <span className={collapsed ? 'bookTitle' : 'mobile bookTitle'}>{scopes[scope]}</span>
               <span className="stampDate desktop" title="北京时间">
                 <CalendarDays size={15} />
                 <time dateTime={state.today}>{state.today}</time>
@@ -505,7 +561,7 @@ function App() {
               )}
             </div>
             <div className="tools">
-              <button className="marketChip" onClick={() => go('markets')}>
+              <button className="marketChip" onClick={() => navigate('markets')}>
                 <i className={'dot ' + (state.market.offline || (!latest && !refreshing) ? 'amber' : '')} />
                 {state.market.offline
                   ? '离线模式'
@@ -543,8 +599,12 @@ function App() {
           <div className="body">
             <div className="pageHead">
               <div className="pageTitle">
-                <h1>{nav.find((x) => x[0] === page)?.[1]}</h1>
-                {page === 'special' && <span className="scopeHint">{scopes.family}</span>}
+                <h1>{section.label}</h1>
+                {(page === 'special' || page === 'checklist') && (
+                  <span className="scopeHint" title="本页合并展示个人与教育基金，同一账户只计一次">
+                    {scopes.family}
+                  </span>
+                )}
               </div>
               <div className="headActions">
                 {(page === 'accounts' || (page === 'overview' && !!view.count)) && (
@@ -598,10 +658,25 @@ function App() {
                 )}
               </div>
             </div>
+            {section.tabs && (
+              <nav className="sectionTabs" aria-label={section.label}>
+                {section.tabs.map(([target, label]) => (
+                  <button
+                    key={target}
+                    aria-current={page === target ? 'page' : undefined}
+                    onClick={() => navigate(target)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+            )}
             {state.warning && <p className="error">{state.warning}</p>}
             {page === 'overview' && <Overview />}
+            {page === 'insights' && <Insights key={scope} />}
             {page === 'accounts' && <Accounts />}
             {page === 'activity' && <ActivityPage />}
+            {page === 'checklist' && <MonthlyChecklist on={checkDate} date={setCheckDate} />}
             {page === 'review' && <Review key={scope + review.key} date={review.on} kind={review.kind} />}
             {page === 'history' && <History key={scope} />}
             {page === 'special' && <Special />}
@@ -613,7 +688,7 @@ function App() {
       {modal?.type === 'position' && <EditAccount id={modal.id} category={modal.category} />}
       {modal?.type === 'detail' && <AccountDetail id={modal.id} />}
       {modal?.type === 'balance' && <BalanceEdit id={modal.id} line={modal.line} />}
-      {modal?.type === 'event' && <EventEdit entry={modal.entry} />}
+      {modal?.type === 'event' && <EventEdit entry={modal.entry} seed={modal.seed} />}
       {modal?.type === 'plans' && <Plans />}
       {modal?.type === 'payment' && <PaymentEdit />}
       {modal?.type === 'goals' && <Goals />}
@@ -622,7 +697,7 @@ function App() {
       {modal?.type === 'import' && <ImportDialog />}
       {modal?.type === 'export' && <ExportDialog id={modal.id} />}
       {modal?.type === 'backup' && <Backup />}
-      {modal?.type === 'restore' && <Restore close={() => open(null)} onAuth={auth} />}
+      {modal?.type === 'restore' && <Restore close={() => open(null)} onAuth={auth} onVerified={reload} />}
       {modal?.type === 'batch' && <BatchDetail id={modal.id} />}
       {modal?.type === 'lock' && (
         <Dialog title={state.demo ? '退出演示账本？' : '锁定当前账本？'}>

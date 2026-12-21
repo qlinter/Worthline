@@ -17,6 +17,32 @@ def create(b, name, value, unit="CNY", category="活期", on=T0, **kw):
     return L.position(b, dict(name=name, category=category, value=value, unit=unit, on=on, **kw))
 
 
+@pytest.mark.parametrize("kind,other", [("month", "point"), ("point", "month")])
+def test_month_and_same_day_point_have_independent_drafts(book, vault, kind, other):
+    with vault.change():
+        pos = create(book, "测试账户", 100)
+        request = dict(scope="main", on=JAN, items={pos["id"]: {"mode": "keep"}})
+        legacy = book.put("draft", {**request, "kind": kind, "note": "原草稿"}, key="main:" + JAN)
+    assert R.get_draft(book, "main", JAN, kind) == legacy
+    assert R.get_draft(book, "main", JAN, other) is None
+    with vault.change():
+        saved = R.drafts(book, {**request, "kind": other, "note": "单独暂结", "tentative": True})
+    assert R.get_draft(book, "main", JAN, kind) == legacy
+    assert R.get_draft(book, "main", JAN, other) == saved
+    with vault.change():
+        R.drafts(book, {**request, "kind": kind, "note": "改过的草稿"})
+    assert not book.get("draft", "main:" + JAN)
+    assert len(book.all("draft")) == 2
+    with vault.change():
+        R.freeze(book, {**request, "kind": other})
+    assert R.get_draft(book, "main", JAN, other) is None
+    assert R.get_draft(book, "main", JAN, kind)["note"] == "改过的草稿"
+    with pytest.raises(Issue):
+        R.drafts(book, {**request, "kind": "month", "on": T0})
+    with pytest.raises(Issue):
+        R.drafts(book, {**request, "kind": "bad"})
+
+
 def legacy_posting(book, data):
     """Reconstruct a posting written by an old release for valuation regression tests."""
     src, dst = data.get("src", ""), data.get("dst", "")

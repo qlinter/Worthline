@@ -6,7 +6,7 @@ from time import monotonic
 import pytest
 from fastapi.testclient import TestClient
 
-from worthline import store
+from worthline import backup_status, reports, store
 from worthline.api import create_app
 from worthline.common import Issue, today
 from worthline.runtime import IDLE
@@ -110,6 +110,153 @@ def test_t22_transaction_rollback_on_disk_failure(tmp_path, monkeypatch):
     assert v.path.read_bytes() == old
     assert v.ledger.rev == 0 and not v.ledger.all("position")
     v.close()
+
+
+def test_monthly_checklist_api_rejects_outdated_or_invalid_writes(http):
+    on = "2025-01-31"
+    url = "/api/checklist?on=" + on
+    endpoint = "/api/mutate/checklist"
+    assert http.get(url).status_code == 401
+    create(http)
+    assert not http.get(url).json()["rows"]
+    account = dict(name="第一", category="活期", unit="CNY", on="2025-01-01", value=100, rev=0)
+    pid = http.post("/api/mutate/position", json=account).json()["id"]
+    data = dict(on=on, items={pid: "155.55"}, rev=1)
+    assert http.post(endpoint + "_draft", json=data).json()["count"] == 1
+    assert http.get(url).json()["items"] == data["items"]
+    assert http.post(endpoint, json=data).status_code == 409
+    assert http.get("/api/state").json()["current"]["net"] == "100.00"
+    assert http.post(endpoint, json={**data, "rev": 2}).json()["count"] == 1
+    state = http.get("/api/state").json()
+    assert state["current"]["net"] == "155.55"
+    assert not state["drafts"] and not state["checklist"]["drafts"]
+    assert not http.get(url).json()["items"]
+    assert http.post(endpoint + "_discard", json={**data, "rev": 3}).status_code == 404
+
+
+def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, monkeypatch):
+    create(http)
+    put(http)
+
+    def status():
+        return http.get("/api/state").json()["backupStatus"]
+
+    def verify(blob, password=PW):
+        return http.post(
+            "/api/restore", content=json.dumps({"password": password}).encode() + b"\n" + blob
+        )
+
+    initial = status()
+    assert initial["exportDays"] is None and initial["verifyDays"] is None and initial["exportDue"]
+    assert http.post("/api/backup", json={"local": True}).status_code == 200
+    name = next((tmp_path / "backups").glob("*-manual.wlb")).name
+    manual = http.post("/api/backup", json={"name": name}).content
+    assert verify(manual).json()["matched"] == "untracked"
+    assert status() == initial
+    assert http.post("/api/backup", json={"password": "short"}).status_code == 422
+    assert status() == initial
+    monkeypatch.setattr(backup_status, "stamp", lambda: "2025-01-31T23:55:00+08:00")
+    first = http.post("/api/backup", json={}).content
+    assert not status()["latestVerified"]
+    assert verify(first, "badpassword").status_code == 422
+    assert verify(first[:-5]).status_code == 422
+    assert not status()["verified"]
+    monkeypatch.setattr(backup_status, "stamp", lambda: "2025-02-01T00:05:00+08:00")
+    assert verify(first).json()["matched"] == "latest"
+    vault = http.app.state.runtime.vault
+    earlier = backup_status.status(vault.ledger, "2025-03-01")
+    assert earlier["exportDays"] == 29 and earlier["verifyDays"] == 28
+    assert not earlier["exportDue"] and not earlier["verifyDue"]
+    assert backup_status.status(vault.ledger, "2025-03-02")["exportDue"]
+    assert backup_status.status(vault.ledger, "2025-03-03")["verifyDue"]
+    monkeypatch.setattr(backup_status, "stamp", lambda: today() + "T01:00:00+08:00")
+    second = http.post("/api/backup", json={"password": "another-secret"}).content
+    assert status()["exportDays"] == 0 and status()["verifyDue"]
+    assert verify(first).json()["matched"] == "earlier"
+    assert status()["verifyDays"] == 0 and not status()["latestVerified"]
+    assert verify(vault.path.read_bytes()).json()["matched"] == "untracked"
+    assert verify(second, "another-secret").json()["matched"] == "latest"
+    final = status()
+    assert final["latestVerified"] and not final["verifyDue"] and not final["exportDue"]
+    assert http.get("/api/state").json()["rev"] == 1
+    assert http.post("/api/lock", json={}).status_code == 200
+    token = http.post("/api/auth", json={"action": "unlock", "password": PW}).json()["token"]
+    http.headers.update({"Authorization": "Bearer " + token})
+    assert status() == final
+    restored = http.post(
+        "/api/restore",
+        content=json.dumps({"password": "another-secret", "confirm": "恢复"}).encode() + b"\n" + second,
+    )
+    http.headers.update({"Authorization": "Bearer " + restored.json()["token"]})
+    assert status() == final
+    assert http.get("/api/state").json()["current"]["net"] == "1357902468.13"
+
+
+def test_card_budget_auth_overwrite_delete_conflict_and_backup(http):
+    endpoint = "/api/mutate/card_budget"
+    export = "/api/card-budget/export"
+    data = dict(rev=0, month=today()[:7], budget="420.12", spent="1010.56", note="only cards")
+    assert http.post(endpoint, json=data).status_code == 401
+    assert http.post(export, json={}).status_code == 401
+    create(http)
+    assert not http.get("/api/special").json()["budget"]["rows"]
+    assert http.post(endpoint, json=data).json()["rev"] == 1
+    assert http.post(endpoint, json={**data, "spent": "0"}).status_code == 409
+    assert http.post(endpoint, json={**data, "rev": 1, "spent": "920.12"}).json()["rev"] == 2
+    result = http.get("/api/special").json()
+    assert result["budget"]["totalOver"] == "500.00"
+    assert result["cardTotal"] == result["reservedTotal"] == "0.00"
+    assert result["budget"]["complete"] == 1
+    assert http.get("/api/state").json()["current"]["net"] == "0.00"
+    assert http.post(export, json={}).content.startswith(b"PK")
+    blob = http.post("/api/backup", json={"password": PW}).content
+    assert b"only cards" not in blob
+    delete = dict(rev=2, month=data["month"], confirm=True)
+    assert http.post(endpoint + "_remove", json=delete).status_code == 200
+    assert not http.get("/api/special").json()["budget"]["rows"]
+    restore = http.post(
+        "/api/restore",
+        content=json.dumps({"password": PW, "confirm": "恢复"}).encode() + b"\n" + blob,
+    )
+    http.headers.update({"Authorization": "Bearer " + restore.json()["token"]})
+    assert http.get("/api/special").json()["budget"] == result["budget"]
+
+
+def test_estimates_follow_backdated_balances_but_not_card_spending_or_frozen_history(http):
+    create(http)
+    start, middle, end = "2025-01-01", "2025-01-02", "2025-01-03"
+    vault = http.app.state.runtime.vault
+    book = vault.ledger
+
+    def change(command, **data):
+        result = http.post("/api/mutate/" + command, json={"rev": book.rev, **data})
+        assert result.status_code == 200, result.json()
+        return result.json()
+
+    pid = change("position", name="日常", category="活期", value=100, on=start, unit="CNY")["id"]
+    with vault.change("盘点"):
+        snap = reports.freeze(book, dict(scope="main", on=start, items={pid: {"mode": "keep"}}))
+        for on in (start, middle, end):
+            reports.record_estimate(book, on)
+    previous = book.all("estimate")
+    change("card_budget", month="2025-01", budget=100, spent=350)
+    assert book.all("estimate") == previous
+    change("balance", id=pid, on=middle, value=300)
+    assert book.require("estimate", "main:" + start)["net"] == "100.00"
+    assert book.require("estimate", "main:" + middle)["net"] == "300.00"
+    assert book.require("estimate", "family:" + end)["net"] == "300.00"
+    change("balance", id=pid, on=start, value=200)
+    assert book.require("estimate", "main:" + start)["net"] == "200.00"
+    assert book.require("estimate", "main:" + end)["net"] == "300.00"
+    assert book.require("snapshot", snap["id"]) == snap
+    change("price", symbol="USD", on=end, price=7, reason="合成")
+    change("position", name="美元", category="活期", value=1, on=end, unit="USD")
+    assert book.require("estimate", "main:" + end)["net"] == "307.00"
+    change("price", symbol="USD", on=end, price="7.01", reason="更正")
+    assert book.require("estimate", "main:" + end)["net"] == "307.01"
+    change("price", symbol="USD", on=end, remove=True)
+    assert book.get("estimate", "main:" + end) is None
+    assert book.require("snapshot", snap["id"]) == snap
 
 
 def test_t17_conflict_and_pinned_quote(http):

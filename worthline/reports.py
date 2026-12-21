@@ -4,6 +4,7 @@ import calendar
 from datetime import date, timedelta
 from decimal import Decimal as D
 
+from . import insights, targets
 from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today
 from .ledger import BOOKS, DEBT, INCOME, OUTCOME, active_events, observe, validate_balances, valuation
 from .pricing import latest
@@ -25,7 +26,8 @@ def special_assets(book, on):
         "education": education["lines"],
         "educationTotal": education["net"] if not education["missing"] else None,
         "pending": bool(education["pendingOwners"]),
-        "stores": [p for p in family["lines"] if p["category"] == "门店权益"],
+        "plan": targets.progress(book, education["net"] if not education["missing"] else None),
+        "stores": [targets.store(p) for p in family["lines"] if p["category"] == "门店权益"],
         "cards": cards,
         "cardTotal": total(cards),
         "reserved": reserved,
@@ -71,15 +73,42 @@ def major_changes(book, scope, start="", end=""):
     }
 
 
+def period_key(scope, on, kind):
+    check(scope in BOOKS, "账本无效")
+    check(kind in ("month", "point"), "选择月报或时点")
+    if kind == "month":
+        d = date.fromisoformat(on)
+        check(
+            d.day == calendar.monthrange(d.year, d.month)[1], "月报请使用该月最后一天，月内盘点请选时点"
+        )
+    return scope + ":" + kind + ":" + (on[:7] if kind == "month" else on)
+
+
+def get_draft(book, scope, on, kind):
+    draft = book.get("draft", period_key(scope, on, kind))
+    if draft is None:
+        # Before month-end and point drafts were separated, both used the same date key.
+        draft = book.get("draft", scope + ":" + on)
+    return draft if draft and draft["kind"] == kind else None
+
+
+def _remove_draft(book, scope, on, kind):
+    draft = get_draft(book, scope, on, kind)
+    if draft:
+        book.remove("draft", draft["id"])
+
+
 def drafts(book, data):
     scope = data["scope"]
     on = day(data["on"])
-    check(scope in ("main", "family", "edu"), "账本无效")
+    kind = data.get("kind", "point")
+    key = period_key(scope, on, kind)
     rows = data["items"]
     check(isinstance(rows, dict) and len(rows) <= 2000, "盘点数据无效")
     state = "暂结" if data.get("tentative") else "草稿"
     note = string(data.get("note", ""), "备注", 800, True)
     check(state != "暂结" or note, "暂结请说明待核事项")
+    _remove_draft(book, scope, on, kind)
     return book.put(
         "draft",
         dict(
@@ -89,15 +118,11 @@ def drafts(book, data):
             state=state,
             note=note,
             at=stamp(),
-            baseRev=data.get("baseRev"),
-            kind=data.get("kind", "point"),
+            baseRev=book.rev,
+            kind=kind,
         ),
-        key=scope + ":" + on,
+        key=key,
     )
-
-
-def period_key(scope, on, kind):
-    return scope + ":" + kind + ":" + (on[:7] if kind == "month" else on)
 
 
 def preview(book, data, *, prices):
@@ -106,7 +131,8 @@ def preview(book, data, *, prices):
     book.db.execute("SAVEPOINT review_preview")
     try:
         snapshot = freeze(book, data, prices=prices)
-        return {
+        issues = insights.checks(snapshot, insights.compare_month(book, snapshot))
+        return {"checks": issues} | {
             key: snapshot[key]
             for key in ("assets", "debts", "cash", "net", "diff", "version", "count", "stale")
         }
@@ -120,12 +146,6 @@ def freeze(book, data, *, prices=None):
     on = day(data["on"])
     scope = data["scope"]
     kind = data.get("kind", "point")
-    check(kind in ("month", "point"), "选择月报或时点")
-    if kind == "month":
-        d = date.fromisoformat(on)
-        check(
-            d.day == calendar.monthrange(d.year, d.month)[1], "月报请使用该月最后一天，月内盘点请选时点"
-        )
     key = period_key(scope, on, kind)
     reports = [s for s in book.all("snapshot") if s["period"] == key]
     check(
@@ -206,7 +226,7 @@ def freeze(book, data, *, prices=None):
             "issues": list(result["stale"]),
         },
     )
-    book.remove("draft", scope + ":" + on)
+    _remove_draft(book, scope, on, kind)
     return snap
 
 
@@ -406,11 +426,29 @@ def liquidity(view, plans, days=30):
     )
 
 
+def refresh_estimates(book, since, *, position=None, until=None):
+    """Revalue affected, previously estimated days locally. Never rewrite a confirmed statement."""
+    if since >= today():
+        return
+    dates = {e["on"] for e in book.all("estimate") if e["on"] >= since}
+    if position and dates:
+        following = min(
+            (o["on"] for o in book.all("observation") if o["position"] == position and o["on"] > since),
+            default=today(),
+        )
+        dates = {on for on in dates if on < following}
+    for on in sorted(dates):
+        if not until or on <= until:
+            record_estimate(book, on)
+
+
 def record_estimate(book, on):
     if on >= today():
         return
+    prices = latest(book, on)
     for scope in ("main", "edu", "family"):
-        v = valuation(book, on, scope)
+        v = valuation(book, on, scope, prices=prices)
+        key = scope + ":" + on
         if (
             v["lines"]
             and not v["missing"]
@@ -428,5 +466,7 @@ def record_estimate(book, on):
                     "calculated": stamp(),
                     "backfilled": any(q.get("historical") for q in v["prices"].values()),
                 },
-                key=scope + ":" + on,
+                key=key,
             )
+        else:
+            book.remove("estimate", key)

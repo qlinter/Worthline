@@ -4,12 +4,14 @@ import type { Page } from '@playwright/test'
 const titles: Record<string, string> = {
   overview: '财务总览',
   accounts: '账户与资产',
-  events: '重大资产变动',
-  review: '财务盘点',
-  history: '历史分析',
   special: '专项资产',
-  markets: '行情中心',
+  checklist: '月度清单',
+  review: '财务盘点',
+  insights: '资产分析',
+  history: '历史分析',
+  events: '重大资产变动',
   data: '数据管理',
+  markets: '行情中心',
   welcome: '创建账本',
 }
 
@@ -26,8 +28,9 @@ export function demoGallery() {
     const safe =
       key === 'welcome' ? page.getByRole('heading', { name: '创建账本' }) : page.locator('.demoTag')
     if (!(await safe.isVisible())) throw Error('Missing demo or new-vault marker')
-    if (!mobile) {
-      // Use the application's full height so the fixed sidebar reaches the bottom of the image.
+    const fullHeight = !mobile || key === 'checklist'
+    if (fullHeight) {
+      // Show the full rail and keep sticky checklist controls from covering account rows.
       for (let n = 0; n < 4; n++) {
         const height = await page.evaluate(() => document.documentElement.scrollHeight)
         if (height === page.viewportSize()?.height) break
@@ -41,7 +44,7 @@ export function demoGallery() {
         await page.screenshot({ type: 'jpeg', quality: 94, fullPage: true, animations: 'disabled' }),
       )
     } finally {
-      if (!mobile) await page.setViewportSize(viewport)
+      if (fullHeight) await page.setViewportSize(viewport)
     }
   }
   function save() {

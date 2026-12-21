@@ -6,10 +6,10 @@ import { SVGRenderer } from 'echarts/renderers'
 import { cash, shortDate } from './shared'
 echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
 export const palette = [
-  '#127963',
-  '#68baa0',
-  '#edb664',
-  '#738ebd',
+  '#087365',
+  '#5cb9a7',
+  '#efb45c',
+  '#668ab5',
   '#9787bb',
   '#d28371',
   '#94ab65',
@@ -81,8 +81,8 @@ export function Donut({ data }: { data: Slice[] }) {
   )
 }
 export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Point) => void }) {
-  const fg = '#697c78',
-    line = '#12826a'
+  const fg = '#536775',
+    line = '#087e70'
   const dates = points.map((p) => p.date)
   const array: (Point | null)[] = [],
     labels: string[] = []
@@ -108,7 +108,8 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
   }
   const option = {
     animation: false,
-    grid: { left: 3, right: 18, bottom: 4, top: 12, containLabel: true },
+    textStyle: { fontFamily: '"Segoe UI", "Microsoft YaHei UI", sans-serif' },
+    grid: { left: 3, right: 21, bottom: 4, top: 12, containLabel: true },
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -133,7 +134,7 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
       axisLabel: {
         color: fg,
         margin: 14,
-        fontSize: 11,
+        fontSize: 12,
         hideOverlap: true,
         formatter: (s: string, i: number) => (array[i]?.current ? '今天' : array[i] ? shortDate(s) : '···'),
       },
@@ -143,10 +144,10 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
       scale: true,
       splitNumber: 3,
       minInterval: 0.01,
-      splitLine: { lineStyle: { color: '#e4ebe8', type: 'dashed' } },
+      splitLine: { lineStyle: { color: '#dde7eb', type: 'dashed' } },
       axisLabel: {
         color: fg,
-        fontSize: 11,
+        fontSize: 12,
         formatter: (v: number) => (Math.abs(v) >= 10000 ? +(v / 10000).toFixed(2) + '万' : v),
       },
     },

@@ -4,6 +4,22 @@ import type { Ctx, Scope, Quote, Entry, Position } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
 export const useBook = () => useContext(Context)!
+export const reviewModes = { point: '时点盘点', month: '月末报表' }
+export function useWindowGuard(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', guard)
+    document.documentElement.dataset.editing = 'true'
+    return () => {
+      window.removeEventListener('beforeunload', guard)
+      delete document.documentElement.dataset.editing
+    }
+  }, [dirty])
+}
 export const scopes: Record<Scope, string> = { main: '个人', edu: '教育基金', family: '合并' }
 export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']
 export const crypto = ['BTC', 'ETH', 'BNB', 'SOL', 'HYPE', 'TRX', 'USDT', 'USDC', 'XUSD', 'XSGD']
@@ -19,6 +35,10 @@ export function offset(day: string, n: number) {
   const d = new Date(day + 'T00:00:00Z')
   d.setUTCDate(d.getUTCDate() + n)
   return d.toISOString().slice(0, 10)
+}
+export function monthEnd(month: string) {
+  const [year, number] = month.split('-').map(Number)
+  return new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10)
 }
 export function previousMonthEnd(day: string) {
   return offset(day.slice(0, 8) + '01', -1)
@@ -77,7 +97,7 @@ export function Brand() {
           strokeLinejoin="round"
         />
       </svg>
-      Worthline
+      <span>Worthline</span>
     </div>
   )
 }

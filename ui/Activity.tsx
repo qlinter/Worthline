@@ -20,7 +20,7 @@ import {
 } from './shared'
 import type { Change, ChangeSummary, Direction } from './types'
 
-export function EventEdit({ entry }: { entry?: Change }) {
+export function EventEdit({ entry, seed }: { entry?: Change; seed?: Omit<Change, 'id'> }) {
   const { state, scope, open, mutate } = useBook()
   const task = useTask()
   const [form, set] = useState({
@@ -30,6 +30,7 @@ export function EventEdit({ entry }: { entry?: Change }) {
     direction: entry?.direction || state.changeTypes['收入'],
     amount: entry?.amount || '',
     note: entry?.note || '',
+    ...seed,
   })
   return (
     <Dialog
@@ -286,10 +287,7 @@ export function ActivityPage() {
   return (
     <div className="stack">
       <div className="changeIntro">
-        <div>
-          <b>仅供复盘，不影响账户余额和财务总览。</b>
-          <p className="small muted">按填写的归属账本统计。差额仅含已记录的增加与减少，内部调整单列。</p>
-        </div>
+        <small>仅统计已记录的变动，内部调整单列。账户余额与总览保持不变。</small>
         <Tabs items={{ all: '全部', year: '本年', month: '本月' }} value={range} onChange={setRange} />
       </div>
       {result?.key !== key ? (

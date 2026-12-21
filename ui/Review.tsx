@@ -23,7 +23,10 @@ import {
   tone,
   quoted,
   scopes,
+  monthEnd,
   previousMonthEnd,
+  useWindowGuard,
+  reviewModes,
 } from './shared'
 import type { View, Line, Item, Delta, Report, Snapshot, Draft } from './types'
 import { pointsOf } from './Overview'
@@ -33,7 +36,10 @@ import { EvidenceList } from './Evidence'
 
 type Packet = { view: View; pin: string; rev: number; base: Report | null; draft: Draft | null }
 type Items = Record<string, Item>
-type Proposal = Pick<Snapshot, 'assets' | 'debts' | 'cash' | 'net' | 'diff' | 'count' | 'version' | 'stale'>
+type Proposal = Pick<
+  Snapshot,
+  'assets' | 'debts' | 'cash' | 'net' | 'diff' | 'count' | 'version' | 'stale'
+> & { checks: { name: string; reason: string; kind: string }[] }
 const modes = { unchecked: '本期未核', keep: '确认参考值', actual: '填写实数', zero: '已清零' }
 function amount(line: Line, item: Item) {
   return item.mode === 'zero' ? '0' : item.mode === 'actual' ? item.value : line.base
@@ -52,28 +58,22 @@ function difference(value: string, expected: string) {
   const suffix = raw.slice(-scale).replace(/0+$/, '')
   return (d < 0n ? '-' : '') + raw.slice(0, -scale) + (suffix ? '.' + suffix : '')
 }
-function initItems(view: View) {
-  return Object.fromEntries(
-    view.lines.filter((l) => !l.transit).map((l) => [l.id, { mode: 'unchecked', value: '' } as Item]),
-  )
+function reference(l: Line) {
+  // Only a change to the confirmed account should invalidate its balance confirmation.
+  return JSON.stringify([
+    l.observation,
+    l.base,
+    l.unit,
+    l.name,
+    l.category,
+    l.book,
+    l.use,
+    l.share,
+    l.portion,
+  ])
 }
 function reportLabel(r: Report) {
   return r.on + ' · ' + (r.kind === 'month' ? '月报' : '时点') + ' v' + r.version
-}
-function useWindowGuard(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', guard)
-    document.documentElement.dataset.editing = 'true'
-    return () => {
-      window.removeEventListener('beforeunload', guard)
-      delete document.documentElement.dataset.editing
-    }
-  }, [dirty])
 }
 export function Review({ date, kind: initial }: { date?: string; kind?: string }) {
   const { scope, state, open, mutate, refresh, refreshing, go, msg } = useBook()
@@ -113,21 +113,23 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
       find('')
       accept(false)
       transit(false)
-      const blank = initItems(p.view)
-      if (keep) {
-        set((prev) => Object.fromEntries(Object.entries(blank).map(([id, item]) => [id, prev[id] || item])))
-        return
-      }
       const saved = p.draft?.kind === k ? p.draft : undefined
-      const stale = saved && saved.baseRev + 1 !== p.rev
-      if (saved)
-        for (const key of Object.keys(blank))
-          if (saved.items[key]) {
-            blank[key] =
-              stale && saved.items[key].mode === 'keep' ? { mode: 'unchecked', value: '' } : saved.items[key]
-          }
-      if (stale) msg('保存草稿后账本有变化，请复核参考值')
-      set(blank)
+      const source = keep ? items : saved?.items
+      const nextItems: Items = {}
+      let stale = false
+      for (const line of p.view.lines) {
+        if (line.transit) continue
+        const item = source?.[line.id]
+        if (item?.mode === 'keep') {
+          const current = reference(line)
+          const changed = item.reference ? item.reference !== current : !saved || saved.baseRev + 1 !== p.rev
+          stale ||= changed
+          nextItems[line.id] = changed ? { mode: 'unchecked', value: '' } : { ...item, reference: current }
+        } else nextItems[line.id] = item || { mode: 'unchecked', value: '' }
+      }
+      if (stale) msg('部分账户参考值可能有变化，请重新核对未核项')
+      set(nextItems)
+      if (keep) return
       write(saved?.note || '')
       why('')
       mark(false)
@@ -211,7 +213,6 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
     pin: packet?.pin,
     rev: packet?.rev,
     baseId: packet?.base?.id || '',
-    baseRev: packet?.rev,
   }
   async function save(tentative = false) {
     await mutate('draft', { ...payload, tentative }, tentative ? '已暂结，不计入正式趋势' : '草稿已保存')
@@ -236,9 +237,17 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
       <section className="panel reviewTop">
         <div className="row wrap">
           <Tabs
-            items={{ point: '时点盘点', month: '月末报表' }}
+            items={reviewModes}
             value={kind}
-            onChange={(k) => change(k === 'month' ? previousMonthEnd(state.today) : state.today, k)}
+            onChange={(k) => {
+              if (k === kind) return
+              if (k === 'point') return change(on && on <= state.today ? on : state.today, k)
+              const month = on.slice(0, 7)
+              change(
+                month && month < state.today.slice(0, 7) ? monthEnd(month) : previousMonthEnd(state.today),
+                k,
+              )
+            }}
           />
           <input
             aria-label="盘点日期"
@@ -251,10 +260,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
                 change('', kind)
                 return
               }
-              if (kind === 'month') {
-                const [y, m] = v.split('-').map(Number)
-                change(new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), kind)
-              } else change(v, kind)
+              change(kind === 'month' ? monthEnd(v) : v, kind)
             }}
           />
           <button className="link" onClick={() => change(state.today, 'point')}>
@@ -283,7 +289,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
               .filter((d) => d.scope === scope)
               .map((d) => (
                 <button key={d.id} className="link" onClick={() => change(d.on, d.kind)}>
-                  {d.on} · {d.state}
+                  {d.on} · {d.kind === 'month' ? '月报' : '时点'} · {d.state}
                 </button>
               ))}
           </div>
@@ -336,7 +342,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
             <div className="progressBar">
               <i style={{ width: (100 * (lines.length - pending)) / lines.length + '%' }} />
             </div>
-            <p className="small muted reviewHint">本期实数填全额，支持整列粘贴。留空为未核，填 0 清零。</p>
+            <p className="small muted reviewHint">填全额或粘贴一列。留空为未核，填 0 清零。</p>
             <div className="row wrap spaced">
               <input
                 placeholder="筛选账户、分类或单位"
@@ -413,6 +419,7 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
                               patch(p.id, {
                                 mode: s as Item['mode'],
                                 value: s === 'actual' ? item.value : '',
+                                reference: s === 'keep' ? reference(p) : undefined,
                               })
                             }
                           />
@@ -531,6 +538,16 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
                         {cash(Number(proposal.net) - Number(packet.base.net), 2, true)}
                       </p>
                     )}
+                    {!!proposal.checks.length && (
+                      <details className="reviewChecks">
+                        <summary>数据检查 · {proposal.checks.length} 项提示，请核实后冻结</summary>
+                        {proposal.checks.map((r, i) => (
+                          <p key={i}>
+                            {r.kind} · {r.name} · {r.reason}
+                          </p>
+                        ))}
+                      </details>
+                    )}
                     {proposal.diff.some((r) => +r.delta !== 0) && (
                       <details>
                         <summary>查看实数与参考值的差异</summary>
@@ -571,7 +588,8 @@ export function Review({ date, kind: initial }: { date?: string; kind?: string }
                   onClick={() => {
                     const next = { ...items }
                     shown.forEach((l) => {
-                      if (next[l.id].mode === 'unchecked') next[l.id] = { mode: 'keep', value: '' }
+                      if (next[l.id].mode === 'unchecked')
+                        next[l.id] = { mode: 'keep', value: '', reference: reference(l) }
                     })
                     set(next)
                     mark(true)
@@ -748,8 +766,7 @@ export function History() {
           </div>
         ) : (
           <Empty
-            title={points.length ? '再确认一次盘点后显示变化' : '暂无可用历史'}
-            desc="确认两次盘点后可查看趋势。"
+            title={points.length ? '再确认一次盘点即可查看趋势' : '确认两次盘点后可查看趋势'}
             action={
               <button className="btn" onClick={() => go('review')}>
                 去盘点

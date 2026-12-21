@@ -16,8 +16,18 @@ import openpyxl
 from defusedxml import ElementTree as ET
 
 from .common import ZERO, Issue, check, day, dec, num, stamp, string, uid
-from .ledger import SCOPES, observe, pos_data, position, validate_balances, valuation
+from .ledger import (
+    DEPOSIT_SOURCES,
+    LEGACY_PARTS,
+    SCOPES,
+    observe,
+    pos_data,
+    position,
+    validate_balances,
+    valuation,
+)
 from .pricing import imported
+from .reports import refresh_estimates
 
 MAIN = "Blance Sheet"
 EDU = "Education Fund"
@@ -161,8 +171,12 @@ def default_fields(sheet, c, unit, mode):
         cat = "借款" if r == 3 else ("信用卡" if r < 7 else "应付")
     elif r == 3:
         cat = "现金"
+    elif c == "G9":
+        cat = "其他资产"
+    elif f"{sheet}!{c}" in DEPOSIT_SOURCES:
+        cat = "定存"
     elif r < 71:
-        cat = "理财" if mode == "账户净值" else "活期"
+        cat = "理财" if mode == "账户净值" or c == "G46" else "活期"
     elif r < 82:
         cat = "证券基金"
     elif r < 123:
@@ -175,7 +189,7 @@ def default_fields(sheet, c, unit, mode):
         book="edu" if sheet == EDU else "main",
         category=cat,
         unit=unit.rstrip("?"),
-        use="球星卡专款" if c == "G17" else "自由",
+        use="球星卡专款" if c == "G17" else "受限" if c == "G9" else "自由",
         region="境外" if sheet == MAIN and (23 <= r <= 70 or 77 <= r <= 122 or c == "L6") else "境内",
     )
 
@@ -200,7 +214,6 @@ def legacy(wb, archive):
                 cells[k] = num(value, signed=True)
             if (k in cells or k in raw) and k not in expected:
                 raise Issue(f"模板含未映射数值 {sheet} {coord}，请改用标准模板，避免漏项")
-    formulas = compute(template, cells, cache, raw)
     labels = {}
     for sheet in (MAIN, EDU):
         ws = wb[sheet]
@@ -208,6 +221,16 @@ def legacy(wb, archive):
             for j, v in enumerate(row, 1):
                 if isinstance(v, str) and not v.startswith("="):
                     labels[sheet, i, j] = v.strip()
+    # In the corrected sheet Bybit is an input. G102 already includes G119:G122.
+    bybit = (MAIN, "G120") in cells and labels.get((MAIN, 120, 4), "").casefold() == "bybit"
+    if bybit:
+        template = [
+            [MAIN, "G120", "录入", "USD", "账户美元估值", "独立交易所余额，仅计一次", "D07 D14"]
+            if row[:2] == [MAIN, "G120"]
+            else row
+            for row in template
+        ]
+    formulas = compute(template, cells, cache, raw)
     for sheet, c, kind, unit, mode, hint, checks in template:
         k = (sheet, c)
         v = cells.get(k)
@@ -269,6 +292,29 @@ def legacy(wb, archive):
         "quotes": quotes,
         "verified": sum(r["ok"] for r in formulas),
         "mapped": len(trace),
+        "warnings": [
+            msg
+            for condition, msg in (
+                (
+                    any(
+                        D(r["formula"].split("*")[-1]) != cells[MAIN, "G143"]
+                        for r in formulas
+                        if r["cell"] in ("G4", "G71")
+                    ),
+                    "G4 或 G71 的固定倍率与 G143 不同。请核实折算差额。",
+                ),
+                (
+                    not bybit and (cells[MAIN, "G121"] or cells[MAIN, "G122"]),
+                    "G102 重复包含 G120 及其明细。仅导入 G121、G122 一次。",
+                ),
+                (cells[MAIN, "G46"], "G46 手填合计暂按理财，核对 G47–G49 后只保留一组。"),
+                (
+                    cells[MAIN, "G61"] or cells[MAIN, "G65"] or cells[MAIN, "L6"],
+                    "G61、G65、L6 可能已折算，请核对原币单位。",
+                ),
+            )
+            if condition
+        ],
     }
 
 
@@ -426,14 +472,17 @@ def commit(book, doc, data):
     legacy_file = doc["format"] == "legacy"
     decisions = data.get("decisions", {})
     if legacy_file:
-        check(doc["verified"] == 48, "旧表公式或缓存未通过，请先用 Excel 重算并保存")
+        check(
+            doc["verified"] == len(doc["formulas"]) and sum(r["control"] for r in doc["formulas"]) == 4,
+            "旧表公式或缓存未通过，请先用 Excel 重算并保存",
+        )
         check(
             set(decisions) == {f"D{i:02}" for i in range(1, 15)}
             and all(v in ("已核实", "不适用") for v in decisions.values())
             and note,
             "请逐项核对 14 个问题并记录依据",
         )
-        for total, parts in (("G46", ["G47", "G48", "G49"]), ("G103", ["G104", "G105"])):
+        for total, parts in LEGACY_PARTS.items():
             check(
                 not (MAIN + "!" + total in choices and any(MAIN + "!" + c in choices for c in parts)),
                 f"{total} 合计与明细不能同时计入",
@@ -516,6 +565,7 @@ def commit(book, doc, data):
                 "diff": None if current["missing"] else dec(D(current["net"]) - D(prior)),
             }
     book.put("import", record)
+    refresh_estimates(book, min(dates | {on}))
     return {"id": batch, "count": len(seen), "comparison": record.get("comparison")}
 
 
@@ -555,7 +605,5 @@ def undo(book, batch):
     for q in book.all("quote"):
         if q.get("origin") == batch:
             book.remove("quote", q["id"])
-    for e in book.all("estimate"):
-        if e["on"] >= min([x.get("on") or r["on"] for x in r["rows"]]):
-            book.remove("estimate", e["id"])
+    refresh_estimates(book, min([r["on"], *(x.get("on") or r["on"] for x in r["rows"])]))
     book.put("import", {**r, "undone": stamp()})

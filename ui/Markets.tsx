@@ -3,6 +3,7 @@ import { api, errorText } from './api'
 import { Edit3, Radio, History } from 'lucide-react'
 import {
   Panel,
+  Loading,
   Field,
   Dialog,
   Actions,
@@ -161,16 +162,16 @@ export function Markets() {
   const { market: m, settings, current: v } = state
   const task = useTask()
   const [date, d] = useState(offset(state.today, -1))
-  const [archive, show] = useState<Record<string, Quote>>({}),
+  const [archive, show] = useState<{ date: string; prices: Record<string, Quote> }>(),
     [err, fail] = useState('')
   const [inspect, setInspect] = useState(false)
   useEffect(() => {
-    if (!date) return
+    if (!inspect || !date) return
     let current = true
     fail('')
     api<Record<string, Quote>>('prices?on=' + date)
       .then((q) => {
-        if (current) show(q)
+        if (current) show({ date, prices: q })
       })
       .catch((e) => {
         if (current) fail(errorText(e))
@@ -178,7 +179,7 @@ export function Markets() {
     return () => {
       current = false
     }
-  }, [date, state.rev, state.market.revision])
+  }, [inspect, date, state.rev, state.market.revision])
   const info = (group: string) => m.sources.find((s) => s.id === group)
   function status(group: string) {
     const record = info(group)
@@ -208,8 +209,9 @@ export function Markets() {
               {m.offline
                 ? '离线模式'
                 : settings.auto
-                  ? '活跃时请求间隔 · 外汇 60 秒，数字资产 45 秒'
-                  : '已暂停，可手动刷新。'}
+                  ? '活跃时每 60 秒更新外汇，每 45 秒更新数字资产'
+                  : '已暂停，可手动刷新'}
+              {state.demo && ' · 初始报价为模拟数据'}
             </small>
           </div>
         </div>
@@ -234,9 +236,6 @@ export function Markets() {
         </button>
       </div>
       {task.alert}
-      {state.demo && (
-        <small className="demoHint">演示初始报价为模拟数据。{!m.offline && '刷新可获取公开报价。'}</small>
-      )}
       {(!!v.missing.length || !!v.stale.length) && (
         <Note warn>
           {v.missing.length ? '持仓缺价 ' + v.missing.join('、') + '。' : ''}
@@ -251,15 +250,8 @@ export function Markets() {
         <Table symbols={crypto} />
         {status('coin')}
       </Panel>
-      <Panel
-        title="补取历史行情"
-        action={
-          <button className="link" onClick={() => open({ type: 'price', date })}>
-            <Edit3 size={15} />
-            按日期手填
-          </button>
-        }
-      >
+      <details className="panel priceHistory" onToggle={(e) => setInspect(e.currentTarget.open)}>
+        <summary>历史行情与补录</summary>
         <div className="row wrap">
           <input
             type="date"
@@ -268,36 +260,32 @@ export function Markets() {
             value={date}
             onChange={(e) => d(e.target.value)}
           />
-          <button className="btn" disabled={!date} onClick={() => setInspect((x) => !x)}>
-            {inspect ? '收起历史报价' : '查看本地记录'}
+          <button className="btn" disabled={!date} onClick={() => open({ type: 'price', date })}>
+            <Edit3 size={15} />
+            按日期手填
           </button>
-          <button
-            className="btn"
-            disabled={!date || m.offline || refreshing}
-            onClick={() => {
-              setInspect(true)
-              refresh(date)
-            }}
-          >
+          <button className="btn" disabled={!date || m.offline || refreshing} onClick={() => refresh(date)}>
             <History size={15} />
             补取这一天
           </button>
           <span className="small muted">{m.busy.includes('history') ? '正在请求历史报价' : m.message}</span>
         </div>
-        <p className="small muted">按北京时间取价，仅用于估算和新盘点。</p>
+        <p className="small muted">按北京时间取价，已确认报表不变。</p>
         {inspect &&
           date &&
           (err ? (
             <Note warn>{err}</Note>
+          ) : archive?.date !== date ? (
+            <Loading />
           ) : (
             <>
               <h3 className="topSpace">
-                {date} 可用行情 · {Object.keys(archive).length}/15
+                {date} 可用行情 · {Object.keys(archive.prices).length}/15
               </h3>
-              <Table symbols={[...fx, ...crypto]} prices={archive} on={date} />
+              <Table symbols={[...fx, ...crypto]} prices={archive.prices} on={date} />
             </>
           ))}
-      </Panel>
+      </details>
       <details className="panel">
         <summary>行情来源与隐私</summary>
         <p>

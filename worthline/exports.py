@@ -118,6 +118,38 @@ def blank():
     )
 
 
+def card_budget_tables(summary, *, masked):
+    def amount(value):
+        return "已隐藏" if masked and value is not None else value
+
+    rows = [["月份", "月度预算（元）", "实际消费（元）", "超支（元）", "节余（元）", "备注", "最后更新"]]
+    for row in summary["rows"]:
+        rows.append(
+            [
+                row["month"],
+                *(amount(row[key]) for key in ("budget", "spent", "over", "surplus")),
+                "" if masked else row["note"],
+                row["updated"][:16].replace("T", " "),
+            ]
+        )
+    return {
+        "球星卡月度记录": rows,
+        "累计统计": [
+            ["截至月份", summary["month"]],
+            ["已计入月份数", summary["complete"]],
+            ["待补全月份数", len(summary["rows"]) - summary["complete"]],
+            ["总超支（元）", amount(summary["totalOver"])],
+            ["累计节余（元）", amount(summary["totalSurplus"])],
+            ["抵扣后净额（元）", amount(summary["net"])],
+            ["预算合计（元）", amount(summary["totalBudget"])],
+            ["消费合计（元）", amount(summary["totalSpent"])],
+            ["净额为正", "净超支"],
+            ["净额为负", "净节余"],
+            ["统计范围", "两项均已填的月份"],
+        ],
+    }
+
+
 def tables(view, events, masked, *, changes=()):
     rows = [COLS + ("折合人民币", "原核对日", "取价依据", "来源", "版本", "计入方式", "实数依据")]
     names = {}

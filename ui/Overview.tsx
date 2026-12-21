@@ -27,6 +27,8 @@ import {
   qty,
 } from './shared'
 import { Trend, Donut, palette, Point } from './Charts'
+import { CashSummary } from './Insights'
+import { BackupReminder } from './BackupReminder'
 import type { View, State } from './types'
 
 export function Metrics({ view }: { view: View }) {
@@ -383,6 +385,7 @@ function Contributions() {
 }
 export function Overview() {
   const { state, go, open, scope } = useBook()
+  const { checklist } = state
   const v = state.current
   const dates = v.lines
     .filter((p) => !p.transit)
@@ -390,6 +393,34 @@ export function Overview() {
     .sort()
   return (
     <div className="stack dashboard">
+      {!!v.count && <Metrics view={v} />}
+      {(!!checklist.count || !state.demo) && (
+        <section className="panel monthOverview">
+          {!!checklist.count && (
+            <div className="monthSummary">
+              <div className="grow">
+                <b>
+                  本月已核对 {checklist.checked} / {checklist.count}
+                </b>
+                <small>
+                  全部账本 ·{' '}
+                  {checklist.count === checklist.checked
+                    ? '已全部核对'
+                    : '待核 ' + (checklist.count - checklist.checked) + ' 项'}
+                  {!!checklist.drafts.length && ' · 暂存 ' + checklist.drafts.length + ' 份'}
+                </small>
+              </div>
+              <div className="meter" aria-hidden="true">
+                <i style={{ width: (100 * checklist.checked) / checklist.count + '%' }} />
+              </div>
+              <button className="link" onClick={() => go('checklist')}>
+                月度核对清单
+              </button>
+            </div>
+          )}
+          {!state.demo && <BackupReminder compact />}
+        </section>
+      )}
       {v.scope === 'family' && v.pendingOwners.length > 0 && (
         <Note warn>
           {v.pendingOwners.length} 项教育基金归属待核，合并金额仅供试算。
@@ -466,11 +497,11 @@ export function Overview() {
         </>
       ) : (
         <>
-          <Metrics view={v} />
           <div className="overviewGrid">
             <Net />
             <Allocation view={v} />
           </div>
+          <CashSummary />
           <div className="split dashboardLists">
             <Contributions />
             <Arrival short />

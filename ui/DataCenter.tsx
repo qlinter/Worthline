@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Download, ArrowRight, ShieldCheck, FileSpreadsheet, RotateCcw, ChevronRight } from 'lucide-react'
+import { Download, FileSpreadsheet, ChevronRight } from 'lucide-react'
+import { BackupReminder } from './BackupReminder'
 import {
   useBook,
   Panel,
@@ -14,6 +15,7 @@ import {
   time,
   cash,
   qty,
+  uses,
   scopes,
   useTask,
 } from './shared'
@@ -73,6 +75,7 @@ type Preview = {
   quotes: Record<string, string>
   verified: number
   mapped: number
+  warnings?: string[]
   trace: {
     sheet: string
     cell: string
@@ -87,59 +90,55 @@ export function DataCenter() {
   const { open, state, msg, reload } = useBook(),
     task = useTask()
   return (
-    <div className="stack">
+    <div className="stack dataPage">
+      {!state.demo && <BackupReminder />}
       <div className="dataCards">
-        {(
-          [
-            [
-              FileSpreadsheet,
-              '空白模板',
-              '按原币填写余额或数量',
-              '下载原科目模板',
-              () => task.run(() => download('blueprint')),
-            ],
-            [Download, '导出数据', 'Excel 或 CSV，默认脱敏', '导出当前估值', () => open({ type: 'export' })],
-            [
-              ShieldCheck,
-              '加密备份',
-              state.demo ? '演示账本不保存' : '含完整历史和凭证',
-              '创建备份',
-              () => open({ type: 'backup' }),
-            ],
-          ] as const
-        ).map(([Icon, title, desc, act, fn]) => (
-          <section key={title} className="panel dataTile">
-            <span className="metricIcon mint">
-              <Icon size={20} />
-            </span>
-            <h3>{title}</h3>
-            <p>{desc}</p>
-            <button className="link" disabled={title === '加密备份' && state.demo} onClick={fn}>
-              {act}
-              <ArrowRight size={15} />
+        <section className="panel dataTile">
+          <span className="metricIcon mint">
+            <FileSpreadsheet size={20} />
+          </span>
+          <h3>导入模板</h3>
+          <div className="row wrap">
+            <button
+              className="link"
+              disabled={task.pending}
+              onClick={() => task.run(() => download('blueprint'))}
+            >
+              下载原科目模板
             </button>
-          </section>
-        ))}
+            <button
+              className="link"
+              disabled={task.pending}
+              onClick={() => task.run(() => download('template'))}
+            >
+              下载精简模板
+            </button>
+          </div>
+        </section>
+        <section className="panel dataTile">
+          <span className="metricIcon mint">
+            <Download size={20} />
+          </span>
+          <h3>导出数据</h3>
+          <div className="row wrap">
+            <button className="link" onClick={() => open({ type: 'export' })}>
+              导出当前估值
+            </button>
+            <small>Excel 或 CSV · 默认脱敏</small>
+          </div>
+        </section>
       </div>
+      {task.alert}
       <Panel title="本地账库" action={<Tag kind="ok">{state.demo ? '内存演示' : '已解锁 · 本机加密'}</Tag>}>
-        <div className="kv wideKv">
-          <span>存储位置</span>
-          <b>{state.demo ? '不保存到磁盘' : state.folder}</b>
-          <span>应用版本</span>
-          <b>Worthline v{state.version}</b>
-          <span>本机备份</span>
-          <b>{state.backups[0] || '尚无备份'}</b>
-          <span>空闲锁定</span>
-          <b>15 分钟</b>
-        </div>
-        {!state.demo && (
-          <>
-            <Note>请将加密备份另存到其他设备，并保管好备份口令。</Note>
-            <div className="row wrap topSpace">
-              <button className="btn" onClick={() => open({ type: 'restore' })}>
-                <RotateCcw size={15} />
-                验证或恢复备份
-              </button>
+        <div className="row wrap spaced localBackup">
+          {state.demo ? (
+            <small>退出后清空演示数据</small>
+          ) : (
+            <>
+              <div className="grow">
+                <small>最近本机备份</small>
+                <b>{state.backups[0] || '尚无备份'}</b>
+              </div>
               <button
                 className="btn"
                 disabled={task.pending}
@@ -153,33 +152,38 @@ export function DataCenter() {
               >
                 立即本机备份
               </button>
+            </>
+          )}
+        </div>
+        <details>
+          <summary>账库存储与锁定</summary>
+          <div className="kv wideKv">
+            <span>存储位置</span>
+            <b>{state.demo ? '不保存到磁盘' : state.folder}</b>
+            <span>应用版本</span>
+            <b>Worthline v{state.version}</b>
+            <span>空闲锁定</span>
+            <b>15 分钟</b>
+          </div>
+        </details>
+        {!state.demo && (
+          <details>
+            <summary>最近的备份文件 · {state.backups.length}</summary>
+            <div className="scrollList">
+              {state.backups.map((name) => (
+                <div className="pair" key={name}>
+                  <span>{name}</span>
+                  <button className="link" onClick={() => task.run(() => download('backup', { name }))}>
+                    另存
+                  </button>
+                </div>
+              ))}
             </div>
-            <details>
-              <summary>最近的备份文件 · {state.backups.length}</summary>
-              <div className="scrollList">
-                {state.backups.map((name) => (
-                  <div className="pair" key={name}>
-                    <span>{name}</span>
-                    <button className="link" onClick={() => task.run(() => download('backup', { name }))}>
-                      另存
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </details>
-          </>
+          </details>
         )}
-        {task.alert}
       </Panel>
-      <Panel
-        title="导入记录"
-        action={
-          <button className="link" onClick={() => task.run(() => download('template'))}>
-            <Download size={14} />
-            下载精简模板
-          </button>
-        }
-      >
+      <details className="panel importLog">
+        <summary>导入记录 · {state.imports.length}</summary>
         {state.imports.length ? (
           <div className="entryList">
             {state.imports.map((r) => (
@@ -198,8 +202,9 @@ export function DataCenter() {
         ) : (
           <p className="emptySmall">暂无导入记录</p>
         )}
-      </Panel>
-      <Panel title="最近操作">
+      </details>
+      <details className="panel auditLog">
+        <summary>最近操作 · {state.audit.length}</summary>
         <div className="scrollList">
           {state.audit.length ? (
             state.audit.map((a) => (
@@ -214,19 +219,22 @@ export function DataCenter() {
             <p className="emptySmall">暂无修改记录</p>
           )}
         </div>
-      </Panel>
+      </details>
     </div>
   )
 }
 
 export function Backup() {
   const task = useTask(),
-    { open, msg } = useBook()
+    { open, msg, reload } = useBook()
   const [independent, set] = useState(true),
     [password, p] = useState(''),
     [confirm, c] = useState('')
   return (
-    <Dialog title="导出加密备份" desc="含账户、历史版本、行情、重大资产变动、旧版流水、凭证和导入记录。">
+    <Dialog
+      title="导出加密备份"
+      desc="含账户、球星卡预算与消费、历史版本、行情、重大资产变动、旧版流水、凭证和导入记录。"
+    >
       <form
         className="stack compact"
         onSubmit={task.submit(async () => {
@@ -234,7 +242,8 @@ export function Backup() {
             throw Error('口令至少 8 位，且两次需一致')
           await download('backup', { password: independent ? password : '' })
           open(null)
-          msg('已生成加密备份，请妥善保管')
+          msg('已生成加密备份，请确认下载完成后验证该文件')
+          await reload()
         })}
       >
         <label className="check">
@@ -274,30 +283,51 @@ export function Backup() {
   )
 }
 
-export function Restore({ close, onAuth }: { close: () => void; onAuth: (a: Auth) => Promise<void> }) {
+export function Restore({
+  close,
+  onAuth,
+  onVerified,
+}: {
+  close: () => void
+  onAuth: (a: Auth) => Promise<void>
+  onVerified?: () => Promise<void>
+}) {
   const [file, f] = useState<File>(),
     [password, p] = useState(''),
     [confirm, c] = useState('')
-  const [result, set] = useState<{ counts: Record<string, number>; reports: Report[] }>()
+  const [restoring, beginRestore] = useState(false)
+  const [result, set] = useState<{
+    counts: Record<string, number>
+    reports: Report[]
+    matched?: 'latest' | 'earlier' | 'untracked'
+  }>()
   const task = useTask()
   function reset() {
     set(undefined)
+    beginRestore(false)
     c('')
     task.fail('')
   }
   return (
-    <Dialog title="验证或恢复备份" desc="验证不会修改账本。" close={close}>
+    <Dialog
+      title="验证或恢复备份"
+      desc="仅验证会核对文件并更新匹配的提醒，不会替换账库或更改财务数据。"
+      close={close}
+    >
       <form
         className="stack compact"
         onSubmit={task.submit(async () => {
           if (!file) throw Error('请选择备份文件')
+          if (result && !restoring) return
           if (result && confirm !== '恢复') throw Error('请输入「恢复」')
           const payload = new Blob([
             JSON.stringify({ password, confirm: result ? confirm : '' }) + '\n',
             file,
           ])
-          if (!result) set(await api('restore', payload))
-          else {
+          if (!result) {
+            set(await api('restore', payload))
+            await onVerified?.()
+          } else {
             const r = await api<Auth>('restore', payload)
             close()
             await onAuth(r)
@@ -309,6 +339,7 @@ export function Restore({ close, onAuth }: { close: () => void; onAuth: (a: Auth
             type="file"
             required
             accept=".wlb,.wlv"
+            disabled={task.pending}
             onChange={(e) => {
               f(e.target.files?.[0])
               reset()
@@ -318,6 +349,7 @@ export function Restore({ close, onAuth }: { close: () => void; onAuth: (a: Auth
         <Field label="备份口令">
           <input
             required
+            disabled={task.pending}
             type="password"
             value={password}
             autoComplete="off"
@@ -331,9 +363,19 @@ export function Restore({ close, onAuth }: { close: () => void; onAuth: (a: Auth
           <>
             <Note>
               校验通过，含 {result.counts.position || 0} 个账户，{result.counts.change || 0} 笔重大资产变动，
+              {result.counts.card_budget || 0} 个月的球星卡预算与消费，
               {!!result.counts.event && `${result.counts.event} 笔旧版流水，`}
               {result.counts.snapshot || 0} 份报表，{result.counts.evidence || 0} 份附件。
             </Note>
+            {result.matched && (
+              <p className="small">
+                {result.matched === 'latest'
+                  ? '已验证本账库最新的独立备份。'
+                  : result.matched === 'earlier'
+                    ? '已验证本账库较早的独立备份，最新副本的验证状态保持不变。'
+                    : '文件可读，但未匹配本账库的独立导出记录，提醒时间未更新。'}
+              </p>
+            )}
             {result.reports.map((r) => (
               <div className="pair" key={r.id}>
                 <span>
@@ -342,20 +384,35 @@ export function Restore({ close, onAuth }: { close: () => void; onAuth: (a: Auth
                 <b>{cash(r.net)}</b>
               </div>
             ))}
-            <Note warn>
-              恢复将替换当前账库，并采用备份口令作为新的解锁口令。若已有账库，替换前会先在本机备份。只想校验时请点取消。
-            </Note>
-            <Field label="输入「恢复」继续">
-              <input value={confirm} onChange={(e) => c(e.target.value)} autoComplete="off" />
-            </Field>
+            {restoring && (
+              <>
+                <Note warn>
+                  恢复将替换当前账库，并采用备份口令作为新的解锁口令。若已有账库，替换前会先在本机备份。
+                </Note>
+                <Field label="输入「恢复」继续">
+                  <input value={confirm} onChange={(e) => c(e.target.value)} autoComplete="off" />
+                </Field>
+              </>
+            )}
           </>
         )}
         {task.alert}
-        <Actions
-          label={result ? '确认恢复' : '仅验证文件'}
-          cancel={close}
-          disabled={task.pending || (!!result && confirm !== '恢复')}
-        />
+        {result && !restoring ? (
+          <div className="actions">
+            <button type="button" className="link" onClick={() => beginRestore(true)}>
+              继续恢复账库
+            </button>
+            <button type="button" className="btn primary" onClick={close}>
+              完成验证
+            </button>
+          </div>
+        ) : (
+          <Actions
+            label={result ? '确认恢复' : '仅验证文件'}
+            cancel={close}
+            disabled={task.pending || (!!result && confirm !== '恢复')}
+          />
+        )}
       </form>
     </Dialog>
   )
@@ -410,14 +467,18 @@ function LegacyInfo({ doc }: { doc: Preview }) {
         </div>
         <div>
           <small>公式复核</small>
-          <b>{doc.verified} / 48</b>
+          <b>
+            {doc.verified} / {doc.formulas.length}
+          </b>
         </div>
         <div>
           <small>控制合计</small>
           <b>{doc.formulas.filter((f) => f.ok && f.control).length} / 4</b>
         </div>
       </div>
-      {doc.verified !== 48 && <Note warn>原表缓存或公式未通过核对。请在 Excel 中重算并另存后重试。</Note>}
+      {doc.verified !== doc.formulas.length && (
+        <Note warn>原表缓存或公式未通过核对。请在 Excel 中重算并另存后重试。</Note>
+      )}
       <details>
         <summary>四项控制合计与全部公式</summary>
         <div className="tableScroll formulaTable">
@@ -560,6 +621,11 @@ export function ImportDialog() {
             </span>
           </div>
           {legacy && <LegacyInfo doc={doc} />}
+          {doc.warnings?.map((m) => (
+            <Note key={m} warn>
+              {m}
+            </Note>
+          ))}
           <Field label={legacy ? '实际盘点日（请按账单手动指定）' : '默认核对日（文件中已填写的日期优先）'}>
             <input type="date" value={on} max={state.today} onChange={(e) => set(e.target.value)} />
           </Field>
@@ -634,6 +700,14 @@ export function ImportDialog() {
                         value={r.category}
                         onChange={(category) => patch(i, { category })}
                       />
+                      {legacy && (
+                        <Select
+                          name={'用途 ' + r.source}
+                          values={uses.slice(0, -1)}
+                          value={r.use}
+                          onChange={(use) => patch(i, { use })}
+                        />
+                      )}
                     </td>
                     <td>
                       {r.book === 'main' && (
@@ -695,7 +769,7 @@ export function ImportDialog() {
                 !count ||
                 !on ||
                 (legacy &&
-                  (doc.verified !== 48 ||
+                  (doc.verified !== doc.formulas.length ||
                     !note.trim() ||
                     Object.values(choice).filter(Boolean).length !== 14))
               }

@@ -14,7 +14,20 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import VERSION, evidence, exports, ledger, migration, pricing, reports
+from . import (
+    VERSION,
+    backup_status,
+    card_budget,
+    checklist,
+    evidence,
+    exports,
+    insights,
+    ledger,
+    migration,
+    pricing,
+    reports,
+    targets,
+)
 from .common import Issue, check, day, dec, num, today
 from .runtime import IDLE, Runtime, settings
 from .store import MAX_SIZE
@@ -180,6 +193,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "today": today(),
                 "rev": b.rev,
                 "current": current,
+                "analysis": insights.overview(b, current),
                 "settings": settings(b),
                 "market": runtime.status(),
                 "categories": ledger.CATEGORIES,
@@ -188,12 +202,14 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "positions": [ledger.normalize_use(p) for p in b.all("position")],
                 "legacyEvents": list(reversed(b.all("event"))),
                 "drafts": b.all("draft"),
+                "checklist": checklist.progress(b, current["on"]),
                 "reports": history,
                 "estimates": b.all("estimate"),
                 "delta": delta,
                 "plans": plans,
                 "liquidity": [reports.liquidity(current, plans, n) for n in (30, 90)],
                 "backups": v.backups()[:60],
+                "backupStatus": backup_status.status(b, current["on"]),
                 "folder": str(v.root or ""),
                 "warning": v.warning,
                 "audit": b.all("audit")[-30:][::-1],
@@ -216,10 +232,21 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 ][::-1],
             }
 
+    @app.get("/api/checklist")
+    def monthly_checklist(request: Request, on: str):
+        with session(request) as (_, b):
+            return checklist.packet(b, on)
+
+    @app.post("/api/monthly-analysis")
+    def monthly_analysis(request: Request, data: dict):
+        with session(request) as (_, b):
+            return insights.monthly(b, data)
+
     @app.get("/api/special")
     def special(request: Request):
         with session(request) as (_, b):
-            return reports.special_assets(b, today())
+            on = today()
+            return {**reports.special_assets(b, on), "budget": card_budget.summary(b, on)}
 
     @app.get("/api/changes")
     def changes(request: Request, scope: str, start: str = "", end: str = ""):
@@ -257,7 +284,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "base": base,
                 "pin": runtime.pin(view["prices"], on, scope),
                 "rev": b.rev,
-                "draft": b.get("draft", scope + ":" + on),
+                "draft": reports.get_draft(b, scope, on, kind),
             }
 
     @app.post("/api/review/preview")
@@ -286,9 +313,16 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         with session(request) as (v, b):
             check(isinstance(data.get("rev"), int), "缺少账本版本")
             action = {
+                "analysis": "设置估值对照和检查阈值",
+                "tree": "保存账户树视图",
                 "position": "维护账户",
                 "close": "关闭账户",
                 "balance": "更新账户余额",
+                "checklist": "月度清单批量核对余额",
+                "checklist_draft": "暂存月度核对清单",
+                "checklist_discard": "清除月度清单草稿",
+                "card_budget": "保存球星卡月度预算和消费",
+                "card_budget_remove": "删除球星卡月度预算和消费",
                 "event": "记录重大资产变动",
                 "event_update": "更新重大资产变动",
                 "legacy_arrive": "确认旧版在途到账",
@@ -313,33 +347,56 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 if command == "position":
                     p = ledger.position(b, data)
                     ledger.validate_balances(b, [today(), data.get("on") or today()])
+                    reports.refresh_estimates(b, p["start"])
                     result = {"id": p["id"]}
                 elif command == "balance":
                     result = ledger.record_balance(b, data)
+                    reports.refresh_estimates(b, result["on"], position=result["position"])
+                elif command in ("checklist", "checklist_draft"):
+                    result = checklist.save(b, data, draft=command == "checklist_draft")
+                elif command == "checklist_discard":
+                    checklist.discard(b, data)
+                elif command == "card_budget":
+                    card_budget.save(b, data)
+                elif command == "card_budget_remove":
+                    card_budget.remove(b, data)
                 elif command == "legacy_arrive":
                     ledger.settle_legacy(b, data)
+                    reports.refresh_estimates(b, data["on"])
                 elif command == "close":
                     ledger.close_position(b, data["id"])
                 elif command == "event":
                     result = ledger.add_event(b, data)
                 elif command == "event_update":
                     result = ledger.update_event(b, data)
+                elif command == "analysis":
+                    insights.configure(b, data)
+                elif command == "tree":
+                    insights.save_tree(b, data)
                 elif command == "settings":
                     prefs = settings(b)
                     if "auto" in data:
                         check(isinstance(data["auto"], bool), "开关无效")
                         prefs["auto"] = data["auto"]
                     if "goal" in data:
-                        prefs["goal"] = dec(num(data["goal"])) if data["goal"] != "" else ""
+                        prefs["goal"] = (
+                            dec(num(data["goal"], positive=True)) if data["goal"] != "" else ""
+                        )
+                        plan, prefs["goal"] = targets.education(
+                            data.get("education", b.get("education", "plan", {})), prefs["goal"]
+                        )
+                        b.put("education", plan, key="plan")
                     b.put("settings", prefs, key="app")
                 elif command == "plan":
                     reports.plan_payment(b, data)
                 elif command == "price":
-                    pricing.set_override(b, data)
+                    until = pricing.set_override(b, data)
+                    reports.refresh_estimates(b, data["on"], until=until)
                 elif command == "draft":
                     reports.drafts(b, data)
                 elif command == "freeze":
                     snap = reports.freeze(b, data, prices=runtime.pinned(data))
+                    reports.refresh_estimates(b, snap["on"])
                     result = {"id": snap["id"], "net": snap["net"], "version": snap["version"]}
                 elif command == "commit":
                     doc = runtime.previews.get(data["id"])
@@ -353,7 +410,15 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     evidence.remove(b, data["id"])
             if command == "commit":
                 runtime.previews.clear()
-            if command in ("position", "balance", "commit"):
+            if command in (
+                "position",
+                "balance",
+                "checklist",
+                "commit",
+                "undo",
+                "freeze",
+                "legacy_arrive",
+            ):
                 runtime.queue_recent()
             return {"rev": b.rev, "warning": v.warning, **result}
 
@@ -398,6 +463,13 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             pass
         return payload(exports.blank(), "Worthline-template.xlsx")
 
+    @app.post("/api/card-budget/export")
+    def export_card_budget(request: Request, data: dict):
+        with session(request) as (_, b):
+            summary = card_budget.summary(b, today())
+            tables = exports.card_budget_tables(summary, masked=data.get("full") is not True)
+            return payload(exports.workbook(tables), "Worthline-cards-" + summary["month"] + ".xlsx")
+
     @app.post("/api/export")
     def export(request: Request, data: dict):
         with session(request) as (v, b):
@@ -427,7 +499,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             if name:
                 check(name in v.backups(), "备份不存在")
                 return payload((v.root / "backups" / name).read_bytes(), name)
-            return payload(v.bytes(data.get("password") or None), "Worthline-" + today() + ".wlb")
+            blob = backup_status.export(v, data.get("password") or None)
+            return payload(blob, "Worthline-" + today() + ".wlb")
 
     @app.post("/api/restore")
     async def restore(request: Request):
@@ -436,20 +509,27 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
 
         def handle():
             with runtime.lock:
+                active = None
                 if runtime.path.exists():
-                    check(runtime.require(token(request)).root, "请先解锁正式账本")
+                    active = runtime.require(token(request))
+                    check(active.root, "请先解锁正式账本")
                 prefix, sep, blob = raw.partition(b"\n")
                 check(sep and len(prefix) < 4096, "恢复参数不完整")
                 import json
 
                 meta = json.loads(prefix)
                 candidate = runtime.inspect(blob, meta["password"])
-                if meta.get("confirm") == "恢复":
-                    return runtime.restore(candidate, token(request), meta["confirm"])
                 try:
-                    return stats(candidate.ledger)
+                    if meta.get("confirm") == "恢复":
+                        backup_status.restored(candidate.ledger, blob)
+                        return runtime.restore(candidate, token(request), meta["confirm"])
+                    result = stats(candidate.ledger)
+                    if active:
+                        result["matched"] = backup_status.verify(active, blob)
+                    return result
                 finally:
-                    candidate.close()
+                    if runtime.vault is not candidate:
+                        candidate.close()
 
         return await run_in_threadpool(handle)
 
