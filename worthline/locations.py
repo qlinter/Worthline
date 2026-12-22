@@ -129,14 +129,14 @@ class LocalSettings:
         new.apply(vault)
         try:
             # Prove actual write access before the setting becomes persistent.
-            vault.backup("manual")
+            vault.backup("folder")
             new.save()
         except BaseException:
             self.apply(vault)
             raise
         vault.last_daily = ""
         vault.last_daily_rev = -1
-        vault.warning = ""
+        vault.backup_warning = ""
         return new
 
     def relocate(self, vault, value, password, inspect):
@@ -180,8 +180,9 @@ class LocalSettings:
             target.unlink(missing_ok=True)
             raise
         new.apply(vault)
+        vault.location_warning = ""
         try:
             old.rename(old.with_name(f"Worthline-before-move-{uid()}.wlb"))
         except OSError:
-            vault.warning = "新位置已生效，旧目录仍有原加密账本，请勿继续编辑旧文件。"
+            vault.location_warning = "新位置已生效，旧目录仍有原加密账本，请勿继续编辑旧文件。"
         return new

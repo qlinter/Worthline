@@ -163,7 +163,9 @@ def test_monthly_checklist_api_rejects_outdated_or_invalid_writes(http):
     assert http.post(endpoint + "_discard", json={**data, "rev": 3}).status_code == 404
 
 
-def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, monkeypatch):
+def test_manual_backup_reminder_uses_one_history_for_saved_and_downloaded_files(
+    http, tmp_path, monkeypatch
+):
     create(http)
     put(http)
 
@@ -177,15 +179,20 @@ def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, m
 
     initial = status()
     assert initial["exportDays"] is None and initial["verifyDays"] is None and initial["exportDue"]
-    assert http.post("/api/backup", json={"local": True}).status_code == 200
-    name = next((tmp_path / "backups").glob("*-manual.wlb")).name
-    manual = http.post("/api/backup", json={"name": name}).content
-    assert verify(manual).json()["matched"] == "untracked"
+    daily = next((tmp_path / "backups").glob("*-daily.wlb"))
+    assert verify(daily.read_bytes()).json()["matched"] == "untracked"
     assert status() == initial
     assert http.post("/api/backup", json={"password": "short"}).status_code == 422
     assert status() == initial
     monkeypatch.setattr(backup_status, "stamp", lambda: "2025-01-31T23:55:00+08:00")
-    first = http.post("/api/backup", json={}).content
+    folder = str(tmp_path / "backups")
+    name = http.post("/api/backup", json={"toFolder": folder}).json()["name"]
+    assert name.endswith("-manual.wlb")
+    first = (tmp_path / "backups" / name).read_bytes()
+    assert status()["destination"] == "folder" and status()["filename"] == name
+    pending = status()
+    assert http.post("/api/backup", json={"name": name}).content == first
+    assert status() == pending
     assert not status()["latestVerified"]
     assert verify(first, "badpassword").status_code == 422
     assert verify(first[:-5]).status_code == 422
@@ -199,14 +206,20 @@ def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, m
     assert backup_status.status(vault.ledger, "2025-03-02")["exportDue"]
     assert backup_status.status(vault.ledger, "2025-03-03")["verifyDue"]
     monkeypatch.setattr(backup_status, "stamp", lambda: today() + "T01:00:00+08:00")
-    second = http.post("/api/backup", json={"password": "another-secret"}).content
+    download = http.post("/api/backup", json={"password": "another-secret"})
+    second = download.content
+    assert status()["destination"] == "download"
+    assert status()["filename"] in download.headers["content-disposition"]
+    assert status()["filename"].endswith(".wlb")
     assert status()["exportDays"] == 0 and status()["verifyDue"]
     assert verify(first).json()["matched"] == "earlier"
     assert status()["verifyDays"] == 0 and not status()["latestVerified"]
+    assert status()["verifiedEarlier"]
     assert verify(vault.path.read_bytes()).json()["matched"] == "untracked"
     assert verify(second, "another-secret").json()["matched"] == "latest"
     final = status()
     assert final["latestVerified"] and not final["verifyDue"] and not final["exportDue"]
+    assert not final["verifiedEarlier"]
     assert http.get("/api/state").json()["rev"] == 1
     assert http.post("/api/lock", json={}).status_code == 200
     token = http.post("/api/auth", json={"action": "unlock", "password": PW}).json()["token"]
@@ -219,6 +232,17 @@ def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, m
     http.headers.update({"Authorization": "Bearer " + restored.json()["token"]})
     assert status() == final
     assert http.get("/api/state").json()["current"]["net"] == "1357902468.13"
+
+
+def test_verifying_an_older_copy_cannot_postpone_latest_verification(http):
+    create(http)
+    vault = http.app.state.runtime.vault
+    with vault.change(background=True) as book:
+        book.put(backup_status.KIND, dict(exported="2025-01-01", verified="2025-02-03", digest="older"))
+        book.put(backup_status.KIND, dict(exported="2025-01-04", verified="2025-01-04", digest="newer"))
+    status = backup_status.status(vault.ledger, "2025-02-03")
+    assert status["verifiedEarlier"] and status["verifyDays"] == 0
+    assert status["latestVerified"] and status["verifyDue"]
 
 
 def test_card_budget_auth_overwrite_delete_conflict_and_backup(http):

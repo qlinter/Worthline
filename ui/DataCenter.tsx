@@ -11,6 +11,7 @@ import {
   Dialog,
   Field,
   Select,
+  Tabs,
   time,
   cash,
   qty,
@@ -136,8 +137,8 @@ export function DataCenter() {
           <ChevronRight />
         </button>
       </div>
-      <StoragePanel />
       {!state.demo && <BackupReminder />}
+      <StoragePanel />
       <details className="panel importLog">
         <summary>导入记录 · {state.imports.length}</summary>
         {state.imports.length ? (
@@ -181,77 +182,85 @@ export function DataCenter() {
 }
 
 export function Backup() {
-  const task = useTask(),
-    { open, msg, reload, state } = useBook()
-  const folder =
-    state.storage && state.storage.backup !== state.storage.defaultBackup ? state.storage.backup : ''
-  const [destination, saveTo] = useState(folder)
-  const [independent, set] = useState(true),
-    [password, p] = useState(''),
-    [confirm, c] = useState('')
+  const { open, msg, reload, state } = useBook()
+  const task = useTask()
+  const location = state.storage?.backup ?? ''
+  const [folder, setFolder] = useState(location)
+  const [custom, setCustom] = useState(false)
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  function close() {
+    if (!task.pending) open(null)
+  }
+  async function save() {
+    if (custom && (password.trim() !== password || password.length < 8))
+      throw Error('口令至少 8 个字符，首尾不能有空格')
+    if (custom && password !== confirm) throw Error('两次输入的口令不一致')
+    const data = { password: custom ? password : '' }
+    if (folder) await api('backup', { ...data, toFolder: folder })
+    else await download('backup', data)
+    open(null)
+    msg(folder ? '备份已保存到备份文件夹' : '已生成加密备份，请确认下载完成')
+    await reload()
+  }
   return (
-    <Dialog title="导出加密备份">
-      <form
-        className="stack compact"
-        onSubmit={task.submit(async () => {
-          if (independent && (password.length < 8 || password !== confirm))
-            throw Error('口令至少 8 位，且两次需一致')
-          const passwordForCopy = independent ? password : ''
-          if (destination) {
-            await api('backup', { password: passwordForCopy, toFolder: destination })
-          } else {
-            await download('backup', { password: passwordForCopy })
-          }
-          open(null)
-          msg(destination ? '独立备份已保存，请验证文件' : '已生成加密备份，请确认下载完成后验证该文件')
-          await reload()
-        })}
-      >
-        <label className="check">
-          <input type="checkbox" checked={independent} onChange={(e) => set(e.target.checked)} />
-          为此副本使用独立口令
-        </label>
-        {independent ? (
-          <>
-            <Field label="独立备份口令">
-              <input
-                required
-                minLength={8}
-                maxLength={256}
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => p(e.target.value)}
-              />
-            </Field>
-            <Field label="再次输入">
-              <input
-                required
-                type="password"
-                autoComplete="new-password"
-                value={confirm}
-                onChange={(e) => c(e.target.value)}
-              />
-            </Field>
-          </>
-        ) : (
-          <Note>此副本使用当前解锁口令。</Note>
-        )}
-        {folder && (
-          <div>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={!!destination}
-                onChange={(e) => saveTo(e.target.checked ? folder : '')}
-              />
-              保存到自动备份位置
-            </label>
-            <small className="storagePath">{destination || '将通过浏览器下载'}</small>
-          </div>
-        )}
+    <Dialog title="创建备份" close={close}>
+      <form className="stack compact backupForm" onSubmit={task.submit(save)}>
+        <fieldset disabled={task.pending}>
+          <legend>保存位置</legend>
+          <Tabs
+            items={{ folder: '备份文件夹', download: '浏览器下载' }}
+            value={folder ? 'folder' : 'download'}
+            onChange={(v) => {
+              setFolder(v === 'folder' ? location : '')
+              task.fail('')
+            }}
+          />
+          <small className="storagePath">{folder || '下载加密文件，可自行保存到云盘。'}</small>
+        </fieldset>
+        <fieldset disabled={task.pending}>
+          <legend>备份口令</legend>
+          <Tabs
+            items={{ same: '沿用账本口令', custom: '单独设置口令' }}
+            value={custom ? 'custom' : 'same'}
+            onChange={(v) => {
+              setCustom(v === 'custom')
+              if (v === 'same') {
+                setPassword('')
+                setConfirm('')
+              }
+              task.fail('')
+            }}
+          />
+          {custom && (
+            <div className="formGrid" onChange={() => task.fail('')}>
+              <Field label="新备份口令">
+                <input
+                  required
+                  minLength={8}
+                  maxLength={256}
+                  type="password"
+                  placeholder="至少 8 个字符"
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </Field>
+              <Field label="再次输入">
+                <input
+                  required
+                  maxLength={256}
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
+        </fieldset>
         {task.alert}
-        <Actions label={destination ? '保存独立备份' : '导出 .wlb'} disabled={task.pending} />
+        <Actions label={folder ? '保存 .wlb' : '下载 .wlb'} disabled={task.pending} cancel={close} />
       </form>
     </Dialog>
   )
@@ -340,10 +349,10 @@ export function Restore({
             {result.matched && (
               <p className="small">
                 {result.matched === 'latest'
-                  ? '最新独立备份已验证。'
+                  ? '最新手动备份已验证。'
                   : result.matched === 'earlier'
                     ? '已验证较早的副本，最新备份状态不变。'
-                    : '文件可读，未匹配当前账本的独立备份记录。'}
+                    : '文件可用，未匹配到当前账本的手动备份记录。'}
               </p>
             )}
             {result.reports.map((r) => (

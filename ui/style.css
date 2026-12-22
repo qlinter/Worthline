@@ -1854,7 +1854,7 @@ select.smallSelect {
   background: var(--accent);
 }
 
-/* Monthly reconciliation and portable backup reminders */
+/* Monthly reconciliation and manual backup reminders */
 .monthSummary > .meter {
   flex: 1 2 125px;
   min-width: 28px;
@@ -1938,8 +1938,14 @@ select.smallSelect {
   background: var(--panel-faint);
   border-radius: 10px;
 }
+.backupDates > div {
+  display: flex;
+  flex-direction: column;
+}
+.backupDates small:first-child {
+  flex: 1;
+}
 .backupDates strong {
-  display: block;
   margin: 3px 0;
   font-size: 20px;
 }
@@ -1953,14 +1959,48 @@ select.smallSelect {
 .backupDates small {
   overflow-wrap: anywhere;
 }
-.backupReminder .row.topSpace {
+.backupActions {
   justify-content: flex-end;
+}
+.backupActions .grow {
+  flex: 1 1 295px;
+}
+.backupFiles {
+  margin-top: 16px;
+}
+.backupForm fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.backupForm legend {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--sub);
+  padding: 0;
+  margin-bottom: 7px;
+}
+.backupForm .seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.backupForm .seg button {
+  min-height: 34px;
+  padding-inline: 4px;
+}
+.backupForm .storagePath {
+  display: block;
+  margin-top: 8px;
+}
+.backupForm .formGrid {
+  margin-top: 14px;
 }
 @media (max-width: 440px) {
   .backupDates > div + div {
     padding-left: 10px;
   }
-  .backupReminder .row.topSpace .btn {
+  .backupActions .btn {
     flex: 1 1 auto;
   }
 }
@@ -2748,7 +2788,7 @@ td:last-child:has(> .lucide) {
   color: var(--accent);
 }
 .storagePath,
-.storagePanel .scrollList span {
+.backupFiles .scrollList span {
   overflow-wrap: anywhere;
 }
 .storagePath small {
@@ -2760,10 +2800,10 @@ td:last-child:has(> .lucide) {
   min-width: 132px;
   justify-self: start;
 }
-.storagePanel .scrollList small {
+.backupFiles .scrollList small {
   display: block;
 }
-.storagePanel .scrollList .link {
+.backupFiles .scrollList .link {
   flex: none;
 }
 .storagePanel .storageRow .row {
@@ -2790,9 +2830,6 @@ td:last-child:has(> .lucide) {
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
-  }
-  .storagePanel .panelHead .btn {
-    width: 100%;
   }
 }
 .dataPage .panel > .panelHead {

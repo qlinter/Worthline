@@ -275,9 +275,12 @@ export type State = {
   backupStatus: {
     exported: string
     verified: string
+    destination: 'folder' | 'download' | ''
+    filename: string
     exportDays: number | null
     verifyDays: number | null
     latestVerified: boolean
+    verifiedEarlier: boolean
     interval: number
     exportDue: boolean
     verifyDue: boolean

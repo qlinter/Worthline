@@ -553,23 +553,19 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def backup(request: Request, data: dict):
         with session(request) as (v, b):
             check(v.root, "演示账本不会产生真实备份")
-            if data.get("local"):
-                v.backup("manual")
-                v.warning = ""
-                return {"ok": True}
-            name = data.get("name")
-            if name:
+            if "name" in data:
+                name = data["name"]
                 return payload(v.backup_bytes(name), name)
-            password = data.get("password") or None
+            # Older clients sent local=True. Both destinations use the same
+            # creation, verification and reminder history.
+            to_folder = data.get("local") is True or "toFolder" in data
             if "toFolder" in data:
-                check(
-                    v.backup_tag and data["toFolder"] == str(v.backup_dir),
-                    "备份位置已更改，请刷新后重试",
-                    409,
-                )
-                return {"name": backup_status.export(v, password, to_folder=True)}
-            blob = backup_status.export(v, password)
-            return payload(blob, "Worthline-" + today() + ".wlb")
+                check(data["toFolder"] == str(v.backup_dir), "备份位置已更改，请刷新后重试", 409)
+            password = data.get("password") or None
+            name, blob = backup_status.create(v, password, to_folder=to_folder)
+            if to_folder:
+                return {"ok": True, "name": name}
+            return payload(blob, name)
 
     @app.post("/api/restore")
     async def restore(request: Request):

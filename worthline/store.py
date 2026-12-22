@@ -138,9 +138,14 @@ class Vault:
         self.backup_folder = None
         self.backup_tag = ""
         self.ledger = Ledger(db)
-        self.warning = ""
+        self.backup_warning = ""
+        self.location_warning = ""
         self.last_daily = ""
         self.last_daily_rev = -1
+
+    @property
+    def warning(self):
+        return " ".join(filter(None, (self.location_warning, self.backup_warning)))
 
     @property
     def path(self):
@@ -214,16 +219,18 @@ class Vault:
     def backup_dir(self):
         return self.backup_folder or self.root / "backups"
 
+    def _backup_pattern(self):
+        return re.compile(
+            r"\d{4}-\d\d-\d\d-(?:\d{6}-[a-f0-9]{6}-)?"
+            + re.escape(self.backup_tag)
+            + r"(?:daily|manual|independent|folder|report|before-restore|before-move|import|undo)\.wlb"
+        )
+
     def backups(self):
         if not self.root:
             return []
         folder = self.backup_dir
-        tag = self.backup_tag
-        pattern = re.compile(
-            r"\d{4}-\d\d-\d\d-(?:\d{6}-[a-f0-9]{6}-)?"
-            + tag
-            + r"(?:daily|manual|independent|report|before-restore|before-move|import|undo)\.wlb"
-        )
+        pattern = self._backup_pattern()
         try:
             if not folder.is_dir() or folder.resolve() != folder.absolute():
                 return []
@@ -242,7 +249,13 @@ class Vault:
         check(path.resolve() == path.absolute() and path.stat().st_size <= MAX_SIZE, "备份路径或文件异常")
         return path.read_bytes()
 
-    def backup(self, reason, *, blob=None):
+    def backup_name(self, reason, at):
+        prefix = datetime.fromisoformat(at).strftime("%Y-%m-%d-%H%M%S-") + uid()[:6]
+        if reason == "download":
+            return f"Worthline-{prefix}.wlb"
+        return f"{prefix}-{self.backup_tag}{reason}.wlb"
+
+    def backup(self, reason, *, blob=None, filename=None):
         if not self.root:
             return
         folder = self.backup_dir
@@ -268,11 +281,15 @@ class Vault:
             for p in sorted(daily, reverse=True)[30:]:
                 p.unlink(missing_ok=True)
         else:
-            name = datetime.now().strftime("%Y-%m-%d-%H%M%S-") + uid()[:6] + "-" + tag + reason + ".wlb"
+            name = filename or self.backup_name(reason, stamp())
+            check(self._backup_pattern().fullmatch(name), "备份文件名无效")
+            check(not (folder / name).exists(), "备份文件已存在，请重试", 409)
             data = self.bytes() if blob is None else blob
             atomic_write(folder / name, data)
-            if blob is not None or reason == "manual":
+            if blob is not None or reason in ("manual", "folder"):
                 check((folder / name).read_bytes() == data, "备份写入校验失败，请检查存储设备", 507)
+            if reason == "manual":
+                self.backup_warning = ""
             return name
 
     @contextmanager
@@ -303,6 +320,6 @@ class Vault:
                 self.backup(after)
             self.backup("daily")
             if not background and after:
-                self.warning = ""
+                self.backup_warning = ""
         except (OSError, Issue):
-            self.warning = "数据已保存，但自动备份未完成。请检查磁盘空间并重新备份。"
+            self.backup_warning = "数据已保存，但自动备份未完成。请检查备份文件夹和磁盘空间后重新备份。"

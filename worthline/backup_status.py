@@ -1,10 +1,11 @@
-"""Track portable .wlb exports separately from the automatic and manual local copies."""
+"""Track user-created .wlb files across both destinations, separate from automatic copies."""
 
 from datetime import date
 from hashlib import sha256
 
 from .common import stamp
 
+# Keep the original record kind so earlier versions' exports still verify.
 KIND = "independent_backup"
 INTERVAL = 30
 
@@ -19,29 +20,36 @@ def status(book, on):
         return max(0, (date.fromisoformat(on) - date.fromisoformat(at[:10])).days) if at else None
 
     export_days, verify_days = age(exported), age(verified)
+    latest_verified = latest.get("verified", "")
+    latest_verify_days = age(latest_verified)
     return {
         "exported": exported,
+        "destination": latest.get("destination", ""),
+        "filename": latest.get("filename", ""),
         "verified": verified,
         "exportDays": export_days,
         "verifyDays": verify_days,
-        "latestVerified": bool(latest.get("verified")),
+        "latestVerified": bool(latest_verified),
+        "verifiedEarlier": bool(verified and verified != latest_verified),
         "interval": INTERVAL,
         "exportDue": export_days is None or export_days >= INTERVAL,
-        "verifyDue": bool(copies)
-        and (not latest.get("verified") or verify_days is None or verify_days >= INTERVAL),
+        "verifyDue": bool(copies) and (latest_verify_days is None or latest_verify_days >= INTERVAL),
     }
 
 
-def export(vault, password, *, to_folder=False):
-    # The exported image contains its own timestamp. Only the active book knows the
-    # final file digest. Taking a local copy of that book cannot verify this export.
+def create(vault, password=None, *, to_folder=False):
+    # The encrypted file records its creation, but only the active ledger can
+    # record the final file digest. Automatic copies never become manual ones.
     with vault.change(background=True) as book:
-        row = book.put(KIND, {"exported": stamp(), "verified": ""})
+        at = stamp()
+        destination = "folder" if to_folder else "download"
+        name = vault.backup_name("manual" if to_folder else "download", at)
+        row = book.put(KIND, dict(exported=at, verified="", destination=destination, filename=name))
         blob = vault.bytes(password)
         if to_folder:
-            name = vault.backup("independent", blob=blob)
+            vault.backup("manual", blob=blob, filename=name)
         book.put(KIND, {**row, "digest": sha256(blob).hexdigest()})
-    return name if to_folder else blob
+    return name, blob
 
 
 def verify(vault, blob):

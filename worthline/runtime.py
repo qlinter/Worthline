@@ -109,7 +109,7 @@ class Runtime:
                 try:
                     self.vault.backup("daily")
                 except (Issue, OSError):
-                    self.vault.warning = "每日备份未完成，请检查备份位置并重新备份"
+                    self.vault.backup_warning = "每日备份未完成，请检查备份位置并重新备份"
                 self.queue_recent()
             if not self.offline and settings(self.vault.ledger)["auto"]:
                 for group in ("fx", "coin"):
@@ -154,7 +154,7 @@ class Runtime:
         try:
             vault.backup("daily")
         except (Issue, OSError):
-            vault.warning = "无法写入自动备份位置"
+            vault.backup_warning = "无法写入备份文件夹"
         self.queue_recent()
         return {"token": self.token, "demo": not vault.root}
 

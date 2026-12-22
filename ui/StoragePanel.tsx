@@ -1,32 +1,12 @@
 import { useState } from 'react'
 import { Archive, Database, FolderOpen, LockKeyhole } from 'lucide-react'
-import { api, download } from './api'
+import { api } from './api'
 import { Actions, Dialog, Field, Panel, Select, Tag, useBook, useTask } from './shared'
 import type { State } from './types'
 
 type Storage = NonNullable<State['storage']>
 type Target = 'backup' | 'ledger'
-const names = { backup: '自动备份位置', ledger: '主数据存储位置' }
-
-function backupLabel(name: string) {
-  const types: Record<string, string> = {
-    'before-restore': '恢复前',
-    'before-move': '迁移前',
-    manual: '手动备份',
-    independent: '独立备份',
-    daily: '每日备份',
-    report: '月报备份',
-    import: '导入前',
-    undo: '撤回前',
-  }
-  const reason = Object.keys(types).find((key) => name.endsWith('-' + key + '.wlb'))
-  const when = name.match(/^(\d{4}-\d\d-\d\d)-(\d\d)(\d\d)(\d\d)-/)
-  return reason
-    ? (when ? when[1] + ' ' + when[2] + ':' + when[3] + ':' + when[4] : name.slice(0, 10)) +
-        ' · ' +
-        types[reason]
-    : name
-}
+const names = { backup: '备份文件夹', ledger: '主数据存储位置' }
 
 function DirectoryDialog({
   storage,
@@ -93,7 +73,7 @@ function DirectoryDialog({
         <small>
           {ledger
             ? '迁移前自动备份，校验成功后切换。请使用常连磁盘。'
-            : '新备份写入此处，已有备份保留在原位置。'}
+            : '手动保存和自动备份共用此文件夹。旧文件保留在原位置。'}
         </small>
         {ledger && (
           <Field label="当前解锁口令">
@@ -124,33 +104,20 @@ export function StoragePanel() {
   const { state, open, msg, reload } = useBook()
   const [edit, target] = useState<Target>()
   const task = useTask()
-  const { storage, backups } = state
+  const { storage } = state
   if (!storage)
     return (
       <Panel title="数据存储与安全" action={<Tag>内存演示</Tag>}>
         <small>演示模式下不保存数据或设置。</small>
       </Panel>
     )
-  async function saveCopy() {
-    await api('backup', { local: true })
-    await reload()
-    msg('本机备份已创建')
-  }
   async function idle(minutes: string) {
     await api('storage', { target: 'idle', minutes: Number(minutes) })
     await reload()
     msg('空闲 ' + minutes + ' 分钟后自动锁定')
   }
   return (
-    <Panel
-      className="storagePanel"
-      title="数据存储与安全"
-      action={
-        <button className="btn" disabled={task.pending} onClick={() => task.run(saveCopy)}>
-          立即本机备份
-        </button>
-      }
-    >
+    <Panel className="storagePanel" title="数据存储与安全">
       <div className="storageRows">
         {(['ledger', 'backup'] as const).map((kind) => {
           const Icon = kind === 'backup' ? Archive : Database
@@ -162,13 +129,7 @@ export function StoragePanel() {
               </b>
               <div className="storagePath">
                 {storage[kind]}
-                <small>
-                  {kind === 'backup'
-                    ? backups.length
-                      ? '最近备份 · ' + backupLabel(backups[0])
-                      : '暂无本机备份'
-                    : '已加密 · ' + storage.filename}
-                </small>
+                {kind === 'ledger' && <small>已加密 · {storage.filename}</small>}
               </div>
               <div className="row wrap">
                 {storage.canOpen && (
@@ -213,27 +174,6 @@ export function StoragePanel() {
         </div>
       </div>
       {task.alert}
-      <details>
-        <summary>本机备份记录 · {backups.length}</summary>
-        <div className="scrollList">
-          {backups.map((name) => (
-            <div className="pair" key={name}>
-              <span>
-                {backupLabel(name)}
-                <small>{name}</small>
-              </span>
-              <button
-                className="link"
-                disabled={task.pending}
-                onClick={() => task.run(() => download('backup', { name }))}
-              >
-                另存
-              </button>
-            </div>
-          ))}
-          {!backups.length && <small>当前目录暂无备份</small>}
-        </div>
-      </details>
       {edit && <DirectoryDialog target={edit} storage={storage} close={() => target(undefined)} />}
     </Panel>
   )
