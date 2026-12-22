@@ -16,7 +16,7 @@ def attach(b, pid, content=b"%PDF-1.5\nSYNTHETIC-EVIDENCE\n%%EOF"):
 
 def test_backup_with_frozen_evidence_and_later_additions(tmp_path):
     phrase = "synthetic-passphrase"
-    v = store.Vault.create(tmp_path, phrase)
+    v = store.Vault.create(tmp_path, phrase, "example")
     with v.change() as b:
         p = ledger.position(b, dict(category="活期", unit="CNY", name="账户 A", value="123", on=today()))
         item = attach(b, p["id"])
@@ -34,11 +34,11 @@ def test_backup_with_frozen_evidence_and_later_additions(tmp_path):
     backup = v.bytes()
     assert b"SYNTHETIC-EVIDENCE" not in backup
     v.close()
-    other = store.Vault.load(None, backup, phrase)
+    other = store.Vault.load(None, backup, phrase, "example")
     assert b"SYNTHETIC-EVIDENCE" in evidence.read(other.ledger, item["id"])[0]
     other.ledger.remove("file", item["id"])
     with pytest.raises(Issue, match="索引"):
-        store.Vault.load(None, other.bytes(), phrase)
+        store.Vault.load(None, other.bytes(), phrase, "example")
     other.close()
 
 

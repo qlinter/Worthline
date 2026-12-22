@@ -17,9 +17,29 @@ const port = live ? 18764 : 18763
 const baseURL = 'http://127.0.0.1:' + port
 const python = win ? '.venv\\Scripts\\python.exe' : '.venv/bin/python'
 const path = binary && testDir ? testDir + '\\data' : 'tmp/e2e-' + Date.now()
+function server(port: number, folder: string, legacy = false) {
+  const seed = legacy ? python + ' -m tests.legacy_profile "' + folder + '" && ' : ''
+  return {
+    command:
+      seed +
+      (binary ? packaged : python + ' -m worthline') +
+      ' --port ' +
+      port +
+      ' --no-browser ' +
+      (live ? '' : '--offline ') +
+      '--data "' +
+      folder +
+      '"',
+    url: 'http://127.0.0.1:' + port,
+    timeout: 40000,
+    reuseExistingServer: false,
+  }
+}
+
 export default defineConfig({
   testDir: './browser-tests',
-  testMatch: live ? /live\.spec\.ts$/ : /(desktop|printing|workflow)\.spec\.ts$/,
+  testMatch: live ? '**/live.spec.ts' : '**/*.spec.ts',
+  testIgnore: live ? [] : '**/live.spec.ts',
   workers: 1,
   timeout: 60000,
   reporter: 'list',
@@ -33,18 +53,7 @@ export default defineConfig({
     timezoneId: 'Asia/Shanghai',
     screenshot: 'only-on-failure',
   },
-  webServer: {
-    command:
-      (binary ? packaged : python + ' -m worthline') +
-      ' --port ' +
-      port +
-      ' --no-browser ' +
-      (live ? '' : '--offline ') +
-      '--data "' +
-      path +
-      '"',
-    url: baseURL,
-    timeout: 40000,
-    reuseExistingServer: false,
-  },
+  webServer: live
+    ? server(port, path)
+    : [server(port, path), server(18765, path + '-upgrade', true), server(18766, path + '-profiles')],
 })

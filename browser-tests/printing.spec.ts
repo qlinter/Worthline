@@ -1,4 +1,4 @@
-import { click, openPage } from './navigation'
+import { click, openPage, openDemo } from './navigation'
 import { test, expect, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 
@@ -15,7 +15,7 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await click(page, '体验演示账本')
+  await openDemo(page)
   await openPage(page, '数据管理')
   await page.locator('.headActions').getByText('导入表格').click()
   const csv = [
@@ -28,6 +28,11 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   await click(page, '确认导入 96 行')
   await click(page, '完成')
   await openPage(page, '账户与资产')
+  await click(page, '管理分类')
+  await page.getByLabel('选择分类').selectOption('活期')
+  await page.getByLabel('分类名称').fill('WL-private')
+  await click(page, '保存分类')
+  await expect(page.locator('.accountTable')).toContainText('WL-private')
   const search = page.getByLabel('查找账户')
   const rows = page.locator('.accountTable tbody tr')
   await search.fill('WLP')
@@ -51,12 +56,13 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   const masked = await pdfText(page)
   expect(masked.length).toBeGreaterThan(1)
   expect(masked.join('')).toContain('Worthline')
-  expect(masked.join('')).not.toMatch(/WLP\d+|2,468,135|WL-note-private/)
+  expect(masked.join('')).not.toMatch(/WLP\d+|2,468,135|WL-note-private|WL-private/)
   await page.getByLabel('脱敏打印').uncheck()
   const full = await pdfText(page)
   const text = full.join('').replace(/\s/g, '')
   expect(full.length).toBeGreaterThan(1)
   expect(text).toContain('WL-note-private')
+  expect(text).toContain('WL-private')
   expect(text).toContain('2,468,135.97')
   expect(text).toContain('WLP0095')
   expect(text.match(/WLP\d{4}/g)).toHaveLength(96)

@@ -14,7 +14,7 @@ export class ApiError extends Error {
     super(message)
   }
 }
-async function call(path: string, data?: Data | Blob) {
+async function call(path: string, data?: Data | Blob, signal?: AbortSignal) {
   const headers: Record<string, string> = { 'X-Worthline': 'local' }
   const session = sessionToken()
   if (session) headers.Authorization = 'Bearer ' + session
@@ -24,6 +24,7 @@ async function call(path: string, data?: Data | Blob) {
   try {
     res = await fetch('/api/' + path, {
       headers,
+      signal,
       method: data !== undefined ? 'POST' : 'GET',
       body: raw ? data : data !== undefined ? JSON.stringify(data) : undefined,
       cache: 'no-store',
@@ -39,8 +40,8 @@ async function call(path: string, data?: Data | Blob) {
   }
   return res
 }
-export async function api<T = unknown>(path: string, data?: Data | Blob): Promise<T> {
-  return (await call(path, data)).json()
+export async function api<T = unknown>(path: string, data?: Data | Blob, signal?: AbortSignal): Promise<T> {
+  return (await call(path, data, signal)).json()
 }
 export async function download(path: string, data?: Data) {
   const r = await call(path, data)

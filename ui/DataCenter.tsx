@@ -1,125 +1,24 @@
 import { useState } from 'react'
-import { Download, FileSpreadsheet, ChevronRight } from 'lucide-react'
+import { Download, ChevronRight } from 'lucide-react'
 import { BackupReminder } from './BackupReminder'
-import { StoragePanel } from './StoragePanel'
+import { FolderBrowser, StoragePanel } from './StoragePanel'
 import {
   useBook,
-  Loading,
   Note,
   Tag,
   Actions,
   Dialog,
   Field,
+  LoginName,
   Select,
   time,
   cash,
-  qty,
-  uses,
   scopes,
   useTask,
 } from './shared'
 import { api, download } from './api'
-import { useResource } from './useResource'
-import type { Auth, Summary, Report } from './types'
-
-const decisions = [
-  '实际盘点日期',
-  '固定倍率及原报价',
-  '外币原值与折算',
-  '信用卡欠款单位',
-  '澳门账户总额与明细',
-  'StraitsX 总额与明细',
-  '交易所小计去重',
-  '应收应付与预算',
-  '教育基金归属',
-  '球星卡账户总估值与专款',
-  '门店权益口径',
-  '合并代币估值',
-  '券商净值重叠',
-  '代币数量与网络',
-]
-type InputRow = {
-  source: string
-  book: string
-  name: string
-  unit: string
-  category: string
-  use: string
-  value: string
-  prior?: string
-  network?: string
-  on?: string
-  institution: string
-  hint?: string
-  checks?: string
-  include: boolean
-  match?: string
-  share?: string
-  revise?: boolean
-}
-type Formula = {
-  sheet: string
-  cell: string
-  formula: string
-  cached: string | null
-  calculated: string
-  ok: boolean
-  control: boolean
-}
-type Preview = {
-  duplicate?: string
-  rev: number
-  format: string
-  id: string
-  filename: string
-  rows: InputRow[]
-  formulas: Formula[]
-  quotes: Record<string, string>
-  verified: number
-  mapped: number
-  warnings?: string[]
-  trace: {
-    sheet: string
-    cell: string
-    kind: string
-    value: string | null
-    formula: string
-    checks: string
-  }[]
-}
-
-function AccountTemplate({ compact = false }: { compact?: boolean }) {
-  const { state } = useBook()
-  const available = state.checklist.count
-  const task = useTask()
-  const title = available ? '下载当前账户模板' : '下载空白模板'
-  return (
-    <>
-      <button
-        className={compact ? 'panel dataTile' : 'btn'}
-        aria-label={title}
-        disabled={task.pending}
-        onClick={() => {
-          if (available && !window.confirm('文件包含全部在用账户的名称和未脱敏余额。请妥善保管，确认下载？'))
-            return
-          void task.run(() => download('template'))
-        }}
-      >
-        {compact ? (
-          <span className="metricIcon accentIcon">
-            <FileSpreadsheet />
-          </span>
-        ) : (
-          <Download size={16} />
-        )}
-        {title}
-        {compact && available > 0 && <small>{available} 个账户</small>}
-        {compact && <ChevronRight />}
-      </button>
-      {task.alert}
-    </>
-  )
-}
+import type { Auth, Report } from './types'
+import { AccountTemplate } from './ImportSheet'
 
 export function DataCenter() {
   const { open, state } = useBook()
@@ -183,77 +82,124 @@ export function DataCenter() {
 export function Backup() {
   const task = useTask(),
     { open, msg, reload, state } = useBook()
-  const folder =
-    state.storage && state.storage.backup !== state.storage.defaultBackup ? state.storage.backup : ''
+  const folder = state.storage?.backup || ''
   const [destination, saveTo] = useState(folder)
+  const [local, saveLocally] = useState(false)
+  const [browsing, browse] = useState(false)
   const [independent, set] = useState(true),
     [password, p] = useState(''),
     [confirm, c] = useState('')
   return (
-    <Dialog title="导出加密备份">
-      <form
-        className="stack compact"
-        onSubmit={task.submit(async () => {
-          if (independent && (password.length < 8 || password !== confirm))
-            throw Error('口令至少 8 位，且两次需一致')
-          const passwordForCopy = independent ? password : ''
-          if (destination) {
-            await api('backup', { password: passwordForCopy, toFolder: destination })
-          } else {
-            await download('backup', { password: passwordForCopy })
-          }
-          open(null)
-          msg(destination ? '独立备份已保存，请验证文件' : '已生成加密备份，请确认下载完成后验证该文件')
-          await reload()
-        })}
+    <>
+      <Dialog
+        title="导出备份"
+        desc={state.storage?.username + ' · 完整加密账本 (.wlb)'}
+        close={() => {
+          if (!task.pending) open(null)
+        }}
       >
-        <label className="check">
-          <input type="checkbox" checked={independent} onChange={(e) => set(e.target.checked)} />
-          为此副本使用独立口令
-        </label>
-        {independent ? (
-          <>
-            <Field label="独立备份口令">
+        <form
+          className="stack compact"
+          onSubmit={task.submit(async () => {
+            if (independent && (password.length < 8 || password !== confirm))
+              throw Error('密码至少 8 位，且两次需一致')
+            const passwordForCopy = independent ? password : ''
+            if (local) {
+              await api('backup', { password: passwordForCopy, exportFolder: destination.trim() })
+            } else {
+              await download('backup', { password: passwordForCopy })
+            }
+            open(null)
+            msg(local ? '备份已导出，请验证文件' : '已生成加密备份，请确认下载完成后验证该文件')
+            await reload()
+          })}
+        >
+          <label className="check">
+            <input type="checkbox" checked={independent} onChange={(e) => set(e.target.checked)} />
+            自定义备份密码
+          </label>
+          {independent ? (
+            <>
+              <Field label="导出密码">
+                <input
+                  required
+                  minLength={8}
+                  maxLength={256}
+                  type="password"
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => p(e.target.value)}
+                />
+              </Field>
+              <Field label="再次输入">
+                <input
+                  required
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirm}
+                  onChange={(e) => c(e.target.value)}
+                />
+              </Field>
+            </>
+          ) : (
+            <Note>此副本使用当前登录密码。</Note>
+          )}
+          <Field label="保存位置">
+            <Select
+              disabled={task.pending}
+              values={{ download: '浏览器下载', local: '指定文件夹' }}
+              value={local ? 'local' : 'download'}
+              onChange={(v) => saveLocally(v === 'local')}
+            />
+          </Field>
+          {local && (
+            <div className="stack compact">
               <input
+                aria-label="导出文件夹"
+                placeholder="已有文件夹的完整路径"
                 required
-                minLength={8}
-                maxLength={256}
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => p(e.target.value)}
+                value={destination}
+                disabled={task.pending}
+                onChange={(e) => saveTo(e.target.value)}
               />
-            </Field>
-            <Field label="再次输入">
-              <input
-                required
-                type="password"
-                autoComplete="new-password"
-                value={confirm}
-                onChange={(e) => c(e.target.value)}
-              />
-            </Field>
-          </>
-        ) : (
-          <Note>此副本使用当前解锁口令。</Note>
-        )}
-        {folder && (
-          <div>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={!!destination}
-                onChange={(e) => saveTo(e.target.checked ? folder : '')}
-              />
-              保存到自动备份位置
-            </label>
-            <small className="storagePath">{destination || '将通过浏览器下载'}</small>
-          </div>
-        )}
-        {task.alert}
-        <Actions label={destination ? '保存独立备份' : '导出 .wlb'} disabled={task.pending} />
-      </form>
-    </Dialog>
+              <div className="spaced wrap">
+                <button type="button" className="link" disabled={task.pending} onClick={() => browse(true)}>
+                  选择文件夹
+                </button>
+                <button
+                  type="button"
+                  className="link"
+                  disabled={task.pending || destination === folder}
+                  onClick={() => saveTo(folder)}
+                >
+                  使用自动备份位置
+                </button>
+              </div>
+            </div>
+          )}
+          {task.alert}
+          <Actions
+            label="导出 .wlb"
+            disabled={task.pending || (local && !destination.trim())}
+            cancel={() => {
+              if (!task.pending) open(null)
+            }}
+          />
+        </form>
+      </Dialog>
+      {browsing && (
+        <FolderBrowser
+          initial={destination.trim()}
+          target="backup"
+          close={() => browse(false)}
+          select={(value) => {
+            saveTo(value)
+            browse(false)
+            task.fail('')
+          }}
+        />
+      )}
+    </>
   )
 }
 
@@ -261,29 +207,45 @@ export function Restore({
   close,
   onAuth,
   onVerified,
+  current,
 }: {
   close: () => void
   onAuth: (a: Auth) => Promise<void>
   onVerified?: () => Promise<void>
+  current?: string
 }) {
+  const create = !onVerified
   const [file, f] = useState<File>(),
+    [username, setUsername] = useState(current || ''),
+    [newUsername, setNewUsername] = useState(''),
     [password, p] = useState(''),
     [confirm, c] = useState('')
   const [restoring, beginRestore] = useState(false)
   const [result, set] = useState<{
     counts: Record<string, number>
     reports: Report[]
+    needsAccount: boolean
+    expectedRev?: number
+    nameInUse?: boolean
     matched?: 'latest' | 'earlier' | 'untracked'
   }>()
+  const originalTaken = result?.nameInUse && newUsername.normalize() === username.normalize()
   const task = useTask()
   function reset() {
     set(undefined)
     beginRestore(false)
+    setNewUsername('')
     c('')
     task.fail('')
   }
   return (
-    <Dialog title="验证或恢复备份" desc="仅验证不会替换主数据。" close={close}>
+    <Dialog
+      title={create ? '从备份恢复' : '验证或恢复备份'}
+      desc={create ? '恢复到新账户，保留已有账户。' : '只能恢复当前账户的备份。仅验证不会替换主数据。'}
+      close={() => {
+        if (!task.pending) close()
+      }}
+    >
       <form
         className="stack compact"
         onSubmit={task.submit(async () => {
@@ -291,7 +253,14 @@ export function Restore({
           if (result && !restoring) return
           if (result && confirm !== '恢复') throw Error('请输入「恢复」')
           const payload = new Blob([
-            JSON.stringify({ password, confirm: result ? confirm : '' }) + '\n',
+            JSON.stringify({
+              mode: create ? 'new' : 'current',
+              expectedRev: result?.expectedRev,
+              username,
+              password,
+              newUsername: create && restoring ? newUsername : undefined,
+              confirm: result ? confirm : '',
+            }) + '\n',
             file,
           ])
           if (!result) {
@@ -312,11 +281,23 @@ export function Restore({
             disabled={task.pending}
             onChange={(e) => {
               f(e.target.files?.[0])
+              setUsername(current || '')
+              p('')
               reset()
             }}
           />
         </Field>
-        <Field label="备份口令">
+        <LoginName
+          backup
+          label="备份账户名"
+          value={username}
+          onChange={(value) => {
+            setUsername(value)
+            reset()
+          }}
+          disabled={task.pending || !create}
+        />
+        <Field label="备份密码">
           <input
             required
             disabled={task.pending}
@@ -340,10 +321,10 @@ export function Restore({
             {result.matched && (
               <p className="small">
                 {result.matched === 'latest'
-                  ? '最新独立备份已验证。'
+                  ? '最新导出备份已验证。'
                   : result.matched === 'earlier'
                     ? '已验证较早的副本，最新备份状态不变。'
-                    : '文件可读，未匹配当前账本的独立备份记录。'}
+                    : '文件可读，未匹配当前账本的导出记录。'}
               </p>
             )}
             {result.reports.map((r) => (
@@ -356,7 +337,26 @@ export function Restore({
             ))}
             {restoring && (
               <>
-                <Note warn>恢复会替换主数据，解锁口令将改为备份口令。已有数据会先在本机备份。</Note>
+                {create ? (
+                  <>
+                    <LoginName
+                      label="新账户名"
+                      value={newUsername}
+                      onChange={(value) => {
+                        setNewUsername(value)
+                        c('')
+                        task.fail('')
+                      }}
+                      disabled={task.pending}
+                    />
+                    <small>
+                      {result.nameInUse && '原账户名已使用，请为副本另取名称。'}
+                      新账户用本次备份密码登录。
+                    </small>
+                  </>
+                ) : (
+                  <Note warn>将替换「{current}」的整份账本。替换前会自动备份，登录密码和本机设置不变。</Note>
+                )}
                 <Field label="输入「恢复」继续">
                   <input value={confirm} onChange={(e) => c(e.target.value)} autoComplete="off" />
                 </Field>
@@ -367,8 +367,16 @@ export function Restore({
         {task.alert}
         {result && !restoring ? (
           <div className="actions">
-            <button type="button" className="link" onClick={() => beginRestore(true)}>
-              继续恢复主数据
+            <button
+              type="button"
+              className="link"
+              disabled={task.pending}
+              onClick={() => {
+                setNewUsername(result.needsAccount || result.nameInUse ? '' : username)
+                beginRestore(true)
+              }}
+            >
+              {create ? '恢复到新账户' : '继续恢复主数据'}
             </button>
             <button type="button" className="btn primary" onClick={close}>
               完成验证
@@ -377,475 +385,16 @@ export function Restore({
         ) : (
           <Actions
             label={result ? '确认恢复' : '仅验证文件'}
-            cancel={close}
-            disabled={task.pending || (!!result && confirm !== '恢复')}
+            cancel={() => {
+              if (!task.pending) close()
+            }}
+            disabled={
+              task.pending ||
+              (!!result && (confirm !== '恢复' || (create && (!newUsername || originalTaken))))
+            }
           />
         )}
       </form>
-    </Dialog>
-  )
-}
-
-export { ExportDialog } from './ExportDialog'
-
-function LegacyInfo({ doc }: { doc: Preview }) {
-  return (
-    <>
-      <div className="threeStats">
-        <div>
-          <small>源格映射</small>
-          <b>{doc.mapped} / 170</b>
-        </div>
-        <div>
-          <small>公式复核</small>
-          <b>
-            {doc.verified} / {doc.formulas.length}
-          </b>
-        </div>
-        <div>
-          <small>控制合计</small>
-          <b>{doc.formulas.filter((f) => f.ok && f.control).length} / 4</b>
-        </div>
-      </div>
-      {doc.verified !== doc.formulas.length && (
-        <Note warn>原表缓存或公式未通过核对。请在 Excel 中重算并另存后重试。</Note>
-      )}
-      <details>
-        <summary>四项控制合计与全部公式</summary>
-        <div className="tableScroll formulaTable">
-          <table>
-            <thead>
-              <tr>
-                <th>源格</th>
-                <th>原公式</th>
-                <th className="num">缓存</th>
-                <th className="num">复算</th>
-                <th>核对</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...doc.formulas]
-                .sort((a, b) => Number(b.control) - Number(a.control))
-                .map((f) => (
-                  <tr key={f.cell}>
-                    <td>{f.cell}</td>
-                    <td>{f.formula}</td>
-                    <td className="num">{f.cached || '缺失'}</td>
-                    <td className="num">{f.calculated}</td>
-                    <td>{f.ok ? '通过' : '待核'}</td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
-      <details>
-        <summary>查看源格索引</summary>
-        <div className="scrollList">
-          {doc.trace.map((t) => (
-            <div key={t.sheet + t.cell} className="pair">
-              <span>
-                {t.sheet}!{t.cell} · {t.kind} {t.checks}
-              </span>
-              <span>{t.formula || t.value || '—'}</span>
-            </div>
-          ))}
-        </div>
-      </details>
-    </>
-  )
-}
-
-export function ImportDialog() {
-  const { state, open, mutate, msg } = useBook(),
-    task = useTask()
-  const [doc, load] = useState<Preview>(),
-    [rows, update] = useState<InputRow[]>([]),
-    [on, set] = useState(state.today)
-  const [choice, decide] = useState<Record<string, string>>({}),
-    [note, explain] = useState(''),
-    [prices, enable] = useState(true)
-  const legacy = doc?.format === 'legacy'
-  const count = rows.filter((r) => r.include).length
-  function patch(i: number, changes: Partial<InputRow>) {
-    update((list) => list.map((r, j) => (i === j ? { ...r, ...changes } : r)))
-  }
-  async function read(file: File) {
-    if (file.size > 5 * 1024 * 1024) throw Error('文件最大为 5 MB')
-    const preview = await api<Preview>('import?filename=' + encodeURIComponent(file.name), file)
-    if (preview.duplicate) {
-      open({ type: 'batch', id: preview.duplicate })
-      return
-    }
-    set(preview.format === 'legacy' ? '' : state.today)
-    load(preview)
-    update(preview.rows)
-  }
-  async function save() {
-    if (!doc) return
-    const current = doc.format === 'current'
-    const choices = Object.fromEntries(
-      rows
-        .filter((r) => r.include)
-        .map((r) => [
-          r.source,
-          current
-            ? {}
-            : {
-                unit: r.unit,
-                category: r.category,
-                name: r.name,
-                revise: r.revise,
-                book: r.book,
-                use: r.use,
-                share: r.share,
-              },
-        ]),
-    )
-    const r = await mutate('commit', {
-      id: doc.id,
-      rev: doc.rev,
-      on,
-      choices,
-      note,
-      decisions: choice,
-      usePrices: prices,
-      confirmBalances: current,
-    })
-    msg('已导入 ' + r.count + ' 行')
-    open({ type: 'batch', id: r.id! })
-  }
-  return (
-    <Dialog title={doc ? '核对导入内容' : '导入表格'} large={!!doc}>
-      {!doc ? (
-        <div className="stack">
-          <div className="filePick">
-            <FileSpreadsheet size={28} />
-            <h3>选择 Excel 或 CSV 文件</h3>
-            <p>Excel 或 UTF-8 CSV · 最大 5 MB</p>
-            <input
-              type="file"
-              aria-label="导入文件"
-              accept=".xlsx,.csv"
-              disabled={task.pending}
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                if (f) task.run(() => read(f))
-                e.target.value = ''
-              }}
-            />
-          </div>
-
-          <AccountTemplate />
-          {task.pending && <Loading />}
-          {task.alert}
-        </div>
-      ) : doc.format === 'current' ? (
-        <div className="stack compact">
-          <p>{rows.length ? state.today + ' · 仅更新勾选项，同日余额将被替换。' : '余额无变化'}</p>
-          {!!rows.length && (
-            <div className="scrollList">
-              {rows.map((r, i) => (
-                <label className="sheetEdit" key={r.source}>
-                  <input
-                    type="checkbox"
-                    aria-label={'更新 ' + r.name}
-                    checked={r.include}
-                    onChange={(e) => patch(i, { include: e.target.checked })}
-                  />
-                  <span>
-                    <b>{r.name}</b>
-                    <small>
-                      {[scopes[r.book as 'main' | 'edu'], r.institution, r.network, r.category]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </small>
-                  </span>
-                  <span>
-                    <small>
-                      原余额 {qty(r.prior)} {r.unit}
-                    </small>
-                    <b className={r.value === '0' ? 'negative' : ''}>
-                      {qty(r.value)} {r.unit}
-                      {r.value === '0' ? ' · 清零' : ''}
-                    </b>
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
-          {task.alert}
-          <div className="actions">
-            <button className="btn" disabled={task.pending} onClick={() => open(null)}>
-              {rows.length ? '取消' : '关闭窗口'}
-            </button>
-            {!!rows.length && (
-              <button
-                className="btn primary"
-                disabled={task.pending || !count}
-                onClick={() => task.run(save)}
-              >
-                确认更新 {count} 个余额
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="stack compact">
-          <div className="row wrap spaced">
-            <b>{doc.filename}</b>
-            <span>
-              {count} / {rows.length} 行将计入
-            </span>
-          </div>
-          {legacy && <LegacyInfo doc={doc} />}
-          {doc.warnings?.map((m) => (
-            <Note key={m} warn>
-              {m}
-            </Note>
-          ))}
-          <Field label={legacy ? '实际盘点日（请按账单手动指定）' : '默认核对日（文件中已填写的日期优先）'}>
-            <input type="date" value={on} max={state.today} onChange={(e) => set(e.target.value)} />
-          </Field>
-          {legacy && (
-            <Note warn>
-              核对外币单位。合计与明细只选一组。若教育基金已计入「个人」，取消独立行并填写划拨比例。
-            </Note>
-          )}
-          <div className="row wrap">
-            <button className="link" onClick={() => update(rows.map((r) => ({ ...r, include: false })))}>
-              全部取消
-            </button>
-            <button className="link" onClick={() => update(doc.rows)}>
-              还原推荐选择
-            </button>
-            <span className="small muted">同日余额需确认修订</span>
-          </div>
-          <div className="tableScroll importRows">
-            <table>
-              <thead>
-                <tr>
-                  <th>计入</th>
-                  <th>源格 / 行</th>
-                  <th>账户</th>
-                  <th className="num">原值</th>
-                  <th>单位</th>
-                  <th>分类</th>
-                  <th className="num">教育基金 %</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={r.source}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label={'计入 ' + r.source}
-                        checked={r.include}
-                        onChange={(e) => patch(i, { include: e.target.checked })}
-                      />
-                    </td>
-                    <td>
-                      {r.source.split('!')[1]}
-                      <small>{scopes[r.book as 'main' | 'edu']}</small>
-                      <small>{r.checks}</small>
-                    </td>
-                    <td>
-                      <input
-                        value={r.name}
-                        aria-label={'名称 ' + r.source}
-                        onChange={(e) => patch(i, { name: e.target.value })}
-                      />
-                      <small>{[r.institution, r.hint, r.on].filter(Boolean).join(' · ')}</small>
-                      {r.include && r.match && (
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            checked={!!r.revise}
-                            onChange={(e) => patch(i, { revise: e.target.checked })}
-                          />
-                          允许修订同日实数
-                        </label>
-                      )}
-                    </td>
-                    <td className="num">{qty(r.value)}</td>
-                    <td>
-                      <Select values={state.units} value={r.unit} onChange={(u) => patch(i, { unit: u })} />
-                    </td>
-                    <td>
-                      <Select
-                        values={state.categories}
-                        value={r.category}
-                        onChange={(category) => patch(i, { category })}
-                      />
-                      {legacy && (
-                        <Select
-                          name={'用途 ' + r.source}
-                          values={uses.slice(0, -1)}
-                          value={r.use}
-                          onChange={(use) => patch(i, { use })}
-                        />
-                      )}
-                    </td>
-                    <td>
-                      {r.book === 'main' && (
-                        <input
-                          aria-label={scopes.edu + ' ' + r.source}
-                          value={r.share || ''}
-                          inputMode="decimal"
-                          onChange={(e) => patch(i, { share: e.target.value })}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {legacy && (
-            <>
-              <label className="check">
-                <input type="checkbox" checked={prices} onChange={(e) => enable(e.target.checked)} />
-                保留主表报价供该日估值使用，双账共用。已有市场报价优先。
-              </label>
-              <h3>迁移核对事项</h3>
-              <div className="decisionList">
-                {decisions.map((name, i) => {
-                  const key = 'D' + String(i + 1).padStart(2, '0')
-                  return (
-                    <div key={key} className="pair">
-                      <span>
-                        {key}　{name}
-                      </span>
-                      <Select
-                        values={{ '': '待确认', 已核实: '已核实', 不适用: '不适用' }}
-                        value={choice[key] || ''}
-                        onChange={(v) => decide({ ...choice, [key]: v })}
-                      />
-                    </div>
-                  )
-                })}
-              </div>
-              <Field label="处理依据与排除项">
-                <textarea
-                  value={note}
-                  onChange={(e) => explain(e.target.value)}
-                  placeholder="说明日期、币种、合计、归属和应付处理方式"
-                />
-              </Field>
-            </>
-          )}
-          {task.alert}
-          <div className="actions">
-            <button className="btn" onClick={() => open(null)}>
-              取消
-            </button>
-            <button
-              className="btn primary"
-              disabled={
-                task.pending ||
-                !count ||
-                !on ||
-                (legacy &&
-                  (doc.verified !== doc.formulas.length ||
-                    !note.trim() ||
-                    Object.values(choice).filter(Boolean).length !== 14))
-              }
-              onClick={() => task.run(save)}
-            >
-              确认导入 {count} 行
-            </button>
-          </div>
-        </div>
-      )}
-    </Dialog>
-  )
-}
-
-export function BatchDetail({ id }: { id: string }) {
-  const { open, mutate } = useBook(),
-    task = useTask()
-  const { data: doc, error } = useResource<
-    Preview & Summary & { note: string; choices: Record<string, unknown>; decisions: Record<string, string> }
-  >('batch/' + id)
-  const [ask, confirm] = useState(false)
-  return (
-    <Dialog large title="导入批次" desc={doc?.filename}>
-      {!doc ? (
-        error ? (
-          <Note warn>{error}</Note>
-        ) : (
-          <Loading />
-        )
-      ) : (
-        <div className="stack compact">
-          <div className="row wrap">
-            <Tag kind={doc.undone ? 'warn' : 'ok'}>{doc.undone ? '已撤回' : '已导入'}</Tag>
-            <span>
-              {time(doc.at)} · 共 {doc.count} 项
-            </span>
-          </div>
-          {doc.format === 'legacy' && (
-            <>
-              <LegacyInfo doc={doc} />
-              <p>核对依据 · {doc.note}</p>
-              {Object.entries(doc.comparison || {}).map(([s, c]) => (
-                <div className="pair" key={s}>
-                  <span>
-                    {scopes[s as 'main' | 'edu']} · 旧表 {cash(c.legacy)}
-                  </span>
-                  <b>
-                    导入后 {cash(c.net)} · {c.diff === null ? '缺价' : cash(c.diff, 2, true)}
-                  </b>
-                </div>
-              ))}
-              <small>导入后金额含已有账户。</small>
-            </>
-          )}
-          <details>
-            <summary>已选择的来源行</summary>
-            <div className="scrollList">
-              {doc.rows
-                .filter((r) => doc.choices[r.source])
-                .map((r) => (
-                  <div className="pair" key={r.source}>
-                    <span>
-                      {r.source} · {r.name}
-                    </span>
-                    <b>
-                      {qty(r.value)} {r.unit}
-                    </b>
-                  </div>
-                ))}
-            </div>
-          </details>
-          {ask && (
-            <Note warn>撤回将移除此批次新增的持仓、核对和原报价。已有后续引用的批次请在月度对账中更正。</Note>
-          )}
-          {task.alert}
-          <div className="actions">
-            {!doc.undone && (
-              <button
-                type="button"
-                className="btn danger"
-                onClick={() =>
-                  ask
-                    ? task.run(async () => {
-                        await mutate('undo', { id }, '已撤回本次导入')
-                        open(null)
-                      })
-                    : confirm(true)
-                }
-              >
-                {ask ? '确认撤回' : '撤回批次'}
-              </button>
-            )}
-            <button className="btn primary" onClick={() => open(null)}>
-              完成
-            </button>
-          </div>
-        </div>
-      )}
     </Dialog>
   )
 }

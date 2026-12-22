@@ -6,6 +6,7 @@ from decimal import Decimal as D
 from itertools import groupby
 
 from . import insights, targets
+from .accounts import free_share
 from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today
 from .ledger import (
     BOOKS,
@@ -13,6 +14,7 @@ from .ledger import (
     INCOME,
     OUTCOME,
     active_events,
+    calculation,
     observe,
     validate_balances,
     valuation,
@@ -27,7 +29,6 @@ def special_assets(book, on):
     family, education = views["family"], views["edu"]
     education_total = None if education["missing"] else education["net"]
     cards = [p for p in family["lines"] if p["category"] == "球星卡"]
-    reserved = [p for p in family["lines"] if p["use"] == "球星卡专款" and p["category"] != "球星卡"]
 
     def total(lines):
         if any(line["cny"] is None for line in lines):
@@ -42,8 +43,6 @@ def special_assets(book, on):
         "stores": [targets.store(p) for p in family["lines"] if p["category"] == "门店权益"],
         "cards": cards,
         "cardTotal": total(cards),
-        "reserved": reserved,
-        "reservedTotal": total(reserved),
     }
 
 
@@ -336,7 +335,7 @@ def compare(a, b):
             if k not in related and not (x or y).get("transit"):
                 fields["scope"] += delta
             continue
-        if x["portion"] != y["portion"]:
+        if x["portion"] != y["portion"] or x.get("unit") != y.get("unit"):
             fields["scope"] += delta
             continue
         if not all([x["fx"], y["fx"], x["price"], y["price"]]):
@@ -385,19 +384,26 @@ def liquidity(view, plans, days=30):
     schedule = []
     unknown = []
     for p in view["lines"]:
-        cat = p["category"]
+        cat = calculation(p)
         if cat not in (*DEBT, "应收", "定存") or not D(p["value"]):
             continue
         if cat in ("定存", "应收") and (
             view["scope"] == "edu" or p["use"] != "自由" or (cat == "定存" and p.get("renew"))
         ):
             continue
-        if p["cny"] is None or not p["due"] or (cat == "应收" and not p.get("certain")):
+        # Overdue receipts may already be reflected in a verified bank balance.
+        # Keep outstanding liabilities in the forecast, but never assume an inflow.
+        if (
+            p["cny"] is None
+            or not p["due"]
+            or (cat == "应收" and not p.get("certain"))
+            or (cat not in DEBT and p["due"] < on)
+        ):
             unknown.append(p["name"])
             continue
         if p["due"] <= end:
-            factor = ONE - D(p["share"]) / 100 if cat in ("应收", "定存") and p["book"] == "main" else ONE
-            if p["book"] == "edu" and cat not in DEBT:
+            factor = ONE if cat in DEBT else free_share(p, view["scope"])
+            if not factor:
                 continue
             schedule.append(
                 dict(
@@ -411,6 +417,9 @@ def liquidity(view, plans, days=30):
     if view["scope"] != "edu":
         for p in plans:
             if not p["done"] and p["due"] <= end:
+                if p["income"] and p["due"] < on:
+                    unknown.append(p["name"])
+                    continue
                 schedule.append(
                     dict(
                         name=p["name"],

@@ -1,4 +1,4 @@
-"""Run the desktop server. No first-run enrollment, installers or cloud account."""
+"""Run the desktop server. Local account only. No installer or cloud account."""
 
 import argparse
 import os

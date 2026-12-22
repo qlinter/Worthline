@@ -1,8 +1,9 @@
 """Round-trip full native balances without turning snapshots into new holdings."""
 
-from .common import check, dec, num, today
+from .accounts import SCOPES, normalize_use
+from .common import check, dec, num, region_name, today
 from .exports import COLS, CURRENT_SHEET, SHARE_COLUMN, clean, workbook
-from .ledger import SCOPES, editable_balances, normalize_use
+from .ledger import editable_balances, option_catalogs
 
 COLUMNS = (
     *COLS[:6],
@@ -29,7 +30,7 @@ def active(book):
 def cells(p, observation, amount):
     return [
         p["name"],
-        p["category"],
+        p.get("categoryLabel", p["category"]),
         p["unit"],
         amount,
         SCOPES[p["book"]],
@@ -37,10 +38,10 @@ def cells(p, observation, amount):
         p.get("network", ""),
         observation["on"],
         p["region"],
-        p["use"],
+        p.get("useLabel", p["use"]),
         p["share"],
         p.get("due", ""),
-        p.get("custody", ""),
+        p.get("custodyLabel", p.get("custody", "")),
         p["id"],
         observation["id"],
         amount,
@@ -50,6 +51,8 @@ def cells(p, observation, amount):
 def generate(book):
     accounts = active(book)
     if not accounts:
+        options = option_catalogs(book)
+        check(options["category"], "请先在账户与资产中添加分类")
         return workbook(
             {
                 "持仓": [COLS],
@@ -61,10 +64,19 @@ def generate(book):
                     ],
                     ["金额", "填写原币全额或持有数量。负债填正数，留空跳过，0 表示零余额。"],
                     [SHARE_COLUMN, "在个人账户中填写 0 到 100 的划拨比例，不重复填写教育基金持仓。"],
+                    ["计算规则", "选填，留空沿用分类默认规则。使用系统规则原名，负债只可选未偿负债。"],
+                    ["快速赎回天数", "赎回可用余额可填 0 至 90 天，0 表示当日到账，留空表示未知。"],
+                    [
+                        "到期续存与确认收回",
+                        "到期可用余额填写是否续存，预计收回款填写是否确认收回。请同时填写到期日。",
+                    ],
                     ["核对日", "格式 YYYY-MM-DD，留空使用导入时选择的日期。"],
                 ],
             },
             template="持仓",
+            categories=tuple(x["name"] for x in options["category"].values()),
+            purposes=tuple(x["name"] for x in options["use"].values()),
+            custodies=tuple(x["name"] for x in options["custody"].values()),
         )
     return workbook(
         {
@@ -100,11 +112,14 @@ def parse(table):
         if not any(row):
             continue
         check(len(row) == len(COLUMNS), f"第 {n} 行缺少账户信息，请重新下载模板")
-        if not row[3]:
-            continue
+        if row[1] == "数字资产":
+            row[1] = "crypto"
+        row[8] = region_name(row[8])
         pid = row[-3]
         check(pid and pid not in seen, f"第 {n} 行账户编号缺失或重复，新增账户请在账户页面操作")
         seen.add(pid)
+        if not row[3]:
+            continue
         amount = dec(num(row[3], label=f"第 {n} 行余额"))
         check(row[-1] and row[-2], f"第 {n} 行缺少原始记录，请重新下载模板")
         if amount != row[-1]:
@@ -129,7 +144,7 @@ def preview_rows(book, doc):
             {
                 "name": p["name"],
                 "unit": p["unit"],
-                "category": p["category"],
+                "category": p.get("categoryLabel", p["category"]),
                 "book": p["book"],
                 "institution": p["institution"],
                 "network": p.get("network", ""),

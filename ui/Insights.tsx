@@ -217,9 +217,9 @@ function Distribution({ digital = false }: { digital?: boolean }) {
   const flagged = known.filter((r) => +r.percent >= +prefs.limit)
   return (
     <Panel
-      title={digital ? '数字资产穿透' : '资产分布'}
+      title={digital ? 'crypto 穿透' : '资产分布'}
       action={
-        <Select name={digital ? '数字资产维度' : '分布维度'} value={dim} values={options} onChange={choose} />
+        <Select name={digital ? 'crypto 维度' : '分布维度'} value={dim} values={options} onChange={choose} />
       }
     >
       {dim === '机构' && top.length > 0 && (
@@ -246,7 +246,7 @@ function Distribution({ digital = false }: { digital?: boolean }) {
         </Note>
       )}
 
-      {!rows.length && <Empty title={digital ? '暂无数字资产' : '暂无资产'} />}
+      {!rows.length && <Empty title={digital ? '暂无 crypto' : '暂无资产'} />}
       {rows.map((r) => (
         <details className="bucket" key={dim + r.name}>
           <summary>

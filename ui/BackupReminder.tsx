@@ -6,7 +6,7 @@ const age = (days: number | null) => (days === null ? '暂无记录' : !days ? '
 export function BackupReminder({ compact = false }: { compact?: boolean }) {
   const { state, open, go } = useBook()
   const b = state.backupStatus
-  const action = b.exportDue ? '导出备份' : b.verifyDue ? '验证备份' : '查看备份'
+  const action = b.exportDue ? '立即导出' : b.verifyDue ? '验证备份' : '查看备份'
   const status = !b.exported
     ? '尚无导出记录'
     : b.exportDue
@@ -16,20 +16,23 @@ export function BackupReminder({ compact = false }: { compact?: boolean }) {
         : b.verifyDue
           ? '建议重新验证'
           : '最新副本已验证'
+  const badge = <Tag kind={b.exportDue || b.verifyDue ? 'warn' : 'ok'}>{status}</Tag>
   if (compact) {
     return (
       <div className="monthSummary backupBrief">
-        <div className="grow">
+        <div className="backupInfo">
           <div className="row wrap">
-            <b>独立备份</b>
-            <Tag kind={b.exportDue || b.verifyDue ? 'warn' : 'ok'}>{status}</Tag>
+            <b>导出备份</b>
+            {badge}
           </div>
-          <small>
-            上次生成 {age(b.exportDays)} · 上次验证 {age(b.verifyDays)}
-          </small>
+          {(b.exported || b.verifyDays !== null) && (
+            <small>
+              上次导出 {age(b.exportDays)} · 上次验证 {age(b.verifyDays)}
+            </small>
+          )}
         </div>
         <button
-          className="link"
+          className="btn smallBtn"
           onClick={() =>
             b.exportDue ? open({ type: 'backup' }) : b.verifyDue ? open({ type: 'restore' }) : go('data')
           }
@@ -41,14 +44,10 @@ export function BackupReminder({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <Panel
-      className="backupReminder"
-      title="独立备份"
-      action={<Tag kind={b.exportDue || b.verifyDue ? 'warn' : 'ok'}>{status}</Tag>}
-    >
+    <Panel className="backupReminder" title="导出备份" action={badge}>
       <div className="backupDates">
         <div>
-          <small>上次创建</small>
+          <small>上次导出</small>
           <strong>{age(b.exportDays)}</strong>
           <small>{time(b.exported)}</small>
         </div>
@@ -61,7 +60,7 @@ export function BackupReminder({ compact = false }: { compact?: boolean }) {
       <div className="row wrap topSpace">
         <button className="btn primary" onClick={() => open({ type: 'backup' })}>
           <ShieldCheck size={15} />
-          创建备份
+          导出备份
         </button>
         <button className="btn" onClick={() => open({ type: 'restore' })}>
           <RotateCcw size={15} />

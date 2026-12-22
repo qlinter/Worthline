@@ -1,28 +1,23 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, CircleHelp, Search } from 'lucide-react'
-import type { Page } from './types'
+import { ChevronDown, CircleHelp, Search, Info } from 'lucide-react'
+import { pageTitles, type Page } from './types'
 import { Dialog } from './shared'
 import summaries from '../docs/使用说明.md?guide'
 
-const titles: Record<Page, string> = {
-  overview: '财务总览',
-  accounts: '账户与资产',
-  special: '专项资产',
-  checklist: '月度对账',
-  insights: '资产分析',
-  history: '历史分析',
-  activity: '重大资产变动',
-  data: '数据管理与安全',
-  markets: '行情中心',
-}
-
-export function Help({ page }: { page: Page }) {
+const titles = { ...pageTitles, data: '数据管理与安全', rules: '计算规则详解' }
+export function Help({ page, sidebar = false }: { page: Page; sidebar?: boolean }) {
   const [visible, show] = useState(false)
   return (
     <>
-      <button className="icon helpButton" title="使用说明" aria-label="使用说明" onClick={() => show(true)}>
-        <CircleHelp />
+      <button
+        className={sidebar ? 'sideHelp' : 'icon mobile helpButton'}
+        title="使用说明"
+        aria-label="使用说明"
+        onClick={() => show(true)}
+      >
+        <CircleHelp size={17} />
+        {sidebar && <span>使用说明</span>}
       </button>
       {visible && createPortal(<Guide page={page} close={() => show(false)} />, document.body)}
     </>
@@ -32,7 +27,7 @@ export function Help({ page }: { page: Page }) {
 function Guide({ page, close }: { page: Page; close: () => void }) {
   const [query, search] = useState('')
   const keyword = query.trim().toLowerCase().replaceAll('账库', '主数据')
-  const order = [page, ...(Object.keys(titles) as Page[]).filter((key) => key !== page)]
+  const order = [page, ...(Object.keys(titles) as (Page | 'rules')[]).filter((key) => key !== page)]
   const results = order
     .map((key) => {
       const title = titles[key]
@@ -80,5 +75,22 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
         </div>
       </div>
     </Dialog>
+  )
+}
+
+export function RuleHint({ name }: { name: string }) {
+  const entry = summaries[titles.rules]?.find((item) => item.name === name)
+  if (!entry) return null
+  const [short, ...more] = entry.description.split('。')
+  return (
+    <details className="ruleHint" key={name}>
+      <summary aria-label={'查看' + name + '说明'}>
+        <Info size={14} />
+        {short}
+      </summary>
+      <p>
+        {name} · {more.join('。')}
+      </p>
+    </details>
   )
 }

@@ -22,7 +22,7 @@ def account(book, name, category, amount, /, **fields):
 def test_dated_updates_with_cards_debts_and_shares(book, vault):
     with vault.change():
         card = account(book, "Card Vault", "球星卡", 30000, share=20)
-        account(book, "预留", "活期", 1000, use="球星卡专款")
+        account(book, "预留", "活期", 1000, use="受限")
         account(book, "存款", "活期", 2000, book="edu")
         account(book, "卡账单", "信用卡", 400)
         loan = account(book, "房贷", "借款", 6000)
@@ -43,7 +43,7 @@ def test_dated_updates_with_cards_debts_and_shares(book, vault):
     special = reports.special_assets(book, MAR)
     assert special["educationTotal"] == ledger.valuation(book, MAR, "edu")["net"]
     assert special["cardTotal"] == "32000.23"
-    assert special["reservedTotal"] == "1000.00"
+    assert "reservedTotal" not in special
     assert book.require("position", card["id"]) == card
     assert not book.all("metadata_history") and not book.all("event") and not book.all("change")
     with vault.change():

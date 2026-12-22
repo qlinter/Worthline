@@ -6,13 +6,16 @@ on disk. All domain changes run within Vault.change under the API mutex.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sqlite3
 import tempfile
+import time
+import unicodedata
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -20,16 +23,58 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 from . import evidence
-from .common import Issue, check, dump, stamp, today, uid
+from .common import Issue, check, dump, now, region_name, stamp, uid
 
-MAGIC = b"WORTHLINE\x01"
+LEGACY_MAGIC = b"WORTHLINE\x01"
+MAGIC = b"WORTHLINE\x02"
 MAX_SIZE = 96 * 1024 * 1024
 SCHEMA = 1
 
+# The existing daily file tracks the last saved state of the day. Fixed periods
+# are separate snapshots and never overwrite that file on a change of schedule.
+PERIOD_BACKUPS = {"hourly": "hourly", "daily": "once", "weekly": "weekly", "monthly": "monthly"}
+BACKUP_FREQUENCIES = ("rolling", "save", *PERIOD_BACKUPS, "off")
+AUTO_SUFFIXES = tuple("-" + reason + ".wlb" for reason in ("daily", "save", *PERIOD_BACKUPS.values()))
+AUTO_KEEP = 30
+AUTO_RETRY_SECONDS = 60
+AUTO_WARNING = "自动备份未完成，请检查备份位置"
+ROLLING_WARNING = "每日备份未完成，请检查备份位置"
 
-def derive(secret: str, salt: bytes) -> bytes:
-    check(isinstance(secret, str) and 8 <= len(secret) <= 256, "解锁口令须为 8–256 个字符")
-    return Argon2id(salt=salt, length=32, iterations=3, lanes=4, memory_cost=65536).derive(
+
+def period_start(moment, frequency):
+    if frequency == "hourly":
+        return moment.strftime("%Y-%m-%d-%H0000")
+    start = moment.date()
+    if frequency == "weekly":
+        start -= timedelta(days=start.weekday())
+    elif frequency == "monthly":
+        start = start.replace(day=1)
+    return start.isoformat() + "-000000"
+
+
+def login_name(value: str) -> str:
+    check(isinstance(value, str) and value, "请输入账户名")
+    name = unicodedata.normalize("NFC", value)
+    check(
+        1 <= len(name) <= 32
+        and any(c.isalnum() for c in name)
+        and all(c.isalnum() or c in "._-@" for c in name),
+        "账户名限 1–32 个字符，可用中英文、数字及 . _ - @，至少包含一个字母、汉字或数字",
+    )
+    return name
+
+
+def validate_new_password(secret):
+    # Existing accounts and v1 archives must still accept their exact original password.
+    check(isinstance(secret, str) and secret.strip() == secret, "密码首尾不要留空格")
+
+
+def derive(secret: str, salt: bytes, username: str | None) -> bytes:
+    check(isinstance(secret, str) and 8 <= len(secret) <= 256, "密码须为 8–256 个字符")
+    # Only v1 files use the original password-only derivation. The account is
+    # Argon2 associated data and is never written to a cleartext file header.
+    ad = username.encode("utf-8") if username is not None else None
+    return Argon2id(salt=salt, length=32, iterations=3, lanes=4, memory_cost=65536, ad=ad).derive(
         secret.encode("utf-8")
     )
 
@@ -41,17 +86,18 @@ def seal(image: bytes, key: bytes, salt: bytes) -> bytes:
     return header + AESGCM(key).encrypt(nonce, image, header)
 
 
-def unseal(blob: bytes, password: str):
-    check(64 < len(blob) <= MAX_SIZE and blob.startswith(MAGIC), "无法识别备份格式或版本")
+def unseal(blob: bytes, password: str, username: str | None):
+    check(64 < len(blob) <= MAX_SIZE and blob.startswith((MAGIC, LEGACY_MAGIC)), "无法识别备份格式或版本")
+    name = None if blob.startswith(LEGACY_MAGIC) else login_name(username)
     n = len(MAGIC)
     salt = blob[n : n + 16]
     nonce = blob[n + 16 : n + 28]
-    key = derive(password, salt)
+    key = derive(password, salt, name)
     try:
         image = AESGCM(key).decrypt(nonce, blob[n + 28 :], blob[: n + 28])
     except InvalidTag:
-        raise Issue("口令不正确或文件已损坏，未更改账本") from None
-    return image, key, salt
+        raise Issue("账户名或密码不正确，或文件已损坏") from None
+    return image, key, salt, name
 
 
 def atomic_write(path: Path, data: bytes):
@@ -67,11 +113,36 @@ def atomic_write(path: Path, data: bytes):
         Path(f.name).unlink(missing_ok=True)
 
 
+def write_backup(path: Path, data: bytes):
+    """Publish only verified ciphertext. A failed rolling update leaves the last copy intact."""
+    pending = path.with_name(f"pending-{uid()[:8]}-{path.name}")
+    try:
+        atomic_write(pending, data)
+        check(pending.read_bytes() == data, "备份写入校验失败，请检查存储设备", 507)
+        os.replace(pending, path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def connect():
     db = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
     db.execute("PRAGMA temp_store=MEMORY")
     db.execute("PRAGMA trusted_schema=OFF")
     return db
+
+
+def decode_record(kind, raw):
+    row = json.loads(raw)
+    # Translate schema fields only. Never rewrite saved snapshots, names or notes.
+    if kind == "position" and "region" in row:
+        row["region"] = region_name(row["region"])
+    if kind == "position" and row.get("category") == "数字资产":
+        row["category"] = "crypto"
+    if kind in ("snapshot", "estimate", "import", "checklist"):
+        for item in [*row.get("lines", []), *row.get("rows", []), *row.get("references", {}).values()]:
+            if isinstance(item, dict) and item.get("category") == "数字资产":
+                item["category"] = "crypto"
+    return row
 
 
 class Ledger:
@@ -82,7 +153,7 @@ class Ledger:
 
     def get(self, kind, key, default=None):
         row = self.db.execute("SELECT body FROM records WHERE kind=? AND k=?", (kind, key)).fetchone()
-        return json.loads(row[0]) if row else default
+        return decode_record(kind, row[0]) if row else default
 
     def require(self, kind, key):
         item = self.get(kind, key)
@@ -91,7 +162,7 @@ class Ledger:
 
     def all(self, kind):
         rows = self.db.execute("SELECT body FROM records WHERE kind=? ORDER BY rowid", (kind,))
-        return [json.loads(row[0]) for row in rows]
+        return [decode_record(kind, row[0]) for row in rows]
 
     def put(self, kind, data, *, key=None):
         k = key or data.get("id") or uid()
@@ -132,26 +203,34 @@ class Ledger:
 
 
 class Vault:
-    def __init__(self, root: Path | None, db: sqlite3.Connection, key: bytes, salt: bytes):
+    def __init__(
+        self, root: Path | None, db: sqlite3.Connection, key: bytes, salt: bytes, username: str | None
+    ):
+        self.username = username
+        self.saved_digest: bytes | None = None
         self.root, self.key, self.salt = root, key, salt
         self.location = None
         self.backup_folder = None
         self.backup_tag = ""
         self.ledger = Ledger(db)
         self.warning = ""
-        self.last_daily = ""
-        self.last_daily_rev = -1
+        self.backup_frequency = "rolling"
+        self.last_period = ""
+        self.backup_retry_at = 0.0
 
     @property
     def path(self):
         return self.location or (self.root / "worthline.wlv" if self.root else None)
 
     @classmethod
-    def create(cls, root: Path | None, password=""):
+    def create(cls, root: Path | None, password="", username=None):
         if root:
             check(not (root / "worthline.wlv").exists(), "已有账本，请直接解锁", 409)
         salt = os.urandom(16)
-        key = derive(password, salt) if root else os.urandom(32)
+        name = login_name(username) if root else "demo"
+        if root:
+            validate_new_password(password)
+        key = derive(password, salt, name) if root else os.urandom(32)
         db = connect()
         db.executescript("""
             CREATE TABLE records(kind TEXT NOT NULL, k TEXT NOT NULL, body TEXT NOT NULL,
@@ -160,13 +239,17 @@ class Vault:
             INSERT INTO revision VALUES(0);
             PRAGMA user_version=1;
         """)
-        vault = cls(root, db, key, salt)
-        vault.persist()
+        vault = cls(root, db, key, salt, name)
+        try:
+            vault.persist(creating=True)
+        except BaseException:
+            vault.close()
+            raise
         return vault
 
     @classmethod
-    def load(cls, root: Path | None, blob: bytes, password: str):
-        image, key, salt = unseal(blob, password)
+    def load(cls, root: Path | None, blob: bytes, password: str, username=None):
+        image, key, salt, name = unseal(blob, password, username)
         db = connect()
         try:
             db.deserialize(image)
@@ -189,26 +272,69 @@ class Vault:
         except (sqlite3.DatabaseError, KeyError, TypeError, ValueError):
             db.close()
             raise Issue("备份未通过校验，原账本未改变") from None
-        return cls(root, db, key, salt)
+        vault = cls(root, db, key, salt, name)
+        vault.saved_digest = hashlib.sha256(blob).digest()
+        return vault
+
+    def bind_login(self, username, password):
+        """Run only on an independently opened, password-verified legacy candidate."""
+        check(self.username is None, "此账本已有登录账户", 409)
+        self.set_copy_login(username, password)
+
+    def set_copy_login(self, username, password):
+        """Assign credentials to a verified backup copy before publishing it."""
+        check(self.root is None or self.username is None, "不能重新绑定现有账本", 409)
+        name = login_name(username)
+        salt = os.urandom(16)
+        key = derive(password, salt, name)
+        image = self.ledger.db.serialize()
+        blob = seal(image, key, salt)
+        check(unseal(blob, password, name)[0] == image, "升级校验失败，原账本未改变", 507)
+        self.key, self.salt, self.username = key, salt, name
 
     def close(self):
         self.ledger.db.close()
         self.key = b""
+        self.username = None
 
-    def bytes(self, password=None):
+    def bytes(self, password=None, *, image=None):
+        check(self.username is not None, "请先为旧账本设置登录账户")
+        if password is not None:
+            validate_new_password(password)
         salt = self.salt if password is None else os.urandom(16)
-        key = self.key if password is None else derive(password, salt)
-        return seal(self.ledger.db.serialize(), key, salt)
+        key = self.key if password is None else derive(password, salt, self.username)
+        return seal(self.ledger.db.serialize() if image is None else image, key, salt)
 
-    def persist(self):
+    def persist(self, *, creating=False, replacing: Vault | None = None):
         if self.path:
-            if self.location:
+            if creating:
                 check(
-                    self.path.is_file() and self.path.resolve() == self.path.absolute(),
+                    not self.path.exists() and not self.path.is_symlink(),
+                    "该位置已有账本，请重新打开",
+                    409,
+                )
+            else:
+                check(
+                    self.path.is_file()
+                    and not self.path.is_symlink()
+                    and (not self.location or self.path.resolve() == self.path.absolute()),
                     "主数据文件不可用，请检查存储设备后重试",
                     507,
                 )
-            atomic_write(self.path, self.bytes())
+                # A synced file may have the same revision and credentials as the
+                # open book. Check the last encrypted image, including on restore.
+                expected = (replacing or self).saved_digest
+                with self.path.open("rb") as current:
+                    check(
+                        self.path.stat().st_size <= MAX_SIZE
+                        and hashlib.file_digest(current, "sha256").digest() == expected,
+                        "磁盘上的账本已变化，未覆盖文件。请锁定后重新解锁",
+                        409,
+                    )
+            payload = self.bytes()
+            digest = hashlib.sha256(payload).digest()
+            atomic_write(self.path, payload)
+            self.saved_digest = digest
 
     @property
     def backup_dir(self):
@@ -222,7 +348,7 @@ class Vault:
         pattern = re.compile(
             r"\d{4}-\d\d-\d\d-(?:\d{6}-[a-f0-9]{6}-)?"
             + tag
-            + r"(?:daily|manual|independent|report|before-restore|before-move|import|undo)\.wlb"
+            + r"(?:daily|hourly|once|weekly|monthly|save|manual|independent|export|report|before-restore|before-move|before-account|import|undo)\.wlb"
         )
         try:
             if not folder.is_dir() or folder.resolve() != folder.absolute():
@@ -242,38 +368,81 @@ class Vault:
         check(path.resolve() == path.absolute() and path.stat().st_size <= MAX_SIZE, "备份路径或文件异常")
         return path.read_bytes()
 
-    def backup(self, reason, *, blob=None):
-        if not self.root:
-            return
+    def _backup_folder(self):
         folder = self.backup_dir
         if self.backup_tag:
             check(folder.is_dir(), "备份位置不可用，请检查存储设备")
         check(folder.resolve() == folder.absolute(), "请选择实际文件夹")
-        tag = self.backup_tag
-        if reason == "daily":
-            if self.last_daily == today() and self.last_daily_rev == self.ledger.rev:
-                return
-            name = today() + "-" + tag + "daily.wlb"
-            if self.last_daily_rev >= 0 or not (folder / name).exists():
-                atomic_write(folder / name, self.bytes())
-            self.last_daily = today()
-            self.last_daily_rev = self.ledger.rev
-            daily = [
-                p
-                for p in folder.glob("????-??-??-" + tag + "daily.wlb")
-                if re.fullmatch(r"\d{4}-\d\d-\d\d-" + tag + r"daily\.wlb", p.name)
-                and not p.is_symlink()
-                and p.is_file()
-            ]
-            for p in sorted(daily, reverse=True)[30:]:
-                p.unlink(missing_ok=True)
+        return folder
+
+    def clear_backup_retry(self):
+        self.backup_retry_at = 0.0
+        if self.warning in (AUTO_WARNING, ROLLING_WARNING):
+            self.warning = ""
+
+    def try_automatic(self, *, saved=False):
+        # The active session retries the latest committed image, never a stale in-memory copy.
+        try:
+            self.automatic(saved=saved or bool(self.backup_retry_at))
+        except (Issue, OSError):
+            self.backup_retry_at = time.monotonic() + AUTO_RETRY_SECONDS
+            if not self.warning or self.warning in (AUTO_WARNING, ROLLING_WARNING):
+                self.warning = ROLLING_WARNING if self.backup_frequency == "rolling" else AUTO_WARNING
         else:
-            name = datetime.now().strftime("%Y-%m-%d-%H%M%S-") + uid()[:6] + "-" + tag + reason + ".wlb"
-            data = self.bytes() if blob is None else blob
-            atomic_write(folder / name, data)
-            if blob is not None or reason == "manual":
-                check((folder / name).read_bytes() == data, "备份写入校验失败，请检查存储设备", 507)
-            return name
+            self.clear_backup_retry()
+
+    def automatic(self, *, saved=False):
+        """Called on unlock, period changes and committed user edits. Never on a timer while locked."""
+        frequency = self.backup_frequency
+        if not self.root or frequency == "off" or (frequency == "save" and not saved):
+            return
+        moment = now()
+        start = period_start(moment, frequency)
+        # The cache belongs only to this vault, location and schedule. The filename
+        # check below also keeps a fixed period idempotent across process restarts.
+        folder = self._backup_folder()
+        first = self.last_period != start
+        if frequency == "rolling":
+            path = folder / (start[:10] + "-" + self.backup_tag + "daily.wlb")
+            if saved or (first and not path.exists()):
+                write_backup(path, self.bytes())
+        elif frequency == "save":
+            self.backup("save", moment=moment)
+        elif first:
+            reason = PERIOD_BACKUPS[frequency]
+            suffix = "-" + reason + ".wlb"
+            end = moment.strftime("%Y-%m-%d-%H%M%S")
+            if not any(n.endswith(suffix) and start <= n[:17] <= end for n in self.backups()):
+                self.backup(reason, moment=moment)
+        if first or frequency == "save":
+            # backups() filters out foreign profile tags and symbolic links.
+            copies = [name for name in self.backups() if name.endswith(AUTO_SUFFIXES)]
+            for name in copies[AUTO_KEEP:]:
+                (folder / name).unlink(missing_ok=True)
+            self.last_period = start
+
+    def backup(self, reason, *, blob=None, moment=None, destination=None, identifier=None):
+        if not self.root:
+            return
+        tag = self.backup_tag
+        if destination is None:
+            folder = self._backup_folder()
+        else:
+            check(
+                reason == "export"
+                and identifier
+                and destination.is_dir()
+                and destination.resolve() == destination.absolute(),
+                "导出位置不可用，请重新选择本机文件夹",
+            )
+            folder = destination
+            if destination != self.backup_dir:
+                tag = identifier + "-"
+        when = (moment or now()).strftime("%Y-%m-%d-%H%M%S-")
+        name = when + uid()[:6] + "-" + tag + reason + ".wlb"
+        data = self.bytes() if blob is None else blob
+        write_backup(folder / name, data)
+        return name
 
     @contextmanager
     def change(self, action="", *, rev=None, before="", after="", background=False):
@@ -298,11 +467,10 @@ class Vault:
             else:
                 book.db.deserialize(image)
             raise
-        try:
-            if after:
+        if after:
+            try:
                 self.backup(after)
-            self.backup("daily")
-            if not background and after:
-                self.warning = ""
-        except (OSError, Issue):
-            self.warning = "数据已保存，但自动备份未完成。请检查磁盘空间并重新备份。"
+            except (OSError, Issue):
+                self.warning = "数据已保存，但月报备份未完成。请检查备份位置并重新备份。"
+        if not background:
+            self.try_automatic(saved=True)

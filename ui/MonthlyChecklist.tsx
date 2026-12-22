@@ -26,6 +26,7 @@ export type Account = {
   name: string
   book: 'main' | 'edu'
   category: string
+  categoryLabel?: string
   unit: string
   share: string
   institution: string
@@ -46,7 +47,13 @@ type Packet = {
 }
 
 function accountLabel(r: Account) {
-  return [scopes[r.book], r.category, r.institution, r.network, +r.share > 0 ? '划拨 ' + r.share + '%' : '']
+  return [
+    scopes[r.book],
+    r.categoryLabel || r.category,
+    r.institution,
+    r.network,
+    +r.share > 0 ? '划拨 ' + r.share + '%' : '',
+  ]
     .filter(Boolean)
     .join(' · ')
 }
@@ -84,7 +91,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
         (filter === 'selected' && items[r.id]) ||
         (filter === 'debt' && r.debt) ||
         filter === r.book) &&
-      [r.name, r.category, r.unit, r.institution, r.network]
+      [r.name, r.categoryLabel || r.category, r.unit, r.institution, r.network]
         .join(' ')
         .toLowerCase()
         .includes(query.trim().toLowerCase()),

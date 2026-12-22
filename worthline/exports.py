@@ -7,9 +7,21 @@ from io import BytesIO, StringIO
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from .ledger import CATEGORIES, SCOPES, UNITS, USES, normalize_use
+from .accounts import (
+    BUILTINS,
+    CATEGORIES,
+    CUSTODIES,
+    RULES,
+    SCOPES,
+    UNITS,
+    calculation,
+    normalize_use,
+    redemption,
+)
+from .common import REGIONS, region_name
 
 # Shared by blank templates, imported holdings and valuation exports.
 SHARE_COLUMN = "教育基金比例"
@@ -27,6 +39,11 @@ COLS = (
     "备注",
     "核对日",
     "网络",
+    "托管方式",
+    "计算规则",
+    "快速赎回天数",
+    "到期续存",
+    "确认收回",
 )
 CURRENT_SHEET = "当前账户"
 
@@ -50,7 +67,9 @@ def csv_bytes(rows):
     return out.getvalue().encode("utf-8-sig")
 
 
-def workbook(tables, *, template=None):
+def workbook(
+    tables, *, template=None, categories=CATEGORIES, purposes=BUILTINS["use"], custodies=CUSTODIES
+):
     wb = Workbook()
     wb.remove(wb.active)
     for name, rows in tables.items():
@@ -71,13 +90,13 @@ def workbook(tables, *, template=None):
         ws.freeze_panes = "B2"
         ws.auto_filter.ref = ws.dimensions
     if template:
-        _format_template(wb, template)
+        _format_template(wb, template, categories, purposes, custodies)
     data = BytesIO()
     wb.save(data)
     return data.getvalue()
 
 
-def _format_template(wb, name):
+def _format_template(wb, name, categories, purposes, custodies):
     ws = wb[name]
     current = name == CURRENT_SHEET
     wb["填写说明"].column_dimensions["B"].width = 99 if current else 104
@@ -92,14 +111,41 @@ def _format_template(wb, name):
             ws.column_dimensions[col].hidden = True
         return
 
+    custom = {
+        "B": (CATEGORIES, "Z", "WorthlineCategories"),
+        "H": (BUILTINS["use"], "Y", "WorthlinePurposes"),
+        "N": (CUSTODIES, "X", "WorthlineCustodies"),
+    }
     for c, choices in (
-        ("B", CATEGORIES),
+        ("B", categories),
         ("C", UNITS),
         ("E", (SCOPES["main"], SCOPES["edu"])),
-        ("G", ("境内", "境外", "其他")),
-        ("H", tuple(s for s in USES if s != "在途")),
+        ("G", REGIONS),
+        ("H", purposes),
+        ("N", custodies),
+        ("O", tuple(RULES["category"].values())),
+        ("Q", ("是", "否")),
+        ("R", ("是", "否")),
     ):
-        v = DataValidation(type="list", formula1='"' + ",".join(choices) + '"', allow_blank=True)
+        # Reading an absent cell creates an empty header on older, shorter templates.
+        if (
+            ord(c) - ord("A") >= ws.max_column
+            or not choices
+            or ws[c + "1"].value != COLS[ord(c) - ord("A")]
+        ):
+            continue
+        if c in custom and tuple(choices) != custom[c][0]:
+            # A named range supports commas, quotes and lists over 255 characters.
+            _, column, formula = custom[c]
+            guide = wb["填写说明"]
+            guide.column_dimensions[column].hidden = True
+            for i, value in enumerate(choices, 1):
+                guide[column + str(i)] = clean(value)
+            col = "$" + column + "$"
+            wb.defined_names.add(DefinedName(formula, attr_text=f"'填写说明'!{col}1:{col}{len(choices)}"))
+        else:
+            formula = '"' + ",".join(choices) + '"'
+        v = DataValidation(type="list", formula1=formula, allow_blank=True)
         v.showErrorMessage = True
         v.error = "请从列表选择"
         ws.add_data_validation(v)
@@ -151,21 +197,28 @@ def tables(view, events, masked, *, changes=()):
     for i, p in enumerate(view["lines"], 1):
         name = "账户 " + str(i) if masked else p["name"]
         names[p["id"]] = name
+        rule = calculation(p)
+        days = redemption(p) if rule == "理财" else None
         rows.append(
             [
                 name,
-                p["category"],
+                p["category"] if masked else p.get("categoryLabel", p["category"]),
                 p["unit"],
                 private(p["value"]),
                 SCOPES[p["book"]],
                 private(p["institution"]),
-                p["region"],
-                normalize_use(p)["use"],
+                region_name(p["region"]),
+                normalize_use(p)["use"] if masked else p.get("useLabel", normalize_use(p)["use"]),
                 private(p["share"]),
                 private(p["due"]),
                 private(p["note"]),
                 view["on"],
                 private(p.get("network", "")),
+                private(p.get("custodyLabel", p.get("custody", ""))),
+                "" if masked else RULES["category"][rule],
+                "" if masked or days is None else str(days),
+                "" if masked or rule != "定存" else ("是" if p.get("renew") else "否"),
+                "" if masked or rule != "应收" else ("是" if p.get("certain") else "否"),
                 private(p["cny"]),
                 p["checked"],
                 "、".join(p["required"]),

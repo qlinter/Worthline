@@ -1,0 +1,281 @@
+/* Consistent rhythm across native controls, tables and account editors. */
+input,
+select,
+textarea,
+button,
+time,
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.formGrid > .field {
+  min-width: 0;
+  align-self: start;
+}
+.formGrid > .field > span:first-child {
+  min-height: 1.6em;
+  display: flex;
+  align-items: center;
+}
+.formGrid > .field > :is(select, input) {
+  height: 42px;
+}
+.formGrid > .field > input[inputmode='decimal'] {
+  text-align: right;
+}
+.accountTable td:nth-child(2) .tag {
+  max-width: 10em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.accountTable :is(th, td).status {
+  text-align: center;
+}
+.correction {
+  background: var(--warning-bg);
+  color: var(--warning);
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin-top: 16px;
+  align-items: flex-start;
+}
+.correction input {
+  flex: none;
+  margin-top: 4px;
+}
+@media (max-width: 680px) {
+  .accountList .panelHead {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .accountList .panelHead .seg {
+    width: 100%;
+  }
+  .accountList .panelHead .seg button {
+    flex: 1;
+  }
+}
+
+.accountEditor .currentBalance {
+  margin-bottom: 16px;
+  padding-top: 0;
+  font-size: 13px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.accountEditor .currentBalance span {
+  color: var(--muted);
+}
+.accountEditor .currentBalance b {
+  font-size: 16px;
+}
+.accountEditor > .actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: 14px 4px;
+  box-shadow: 0 24px 0 var(--surface);
+}
+.accountEditor .field {
+  scroll-margin-block: 16px 82px;
+}
+.accountEditor .correction {
+  scroll-margin-bottom: 86px;
+}
+.dialogBody:has(.accountEditor) {
+  scroll-padding-bottom: 78px;
+}
+@media (min-width: 981px) {
+  .accountTable td:last-child,
+  .accountTable th:last-child {
+    width: 74px;
+  }
+  .accountTable td:nth-child(2) {
+    width: 12%;
+  }
+  .accountTable .status {
+    width: 96px;
+  }
+  .accountTable .date {
+    width: 114px;
+  }
+}
+.accountActions .btn {
+  min-height: 40px;
+  gap: 7px;
+}
+.optionEditor > .seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  margin-bottom: 20px;
+}
+.optionEditor > .seg button {
+  justify-content: center;
+  min-height: 34px;
+  padding-inline: 4px;
+}
+.optionFieldHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.optionFieldHead small,
+.optionFieldHead .link {
+  font-size: 12px;
+  font-weight: 500;
+}
+.optionFieldHead .link {
+  line-height: 1.5;
+}
+.optionFieldHead .link svg {
+  width: 13px;
+  height: 13px;
+}
+.optionFieldHead .link:disabled {
+  color: var(--muted);
+  text-decoration: none;
+}
+.optionEditor select:disabled {
+  opacity: 1;
+  color: var(--sub);
+  background-color: var(--panel-faint);
+  cursor: default;
+}
+.optionEditor .actions > .negative {
+  margin-right: auto;
+  min-height: 36px;
+}
+.optionDelete .scrollList .pair small {
+  flex: none;
+}
+@media (max-width: 680px) {
+  .accountActions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1.2fr 1fr;
+    gap: 6px;
+  }
+  .pageHead .accountActions .btn {
+    padding-inline: 5px;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+    min-height: 38px;
+  }
+}
+@media (max-width: 440px) {
+  .pageHead .accountActions .btn svg {
+    display: none;
+  }
+  .optionEditor .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 7px;
+  }
+  .optionEditor .actions .btn {
+    min-width: 0;
+    padding-inline: 10px;
+  }
+  .optionEditor .actions .btn[type='button'] {
+    grid-column: 2;
+  }
+  .optionEditor .actions .negative svg {
+    display: none;
+  }
+}
+@media (max-width: 355px) {
+  .optionEditor .actions .btn {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+  .optionEditor .actions > .negative {
+    font-size: 12px;
+  }
+}
+
+.folderPath {
+  margin: 12px 0 8px;
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.folderEntries {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: auto;
+  height: min(36vh, 300px);
+  padding: 5px;
+}
+.folderEntries button {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  text-align: left;
+  width: 100%;
+  overflow-wrap: anywhere;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.folderEntries button svg {
+  color: var(--accent);
+  flex: none;
+}
+.folderEntries button:hover {
+  background: var(--soft);
+}
+.folderEntries p {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.maturityFields > .check {
+  align-self: end;
+  min-height: 42px;
+  margin: 0;
+}
+@media (max-width: 680px) {
+  .maturityFields {
+    row-gap: 2px;
+  }
+}
+.ruleHint {
+  margin: 0;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ruleHint summary {
+  font-size: inherit;
+  margin: 0;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 400;
+}
+.ruleHint svg {
+  flex: none;
+}
+.ruleHint[open] > summary {
+  margin-bottom: 0;
+}
+.ruleHint p {
+  margin: 6px 0 0;
+  font-size: inherit;
+  line-height: 1.6;
+}
+
+.accountEditor .debtRule {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}

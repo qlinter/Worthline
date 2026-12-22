@@ -1,4 +1,4 @@
-"""Single-user session, quote worker and idle-lock lifecycle."""
+"""Independent local profiles, one active session, quote worker and idle lock."""
 
 from __future__ import annotations
 
@@ -9,13 +9,15 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
 from . import demo, markets, pricing, reports
-from .common import Issue, check, today, uid
-from .locations import LocalSettings
-from .store import MAX_SIZE, Vault
+from .common import Issue, check, now, today, uid
+from .locations import CONFIG, LocalSettings
+from .profiles import Profiles
+from .store import LEGACY_MAGIC, MAX_SIZE, Vault, login_name
 
 IDLE = 15 * 60
 DEFAULTS = {"auto": True, "goal": ""}
@@ -29,11 +31,15 @@ class Runtime:
     def __init__(self, root: Path, offline=False):
         self.root = root.absolute()
         self.storage_error = ""
+        self.profiles = None
+        self.storage = LocalSettings(self.root)
         try:
-            self.storage = LocalSettings.read(self.root)
+            self.profiles = Profiles.read(self.root)
+            if not self.profiles:
+                # An unindexed installation may already have a relocated book.
+                self.storage = LocalSettings.read(self.root)
         except Issue as exc:
             self.storage_error = exc.message
-            self.storage = LocalSettings(self.root)
         self.offline = offline
         self.lock = threading.RLock()
         self.stop = threading.Event()
@@ -52,6 +58,7 @@ class Runtime:
         self.history = deque()
         self.message = ""
         self.last_day = today()
+        self.last_hour = now().hour
         self.market_rev = 0
 
     @property
@@ -60,7 +67,10 @@ class Runtime:
 
     @property
     def has_book(self):
-        return bool(self.storage.ledger) or self.path.is_file()
+        return (
+            bool(self.profiles or self.storage.ledger or (self.vault and self.vault.root))
+            or self.path.is_file()
+        )
 
     @property
     def idle_limit(self):
@@ -71,6 +81,9 @@ class Runtime:
         target = data.get("target")
         if target == "idle":
             self.storage = self.storage.set_idle(data.get("minutes"))
+        elif target == "frequency":
+            self.storage = self.storage.set_frequency(self.vault, data.get("frequency"))
+            self.vault.try_automatic()
         elif target == "backup":
             self.storage = self.storage.set_backup(self.vault, data.get("folder"))
         elif target == "ledger":
@@ -104,12 +117,19 @@ class Runtime:
             self.expire()
             if not self.vault:
                 return
-            if self.last_day != today():
-                self.last_day = today()
-                try:
-                    self.vault.backup("daily")
-                except (Issue, OSError):
-                    self.vault.warning = "每日备份未完成，请检查备份位置并重新备份"
+            moment = now()
+            day_changed = self.last_day != moment.date().isoformat()
+            hour_changed = self.last_hour != moment.hour
+            self.last_hour = moment.hour
+            retry = self.vault.backup_retry_at
+            if (
+                day_changed
+                or (hour_changed and self.vault.backup_frequency == "hourly")
+                or (retry and time.monotonic() >= retry)
+            ):
+                self.vault.try_automatic()
+            if day_changed:
+                self.last_day = moment.date().isoformat()
                 self.queue_recent()
             if not self.offline and settings(self.vault.ledger)["auto"]:
                 for group in ("fx", "coin"):
@@ -125,6 +145,8 @@ class Runtime:
         if self.vault:
             self.vault.close()
         self.vault = None
+        if self.profiles:
+            self.storage = LocalSettings(self.root)
         self.token = None
         self.running.clear()
         self.history.clear()
@@ -143,54 +165,134 @@ class Runtime:
         )
         return self.vault
 
-    def attach(self, vault):
+    def attach(self, vault, storage=None):
+        check(vault.username is not None, "请先为旧账本设置登录账户")
         self.end()
         self.vault = vault
+        if storage is not None:
+            self.storage = storage
         self.storage.apply(vault)
         self.token = secrets.token_urlsafe(32)
         self.idle = self.last_seen = time.monotonic()
         self.last_day = today()
-        self.failures = 0
-        try:
-            vault.backup("daily")
-        except (Issue, OSError):
-            vault.warning = "无法写入自动备份位置"
+        self.last_hour = now().hour
+        if vault.root:
+            self.failures = 0
+        self.vault.try_automatic()
         self.queue_recent()
         return {"token": self.token, "demo": not vault.root}
 
+    @property
+    def needs_account(self):
+        """Only disclose whether upgrading is required, never the login name."""
+        if self.profiles or self.storage_error or not self.path.is_file() or self.path.is_symlink():
+            return False
+        try:
+            with self.path.open("rb") as source:
+                return source.read(len(LEGACY_MAGIC)) == LEGACY_MAGIC
+        except OSError:
+            return False
+
+    def register_first(self, vault):
+        # The vault is already durable. Even on a full disk, the original
+        # sign-in must still work and can retry indexing at the next unlock.
+        try:
+            self.profiles = Profiles.register(self.root, vault.username)
+            if not (self.root / CONFIG).exists():
+                return replace(self.storage, identifier=self.profiles.identifier(vault.username))
+        except (Issue, OSError):
+            vault.warning = "账本可用，暂时无法新增账户。请检查数据目录后重新登录。"
+        return self.storage
+
+    def allow_new(self):
+        self.expire()
+        check(not self.storage_error, self.storage_error)
+        check(not self.vault or not self.vault.root, "请先锁定正在使用的账本", 409)
+        check(self.profiles or not self.has_book, "请先登录原账本一次，再切换账户", 409)
+
+    def new_account(self, username, password, candidate=None):
+        self.allow_new()
+        vault = candidate
+
+        def create(home):
+            if candidate is None:
+                return Vault.create(home, password, username)
+            candidate.root = home
+            candidate.persist(creating=True)
+            return candidate
+
+        try:
+            if self.profiles:
+                with self.profiles.new_home(username) as temporary:
+                    vault = create(temporary)
+                home = self.profiles.home(username)
+                vault.root = home
+                storage = LocalSettings(home, identifier=self.profiles.identifier(username))
+            else:
+                vault = create(self.root)
+                storage = self.register_first(vault)
+            return self.attach(vault, storage)
+        finally:
+            if candidate is None and vault and self.vault is not vault:
+                vault.close()
+
     def auth(self, data):
+        self.expire()
         check(not self.storage_error, self.storage_error)
         action = data.get("action")
-        if action != "demo" and self.storage.ledger:
-            check(
-                self.path.is_file() and self.path.resolve() == self.path.absolute(),
-                "找不到已设置的主数据文件，请连接原存储设备后重试。未创建新账本。",
-                409,
-            )
-            check(action == "unlock", "已有账本，请直接解锁", 409)
         if action == "demo":
             check(not self.vault or self.vault.root is None, "请先锁定当前账本", 409)
             v = Vault.create(None)
             demo.seed(v)
             return self.attach(v)
         self.throttle()
+        username = login_name(data.get("username"))
         password = data.get("password", "")
         if action == "create":
-            check(
-                isinstance(password, str) and password.strip() == password and len(password) >= 8,
-                "请使用至少 8 位口令，首尾不要留空格",
-            )
-            v = Vault.create(self.root, password)
-        else:
-            check(action == "unlock" and self.path.is_file(), "未找到账本")
-            check(self.path.stat().st_size <= MAX_SIZE, "账本超过可加载大小")
-            try:
-                v = Vault.load(self.root, self.path.read_bytes(), password)
-            except Issue:
-                self.failures += 1
-                self.last_failure = time.monotonic()
-                raise
-        return self.attach(v)
+            return self.new_account(username, password)
+        check(action in ("unlock", "bind"), "登录操作无效")
+        check(not self.profiles or action != "bind", "账本登录方式已变化，请刷新页面", 409)
+        if self.vault and self.vault.root:
+            check(username == self.vault.username, "请先锁定正在使用的账本", 409)
+
+        storage = self.storage
+        if self.profiles:
+            home = self.profiles.home(username)
+            if not home.exists():
+                self.failed()
+                raise Issue("账户名或密码不正确，或文件已损坏")
+            storage = LocalSettings.read(home, default_id=self.profiles.identifier(username))
+        path = storage.path
+        check(
+            path.is_file()
+            and not path.is_symlink()
+            and (not storage.ledger or path.resolve() == path.absolute()),
+            "找不到已设置的主数据文件，请连接原存储设备后重试。未创建新账本。",
+            409,
+        )
+        check(path.stat().st_size <= MAX_SIZE, "账本超过可加载大小")
+        blob = path.read_bytes()
+        upgrading = blob.startswith(LEGACY_MAGIC)
+        check(upgrading == (action == "bind"), "账本登录方式已变化，请刷新页面", 409)
+        v = self.inspect(blob, password, username)
+        try:
+            v.root = storage.home
+            if upgrading:
+                storage.apply(v)
+                v.bind_login(username, password)
+                # Keep the exact encrypted original, even when a custom location is in use.
+                v.backup("before-account", blob=blob)
+                v.persist()
+            if not self.profiles:
+                storage = self.register_first(v)
+            return self.attach(v, storage)
+        finally:
+            if self.vault is not v:
+                v.close()
+
+    def failed(self):
+        self.last_failure = time.monotonic()
+        self.failures += 1
 
     def throttle(self):
         check(
@@ -200,26 +302,25 @@ class Runtime:
             429,
         )
 
-    def inspect(self, blob, password):
+    def inspect(self, blob, password, username):
         self.throttle()
         try:
-            candidate = Vault.load(None, blob, password)
+            return Vault.load(None, blob, password, username)
         except Issue:
-            self.last_failure = time.monotonic()
-            self.failures += 1
+            self.failed()
             raise
-        return candidate
 
-    def restore(self, candidate, token, confirm):
-        check(confirm == "恢复", "请填写「恢复」确认操作")
-        if self.has_book:
-            vault = self.require(token)
-            check(vault.root, "请先解锁正式账本")
-            vault.backup("before-restore")
-        candidate.root = self.root
+    def restore_current(self, candidate, token):
+        current = self.require(token)
+        check(current.root and candidate.username == current.username, "只能恢复当前登录账户的备份", 409)
+        current.backup("before-restore")
+        # The portable file can have its own password. Restore its records,
+        # preserving the signed-in user's credentials and device settings.
+        candidate.key, candidate.salt = current.key, current.salt
+        candidate.root = current.root
         self.storage.apply(candidate)
-        candidate.persist()
-        return self.attach(candidate)
+        candidate.persist(replacing=current)
+        return self.attach(candidate, self.storage)
 
     def queue_recent(self):
         b = self.vault.ledger

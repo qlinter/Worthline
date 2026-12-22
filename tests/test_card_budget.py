@@ -90,7 +90,7 @@ def test_independent_of_balances_reports_projections_and_old_budget(book, vault)
         book.put("settings", {"budget": "35000"}, key="app")
         for name, cat, value, use in [
             ("Card Vault", "球星卡", 30000, "自由"),
-            ("专款", "活期", 2000, "球星卡专款"),
+            ("专款", "活期", 2000, "受限"),
             ("应还", "信用卡", 1000, "自由"),
         ]:
             ledger.position(book, dict(on=END, unit="CNY", name=name, category=cat, value=value, use=use))
@@ -119,7 +119,7 @@ def test_independent_of_balances_reports_projections_and_old_budget(book, vault)
         cards.save(book, dict(month="2025-01", budget="10", spent="32.17", note="=消费明细"))
     assert financial_state() == before
     blob = vault.bytes("independent-backup")
-    restored = Vault.load(None, blob, "independent-backup")
+    restored = Vault.load(None, blob, "independent-backup", vault.username)
     try:
         assert restored.ledger.counts()["card_budget"] == 1
         assert cards.summary(restored.ledger, END) == cards.summary(book, END)

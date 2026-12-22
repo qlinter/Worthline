@@ -4,29 +4,24 @@ import json
 from time import monotonic
 
 import pytest
-from fastapi.testclient import TestClient
+from local_api import client, sign_in
 
 from worthline import backup_status, reports, store
-from worthline.api import create_app
 from worthline.common import Issue, today
 from worthline.runtime import IDLE
 
+USER = "本机-test"
 PW = "only-for-testing-2026"
-URL = "http://127.0.0.1:8765"
-H = {"X-Worthline": "local"}
 
 
 @pytest.fixture
 def http(tmp_path):
-    with TestClient(create_app(tmp_path, offline=True), base_url=URL, headers=H) as client:
-        yield client
+    with client(tmp_path) as session:
+        yield session
 
 
 def create(http):
-    res = http.post("/api/auth", json={"action": "create", "password": PW})
-    assert res.status_code == 200
-    http.headers.update({"Authorization": "Bearer " + res.json()["token"]})
-    return res.json()["token"]
+    return sign_in(http, USER, PW)
 
 
 def put(http):
@@ -100,12 +95,14 @@ def test_t22_encrypted_recovery_damaged_and_wrong_secret(http, tmp_path):
     alternate = "unrelated-test-password"
     blob = http.post("/api/backup", json={"password": alternate}).content
     with pytest.raises(Issue):
-        store.Vault.load(None, blob, PW)
+        store.Vault.load(None, blob, PW, USER)
 
     def restore(data, confirm=""):
         return http.post(
             "/api/restore",
-            content=json.dumps({"password": alternate, "confirm": confirm}).encode() + b"\n" + data,
+            content=json.dumps({"username": USER, "password": alternate, "confirm": confirm}).encode()
+            + b"\n"
+            + data,
         )
 
     old = (tmp_path / "worthline.wlv").read_bytes()
@@ -113,10 +110,12 @@ def test_t22_encrypted_recovery_damaged_and_wrong_secret(http, tmp_path):
     assert (tmp_path / "worthline.wlv").read_bytes() == old
     assert restore(blob).json()["counts"]["position"] == 1
     newdir = tmp_path / "separate"
-    with TestClient(create_app(newdir, offline=True), base_url=URL, headers=H) as target:
+    with client(newdir) as target:
         res = target.post(
             "/api/restore",
-            content=json.dumps({"password": alternate, "confirm": "恢复"}).encode() + b"\n" + blob,
+            content=json.dumps({"username": USER, "password": alternate, "confirm": "恢复"}).encode()
+            + b"\n"
+            + blob,
         )
         assert res.status_code == 200
         target.headers.update({"Authorization": "Bearer " + res.json()["token"]})
@@ -127,7 +126,7 @@ def test_t22_encrypted_recovery_damaged_and_wrong_secret(http, tmp_path):
 
 
 def test_t22_transaction_rollback_on_disk_failure(tmp_path, monkeypatch):
-    v = store.Vault.create(tmp_path, PW)
+    v = store.Vault.create(tmp_path, PW, USER)
     old = v.path.read_bytes()
 
     def fail(*a):
@@ -172,7 +171,8 @@ def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, m
 
     def verify(blob, password=PW):
         return http.post(
-            "/api/restore", content=json.dumps({"password": password}).encode() + b"\n" + blob
+            "/api/restore",
+            content=json.dumps({"username": USER, "password": password}).encode() + b"\n" + blob,
         )
 
     initial = status()
@@ -209,12 +209,16 @@ def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, m
     assert final["latestVerified"] and not final["verifyDue"] and not final["exportDue"]
     assert http.get("/api/state").json()["rev"] == 1
     assert http.post("/api/lock", json={}).status_code == 200
-    token = http.post("/api/auth", json={"action": "unlock", "password": PW}).json()["token"]
+    token = http.post("/api/auth", json={"action": "unlock", "username": USER, "password": PW}).json()[
+        "token"
+    ]
     http.headers.update({"Authorization": "Bearer " + token})
     assert status() == final
     restored = http.post(
         "/api/restore",
-        content=json.dumps({"password": "another-secret", "confirm": "恢复"}).encode() + b"\n" + second,
+        content=json.dumps({"username": USER, "password": "another-secret", "confirm": "恢复"}).encode()
+        + b"\n"
+        + second,
     )
     http.headers.update({"Authorization": "Bearer " + restored.json()["token"]})
     assert status() == final
@@ -234,7 +238,7 @@ def test_card_budget_auth_overwrite_delete_conflict_and_backup(http):
     assert http.post(endpoint, json={**data, "rev": 1, "spent": "920.12"}).json()["rev"] == 2
     result = http.get("/api/special").json()
     assert result["budget"]["totalOver"] == "500.00"
-    assert result["cardTotal"] == result["reservedTotal"] == "0.00"
+    assert result["cardTotal"] == "0.00" and "reservedTotal" not in result
     assert result["budget"]["complete"] == 1
     assert http.get("/api/state").json()["current"]["net"] == "0.00"
     assert http.post(export, json={}).content.startswith(b"PK")
@@ -245,7 +249,7 @@ def test_card_budget_auth_overwrite_delete_conflict_and_backup(http):
     assert not http.get("/api/special").json()["budget"]["rows"]
     restore = http.post(
         "/api/restore",
-        content=json.dumps({"password": PW, "confirm": "恢复"}).encode() + b"\n" + blob,
+        content=json.dumps({"username": USER, "password": PW, "confirm": "恢复"}).encode() + b"\n" + blob,
     )
     http.headers.update({"Authorization": "Bearer " + restore.json()["token"]})
     assert http.get("/api/special").json()["budget"] == result["budget"]
@@ -358,7 +362,7 @@ def test_t08_t12_task_scheduler_and_isolation(tmp_path, monkeypatch):
     from worthline.runtime import Runtime
 
     rt = Runtime(tmp_path)
-    rt.auth({"action": "create", "password": PW})
+    rt.auth({"action": "create", "username": USER, "password": PW})
 
     def fake(group, on, previous=None):
         assert on is None

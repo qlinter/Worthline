@@ -1,0 +1,304 @@
+import { RuleHint } from './Help'
+import { useId, useState } from 'react'
+import { RotateCcw, Trash2 } from 'lucide-react'
+import { Actions, debts, Dialog, Field, Note, scopes, Select, Tabs, useBook, useTask } from './shared'
+import type { Position } from './types'
+
+const titles = { category: '分类', custody: '托管方式', use: '资金用途' }
+export type OptionKind = keyof typeof titles
+type Props = {
+  kind?: OptionKind
+  selected?: string
+  close?: () => void
+  applied?: (id: string, base: string) => void
+}
+
+function selectedKey(p: Position, kind: OptionKind) {
+  if (kind === 'custody') return p.custody || ''
+  if (kind === 'use') {
+    if (debts.includes(p.category) && !p.useKey && p.use === '自由') return ''
+    return p.useKey || p.use
+  }
+  return p.categoryKey || p.category
+}
+
+export function Categories(props: Props) {
+  const [tab, change] = useState<OptionKind>(props.kind || 'category')
+  return <OptionEditor {...props} key={tab} kind={tab} switchTab={props.kind ? undefined : change} />
+}
+
+function OptionEditor({
+  kind,
+  selected = '',
+  close,
+  applied,
+  switchTab,
+}: Props & { kind: OptionKind; switchTab?: (kind: OptionKind) => void }) {
+  const { state, mutate, open } = useBook()
+  const [options, builtins, example, defaultBase] = {
+    category: [state.categoryOptions, state.categories, '如 海外储蓄', '其他资产'],
+    use: [state.useOptions, state.uses, '如 旅行备用金', '自由'],
+    custody: [state.custodyOptions, state.custodies, '如 信托公司', ''],
+  }[kind] as [typeof state.categoryOptions, string[], string, string]
+  const title = titles[kind]
+  const withRule = kind !== 'custody'
+  const rules = withRule ? state.ruleNames[kind] : {}
+  const [editingRule, editRule] = useState(false)
+  const [alias, setAlias] = useState('')
+  const ruleTask = useTask()
+  const [key, select] = useState(options[selected] ? selected : '')
+  const [name, rename] = useState(options[key]?.name || '')
+  const [base, choose] = useState(options[key]?.base || defaultBase)
+  const [deleting, ask] = useState(false)
+  const [target, move] = useState('')
+  const [targetName, setTargetName] = useState('')
+  const rule = kind === 'category' ? state.categoryRules[base] : base
+  const original = withRule ? state.ruleDefaults[kind][rule] : ''
+  const task = useTask()
+  const nameId = useId()
+  const builtin = builtins.includes(key)
+
+  const affected = key ? state.positions.filter((p) => selectedKey(p, kind) === key) : []
+  const count = affected.length
+  const compatible = Object.entries(options).filter(
+    ([id, opt]) =>
+      id !== key &&
+      (!withRule ||
+        opt.base === base ||
+        (kind === 'category' && rule !== '其他资产' && state.categoryRules[opt.base] === rule)),
+  )
+  const dismiss = () => {
+    if (!task.pending) {
+      if (close) close()
+      else open(null)
+    }
+  }
+  function selectItem(id: string) {
+    task.fail('')
+    select(id)
+    rename(options[id]?.name || '')
+    choose(options[id]?.base || defaultBase)
+  }
+  async function save(remove = false) {
+    const result = await mutate(
+      kind,
+      { key, name, base, remove, count, target, targetName },
+      remove ? (count ? '已转移 ' + count + ' 个账户并删除' + title : title + '已删除') : title + '已保存',
+    )
+    if (!key || (remove && key === selected)) applied?.(result.id || '', base)
+    dismiss()
+  }
+  function cancelDelete() {
+    ask(false)
+    task.fail('')
+  }
+  if (deleting)
+    return (
+      <Dialog title={'删除' + title} close={cancelDelete}>
+        <form onSubmit={task.submit(() => save(true))} className="optionDelete">
+          <div className="stack compact">
+            <Note warn>
+              确认删除「{options[key]?.name}」？
+              {count ? '涉及 ' + count + ' 个账户，余额和已确认月报不变。' : '没有关联账户。'}
+            </Note>
+            {count > 0 && (
+              <>
+                <details>
+                  <summary>查看关联账户 · {count}</summary>
+                  <div className="scrollList">
+                    {affected.map((p) => (
+                      <div key={p.id} className="pair">
+                        <span>{p.name}</span>
+                        <small>
+                          {scopes[p.book]} · {p.unit}
+                          {p.closed ? ' · 已关闭' : ''}
+                        </small>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+                <Field label={'接收' + title} hint={withRule ? '仅限「' + rules[rule] + '」规则' : undefined}>
+                  <Select
+                    name={'接收' + title}
+                    value={target}
+                    values={{
+                      '': '请选择',
+                      ...Object.fromEntries(compatible.map(([id, item]) => [id, item.name])),
+                      new: '＋ 新建接收' + title,
+                      ...(withRule ? {} : { clear: '改为未填' }),
+                    }}
+                    onChange={move}
+                  />
+                </Field>
+                {target === 'new' && (
+                  <Field label={'新' + title + '名称'}>
+                    <input
+                      required
+                      maxLength={16}
+                      value={targetName}
+                      onChange={(e) => setTargetName(e.target.value)}
+                    />
+                  </Field>
+                )}
+              </>
+            )}
+          </div>
+          {task.alert}
+          <Actions
+            label={count ? (target === 'clear' ? '清空并删除' : '转移并删除') : '确认删除'}
+            disabled={task.pending || (!!count && (!target || (target === 'new' && !targetName.trim())))}
+            cancel={cancelDelete}
+          />
+        </form>
+      </Dialog>
+    )
+  return (
+    <>
+      <Dialog title={'管理' + title} close={dismiss}>
+        <form className="optionEditor" onSubmit={task.submit(() => save())}>
+          {switchTab && <Tabs items={titles} value={kind} onChange={(v) => switchTab(v as OptionKind)} />}
+          <div className="formGrid">
+            <div className="field wide">
+              <span className="optionFieldHead">
+                <label htmlFor={nameId + '-select'}>选择{title}</label>
+                {key && <small>{count} 个关联账户</small>}
+              </span>
+              <select id={nameId + '-select'} value={key} onChange={(e) => selectItem(e.target.value)}>
+                <option value="">＋ 新增{title}</option>
+                {Object.entries(options).map(([id, item]) => (
+                  <option key={id} value={id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={'field' + (withRule ? '' : ' wide')}>
+              <span className="optionFieldHead">
+                <label htmlFor={nameId}>{title}名称</label>
+                {builtin && (
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={name === key || task.pending}
+                    onClick={() => rename(key)}
+                  >
+                    <RotateCcw size={13} />
+                    恢复默认名称
+                  </button>
+                )}
+              </span>
+              <input
+                id={nameId}
+                required
+                maxLength={16}
+                value={name}
+                placeholder={example}
+                onChange={(e) => rename(e.target.value)}
+              />
+            </div>
+            {withRule && (
+              <div className="field">
+                <span className="optionFieldHead">
+                  {kind === 'category' ? '默认计算规则' : '计算规则'}
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label="修改规则名称"
+                    onClick={() => {
+                      ruleTask.fail('')
+                      setAlias(rules[rule])
+                      editRule(true)
+                    }}
+                  >
+                    改名
+                  </button>
+                </span>
+                <Select name="计算规则" disabled={!!key} values={rules} value={rule} onChange={choose} />
+                <RuleHint name={original} />
+              </div>
+            )}
+            {kind === 'category' && rule === '其他资产' && (
+              <Field label="专项功能">
+                <Select
+                  disabled={!!key}
+                  value={base}
+                  values={{
+                    其他资产: '无',
+                    证券基金: '证券基金',
+                    crypto: 'crypto',
+                    门店权益: '门店权益',
+                    球星卡: '球星卡',
+                  }}
+                  onChange={choose}
+                />
+              </Field>
+            )}
+          </div>
+          {task.alert}
+          <Actions
+            label={(key ? '保存' : '添加') + title}
+            disabled={task.pending || !name.trim() || name.trim() === options[key]?.name}
+            cancel={dismiss}
+          >
+            {key && (
+              <button
+                type="button"
+                className="link negative"
+                disabled={task.pending}
+                onClick={() => {
+                  task.fail('')
+                  move(compatible.length || !withRule ? '' : 'new')
+                  setTargetName('')
+                  ask(true)
+                }}
+              >
+                <Trash2 size={15} />
+                删除{title}
+              </button>
+            )}
+          </Actions>
+        </form>
+      </Dialog>
+      {editingRule && (
+        <Dialog title="修改计算规则名称" close={() => editRule(false)}>
+          <form
+            className="stack compact"
+            onSubmit={ruleTask.submit(async () => {
+              await mutate('rename_rule', { kind, base: rule, name: alias }, '计算规则名称已更新')
+              editRule(false)
+            })}
+          >
+            <div className="field">
+              <span className="optionFieldHead">
+                <label htmlFor={nameId + '-rule'}>规则名称</label>
+                <button
+                  className="link"
+                  type="button"
+                  disabled={alias === original}
+                  onClick={() => setAlias(original)}
+                >
+                  恢复默认名称
+                </button>
+              </span>
+              <input
+                autoFocus
+                required
+                maxLength={16}
+                id={nameId + '-rule'}
+                value={alias}
+                onChange={(e) => setAlias(e.target.value)}
+              />
+              <small>沿用「{original}」算法。</small>
+            </div>
+            {ruleTask.alert}
+            <Actions
+              label="保存规则名称"
+              cancel={() => editRule(false)}
+              disabled={!alias.trim() || alias.trim() === rules[rule] || ruleTask.pending}
+            />
+          </form>
+        </Dialog>
+      )}
+    </>
+  )
+}

@@ -1,17 +1,25 @@
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
 
 const modes = { system: '随系统配色', light: '浅色', dark: '深色' }
 type Mode = keyof typeof modes
-const key = 'worthline.theme'
+const baseKey = 'worthline.theme'
+let key = ''
 const media = window.matchMedia('(prefers-color-scheme: dark)')
 const listeners = new Set<() => void>()
 let mode: Mode = 'system'
 const normalize = (value: string | null): Mode => (value === 'light' || value === 'dark' ? value : 'system')
-try {
-  mode = normalize(localStorage.getItem(key))
-} catch {
-  // Storage may be disabled. The active tab can still change its appearance.
+export function useProfileTheme(profile?: string, demo = false) {
+  useLayoutEffect(() => {
+    key = profile ? baseKey + '.' + profile : demo ? baseKey : ''
+    mode = 'system'
+    try {
+      if (key) mode = normalize(localStorage.getItem(key))
+    } catch {
+      // Storage may be disabled. The active tab can still change its appearance.
+    }
+    paint()
+  }, [profile, demo])
 }
 
 function paint() {

@@ -4,6 +4,7 @@ from datetime import date
 from hashlib import sha256
 
 from .common import stamp
+from .store import Ledger, connect
 
 KIND = "independent_backup"
 INTERVAL = 30
@@ -32,16 +33,26 @@ def status(book, on):
     }
 
 
-def export(vault, password, *, to_folder=False):
+def export(vault, password, *, to_folder=False, destination=None, identifier=None):
     # The exported image contains its own timestamp. Only the active book knows the
     # final file digest. Taking a local copy of that book cannot verify this export.
+    # A SQLite connection loaded with deserialize() may serialize the previous
+    # committed image while a write transaction is open. Build the portable
+    # snapshot in a separate in-memory connection and commit its timestamp first.
+    snapshot = connect()
+    try:
+        vault.ledger.db.backup(snapshot)
+        row = Ledger(snapshot).put(KIND, {"exported": stamp(), "verified": ""})
+        blob = vault.bytes(password, image=snapshot.serialize())
+    finally:
+        snapshot.close()
     with vault.change(background=True) as book:
-        row = book.put(KIND, {"exported": stamp(), "verified": ""})
-        blob = vault.bytes(password)
-        if to_folder:
+        if destination is not None:
+            name = vault.backup("export", blob=blob, destination=destination, identifier=identifier)
+        elif to_folder:
             name = vault.backup("independent", blob=blob)
         book.put(KIND, {**row, "digest": sha256(blob).hexdigest()})
-    return name if to_folder else blob
+    return name if to_folder or destination is not None else blob
 
 
 def verify(vault, blob):
@@ -62,3 +73,9 @@ def restored(book, blob):
     copies = book.all(KIND)
     if copies and "digest" not in copies[-1]:
         book.put(KIND, {**copies[-1], "digest": sha256(blob).hexdigest(), "verified": stamp()})
+
+
+def reset_for_copy(book):
+    """A different login cannot verify portable files under the previous name."""
+    for copy in book.all(KIND):
+        book.remove(KIND, copy["id"])

@@ -5,30 +5,43 @@ from __future__ import annotations
 from collections import defaultdict
 from decimal import Decimal as D
 
-from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today, uid
-from .markets import COINS, SYMBOLS
+from .accounts import (
+    BOOKS,
+    BUILTINS,
+    CATEGORIES,
+    CUSTODIES,
+    DEBT,
+    DEFAULT_RULE,
+    OPTION_TITLES,
+    RESERVED,
+    RULES,
+    UNITS,
+    AccountIndex,
+    calculation,
+    free_share,
+    immediate,
+    normalize_use,
+    portion,
+    pos_data,
+    redemption,
+    sign,
+)
+from .common import (
+    ZERO,
+    check,
+    day,
+    dec,
+    money,
+    num,
+    stamp,
+    string,
+    today,
+    uid,
+)
 from .pricing import latest, rates, value_at
 
 DEPOSIT_SOURCES = {f"Blance Sheet!G{n}" for n in (27, 29, 34, 43, 45, 52, 57)}
 LEGACY_PARTS = {"G46": ["G47", "G48", "G49"], "G103": ["G104", "G105"]}
-CASH = ("现金", "活期")
-DEBT = ("信用卡", "借款", "应付")
-CATEGORIES = (
-    *CASH,
-    "定存",
-    "理财",
-    "证券基金",
-    "数字资产",
-    "门店权益",
-    "球星卡",
-    "应收",
-    "其他资产",
-    *DEBT,
-)
-UNITS = ("CNY", *SYMBOLS)
-SCOPES = {"main": "个人", "edu": "教育基金", "family": "合并"}
-BOOKS = tuple(SCOPES)
-USES = ("自由", "受限", "球星卡专款", SCOPES["edu"], "在途")
 INCOME = ("收入", "分红", "利息")
 OUTCOME = ("支出", "费用")
 INTERNAL = ("转账", "换汇", "买入", "卖出", "出资", "返本", "借入", "还款", "借出", "收回", "划拨")
@@ -39,96 +52,171 @@ CHANGE_DIRECTIONS = {
 }
 
 
-def normalize_use(fields):
-    """Translate only the old purpose field, leaving names, notes and stored snapshots intact."""
-    if fields.get("use") == "教育金":
-        return {**fields, "use": SCOPES["edu"]}
-    return fields
+def option_list(book, kind):
+    options = {name: {"name": name, "base": "" if kind == "custody" else name} for name in BUILTINS[kind]}
+    for item in book.all(kind):
+        if kind == "use" and (item["id"] == "球星卡专款" or item["base"] == "球星卡专款"):
+            continue
+        if item.get("removed"):
+            options.pop(item["id"], None)
+        else:
+            options[item["id"]] = {"name": item["name"], "base": item["base"]}
+    return options
 
 
-def sign(pos):
-    return -1 if pos["category"] in DEBT else 1
+def option_catalogs(book):
+    return {kind: option_list(book, kind) for kind in BUILTINS}
 
 
-def portion(p, scope):
-    check(scope in BOOKS, "请选择账本")
-    if scope == "family":
-        return ONE
-    if scope == "main":
-        return ONE if p["book"] == "main" else ZERO
-    return ONE if p["book"] == "edu" else D(p["share"]) / 100
+def account_options(book):
+    return {
+        "categories": CATEGORIES,
+        "ruleDefaults": RULES,
+        "categoryRules": DEFAULT_RULE,
+        "ruleNames": rule_names(book),
+        "uses": BUILTINS["use"],
+        "custodies": CUSTODIES,
+        "units": UNITS,
+        **{kind + "Options": choices for kind, choices in option_catalogs(book).items()},
+    }
 
 
-def identity(p):
-    """Use the same key for manual entries and spreadsheet imports."""
-    return tuple(p.get(key, "") for key in ("book", "institution", "name", "unit", "network"))
+def rule_names(book):
+    names = {kind: labels.copy() for kind, labels in RULES.items()}
+    for item in book.all("rule_name"):
+        kind, base = item["kind"], item["base"]
+        if base in names[kind]:
+            names[kind][base] = item["name"]
+    return names
 
 
-def pos_data(data):
-    cat = data["category"]
-    unit = data["unit"]
-    book = data.get("book", "main")
-    use = normalize_use(data).get("use", "自由")
+def rename_rule(book, data):
+    kind, base = data.get("kind"), data.get("base")
+    check(kind in ("category", "use") and isinstance(base, str) and base in RULES[kind], "请选择计算规则")
+    name = string(data.get("name"), "计算规则名称", 16)
     check(
-        cat in CATEGORIES and unit in UNITS and book in ("main", "edu") and use in USES and use != "在途",
-        "分类、单位或账本无效",
+        name.isprintable() and not name.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")),
+        "计算规则名称无效",
     )
-    check(unit not in COINS or cat == "数字资产", "代币数量请选择数字资产分类")
-    share = num(data.get("share") or "0", label="教育基金比例")
+    names = rule_names(book)[kind]
     check(
-        share <= 100 and not (share and (cat in DEBT or book == "edu" or use == "球星卡专款")),
-        "教育基金比例不能超过 100% 或重复指定用途",
+        all(
+            key == base
+            or name.casefold() not in (key.casefold(), label.casefold(), RULES[kind][key].casefold())
+            for key, label in names.items()
+        ),
+        "计算规则名称已存在",
     )
-    if use == SCOPES["edu"] and book == "main":
-        check(cat not in DEBT, "负债不可划为教育基金")
-        share = D(100)
-    pending_owner = bool(data.get("pendingOwner", False))
-    check(not pending_owner or book == "edu", "只有「教育基金」中的独立账户可以标为归属待核")
-    due = day(data.get("due"), future=True) if data.get("due") else ""
-    region = data.get("region", "境内")
-    check(region in ("境内", "境外", "其他"), "地区无效")
-    redeem = num(data.get("redeemDays") or 0, label="赎回天数")
-    check(redeem <= 90 and redeem == int(redeem), "快速赎回天数请填 1 至 90 的整数，留空表示未确认")
-    return_capital = num(data.get("capitalBack") or 0, label="已收回本金")
-    cost = num(data.get("cost") or 0, label="成本")
-    paid = num(data.get("dividends") or 0, label="已收分红")
-    last_paid = day(data["dividendOn"]) if data.get("dividendOn") else ""
-    if cat == "门店权益":
-        check(return_capital <= cost, "已收回本金不能超过累计实缴")
-        check(not last_paid or paid, "填写分红日期前请先填写累计分红")
-    custody = string(data.get("custody", ""), "托管方式", 20, True)
+    key = kind + ":" + base
+    if name == RULES[kind][base]:
+        book.remove("rule_name", key)
+    else:
+        book.put("rule_name", dict(kind=kind, base=base, name=name), key=key)
+
+
+def category_options(book):
+    return option_list(book, "category")
+
+
+def option_key(pos, kind):
+    if kind == "custody":
+        return pos.get("custody", "")
+    if kind == "use":
+        # Old debts have a hidden "自由" placeholder, not a cash allocation.
+        if pos["category"] in DEBT and not pos.get("useKey") and pos["use"] == "自由":
+            return ""
+        return pos.get("useKey") or normalize_use(pos)["use"]
+    return pos.get("categoryKey") or pos["category"]
+
+
+def manage_category(book, data):
+    return manage_option(book, "category", data)
+
+
+def manage_option(book, kind, data):
+    """Rename a label or move its references, never changing the underlying financial rule."""
+    check(kind in BUILTINS, "无效类型")
+    title = OPTION_TITLES[kind]
+    builtins = BUILTINS[kind]
+    options = option_list(book, kind)
+    key = data.get("key", "")
+    check(not data.get("restore"), "已删除的选项不能恢复，请新建")
+    check(isinstance(key, str) and (not key or key in options), f"请选择有效的{title}")
+    if data.get("remove") is True:
+        check(key, f"请选择要删除的{title}")
+        affected = [p for p in book.all("position") if option_key(p, kind) == key]
+        target = ""
+        if affected:
+            check(
+                type(data.get("count")) is int and data["count"] == len(affected),
+                f"仍有账户使用该{title}，请核对关联账户",
+            )
+            target = data.get("target", "")
+            base = options[key]["base"]
+            if target == "new":
+                target = manage_option(book, kind, {"base": base, "name": data.get("targetName")})
+            elif kind == "custody" and target == "clear":
+                target = ""
+            else:
+                check(
+                    isinstance(target, str)
+                    and target != key
+                    and target in options
+                    and (
+                        options[target]["base"] == base
+                        or (
+                            kind == "category"
+                            and DEFAULT_RULE[base] != "其他资产"
+                            and DEFAULT_RULE[base] == DEFAULT_RULE[options[target]["base"]]
+                        )
+                    ),
+                    "请选择其他托管方式" if kind == "custody" else f"请选择相同计算规则的其他{title}",
+                )
+            if kind == "category":
+                # Keep each account's rule override when regrouping equivalent subtypes.
+                new_base = options[target]["base"] if target in options else base
+                updates = {"category": new_base, "categoryKey": "" if target == new_base else target}
+            elif kind == "custody":
+                updates = {"custody": target}
+            else:
+                updates = {"useKey": "" if target == base else target}
+            for pos in affected:
+                book.put("position", {**pos, **updates, "changed": stamp()})
+                book.put("metadata_history", {"before": pos, "at": stamp(), "position": pos["id"]})
+        if key in builtins:
+            book.put(kind, {"name": key, "base": options[key]["base"], "removed": True}, key=key)
+        else:
+            book.remove(kind, key)
+        return target
+    base = options[key]["base"] if key else data.get("base")
+    if kind == "custody":
+        base = ""
+    else:
+        check(base in (tuple(RULES["use"]) if kind == "use" else builtins), "请选择计算规则")
+    name = string(data.get("name"), title + "名称", 16)
     check(
-        custody
-        in ("", "银行", "券商", "交易所", "自托管钱包", "基金平台", "支付平台", "自行持有", "其他"),
-        "托管方式无效",
+        name.isprintable() and not name.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")),
+        title + "名称不能以公式符号开头",
     )
-    equity = num(data.get("equity") or "0", label="持股比例")
-    check(equity <= 100, "持股比例不能大于 100%")
-    return dict(
-        name=string(data.get("name")),
-        category=cat,
-        unit=unit,
-        book=book,
-        region=region,
-        institution=string(data.get("institution", ""), "机构", 80, True),
-        use=use,
-        share=dec(share),
-        due=due,
-        note=string(data.get("note", ""), "备注", 500, True),
-        equity=dec(equity),
-        cost=dec(cost),
-        capitalBack=dec(return_capital),
-        dividends=dec(paid),
-        dividendOn=last_paid,
-        area=string(data.get("area", ""), "国家或地区", 40, True),
-        custody=custody,
-        redeemDays=int(redeem) if cat == "理财" else 0,
-        wallet=string(data.get("wallet", ""), "数字资产账户标识", 60, True) if cat == "数字资产" else "",
-        network=string(data.get("network", ""), "网络", 100, True),
-        renew=bool(data.get("renew", False)),
-        certain=bool(data.get("certain", False)),
-        pendingOwner=pending_owner,
+    reserved = {
+        x.casefold() for x in (*[b for b in builtins if b in options], *RESERVED[kind]) if x != key
+    }
+    check(
+        name.casefold() not in reserved
+        and all(k == key or item["name"].casefold() != name.casefold() for k, item in options.items()),
+        title + "名称已存在",
     )
+    return book.put(kind, {"base": base, "name": name}, key=key or uid())["id"]
+
+
+def labeled(p, catalogs):
+    # Copy labels into valuations so old frozen reports retain their own wording.
+    row = normalize_use(p)
+    for kind, options in catalogs.items():
+        label = options.get(option_key(row, kind), {}).get("name")
+        if label and label != row.get(kind):
+            row = {**row, kind + "Label": label}
+    return row
 
 
 def observe(book, pos, on, value, *, note="", batch="", source="", mode="实际"):
@@ -155,62 +243,76 @@ def observe(book, pos, on, value, *, note="", batch="", source="", mode="实际"
     )
 
 
-def wallet_key(fields):
-    if fields["category"] != "数字资产":
-        return None
-    alias = fields.get("wallet", "").casefold()
-    return (
-        ("alias", alias)
-        if alias
-        else ("name", fields["book"], fields["institution"].casefold(), fields["name"].casefold())
+def add_position(book, fields, index, *, on, value, batch="", source="", note=""):
+    """Insert one validated pos_data record and its initial balance in the caller's transaction."""
+    index.check_unique(fields)
+    pos = book.put(
+        "position", {**fields, "start": day(on), "origin": batch, "source": source, "changed": stamp()}
     )
+    observe(book, pos, on, value, batch=batch, source=source, note=note)
+    index.add(pos)
+    return pos
 
 
 def position(book, data, *, batch="", source=""):
     current = book.require("position", data["id"]) if data.get("id") else None
-    fields = pos_data({**(current or {}), **data})
-    start = current["start"] if current else day(data["on"])
-    check(not current or not current.get("closed"), "账户已关闭")
-    if current:
-        check(
-            fields["unit"] == current["unit"]
-            and fields["book"] == current["book"]
-            and sign(fields) == sign(current),
-            "已有核对记录，不能变更单位、账本或资产负债方向",
+    merged = {**(current or {}), **data}
+    key = data.get("categoryKey") or merged["category"]
+    if key == "数字资产":
+        key = "crypto"
+    if current and "categoryKey" not in data and current["category"] == key:
+        key = current.get("categoryKey") or key
+    check(isinstance(key, str), "分类无效")
+    if key in CATEGORIES:
+        check(not book.get("category", key, {}).get("removed"), "该分类已删除，请重新选择")
+        merged["category"] = key
+    else:
+        merged["category"] = book.require("category", key)["base"]
+    if current and "calcRule" not in data and current["category"] != merged["category"]:
+        # A category change only replaces an inherited default. Keep an individual override.
+        if calculation(current) == DEFAULT_RULE[current["category"]] or sign(current) != sign(merged):
+            merged.pop("calcRule", None)
+    if current and calculation(current) != calculation(merged):
+        for flag in ("renew", "certain"):
+            if flag not in data:
+                merged.pop(flag, None)
+    if "redeemDays" in data:
+        merged["redeemConfirmed"] = data.get("redeemConfirmed", True)
+    elif current:
+        merged["redeemConfirmed"] = redemption(current) is not None
+    if current and "use" in data and "useKey" not in data and current["use"] != data["use"]:
+        merged.pop("useKey", None)
+    fields = pos_data(merged, purposes=option_list(book, "use"), custodies=option_list(book, "custody"))
+    if current and current.get("useKey") and not fields.get("useKey"):
+        fields["useKey"] = ""
+    if (current and current.get("categoryKey")) or key not in CATEGORIES:
+        fields["categoryKey"] = key if key not in CATEGORIES else ""
+    if not current:
+        return add_position(
+            book,
+            fields,
+            AccountIndex(book.all("position")),
+            on=data["on"],
+            value=data["value"],
+            batch=batch,
+            source=source,
+            note=data.get("basis", ""),
         )
-    key = current["id"] if current else uid()
-    for p in book.all("position"):
-        if p["id"] != key and not p.get("closed"):
-            if wallet_key(fields) and wallet_key(fields) == wallet_key(p):
-                check(
-                    fields["unit"] in COINS and p["unit"] in COINS,
-                    "该数字资产账户已登记总值或明细。同一账户只能选一种方式",
-                )
-                check(
-                    not fields["wallet"]
-                    or (fields["unit"], fields["network"].casefold())
-                    != (p["unit"], p["network"].casefold()),
-                    "同一数字资产账户已登记该网络和币种，请更新原余额",
-                )
-            check(
-                identity(p) != identity(fields),
-                f"已存在同名账户 {fields['name']}，请改名或在原账户核对",
-            )
-    pos = book.put(
-        "position",
-        {
-            **(current or {}),
-            **fields,
-            "start": start,
-            "origin": current["origin"] if current else batch,
-            "source": current["source"] if current else source,
-            "changed": stamp(),
-        },
-        key=key,
-    )
-    if current:
-        book.put("metadata_history", {"before": current, "at": stamp(), "position": key})
-    if not current or data.get("value") not in (None, ""):
+    check(not current.get("closed"), "账户已关闭")
+    check(sign(fields) == sign(current), "不能变更资产负债方向")
+    if fields["unit"] != current["unit"] or fields["book"] != current["book"]:
+        check(data.get("confirmCorrection") is True, "请确认更正账户归属或计价单位")
+        check(
+            not any(
+                e.get("pending") and current["id"] in (e["src"], e["dst"])
+                for e in active_events(book, today())
+            ),
+            "请先完成在途款核对",
+        )
+    AccountIndex(book.all("position"), exclude=current["id"]).check_unique(fields)
+    pos = book.put("position", {**current, **fields, "changed": stamp()})
+    book.put("metadata_history", {"before": current, "at": stamp(), "position": current["id"]})
+    if data.get("value") not in (None, ""):
         observe(
             book, pos, data["on"], data["value"], batch=batch, source=source, note=data.get("basis", "")
         )
@@ -294,12 +396,16 @@ def balances(book, on):
                 "id": "transit-" + e["id"],
                 "name": p["name"] + " · 在途",
                 "category": "其他资产",
+                "calcRule": "其他资产",
                 "due": "",
                 "use": "在途",
+                "useKey": "",
+                "categoryKey": "",
                 "transit": True,
             }
             rows.append((temp, {"on": e["on"], "value": e["amount"], "id": e["id"]}, D(e["amount"])))
-    return rows, events
+    catalogs = option_catalogs(book)
+    return [(labeled(p, catalogs), o, v) for p, o, v in rows], events
 
 
 def editable_balances(book, on):
@@ -424,15 +530,9 @@ def _value(rows, on, scope, prices):
                 liabilities += raw
             else:
                 assets += raw
-                if p["category"] in CASH and p["use"] not in ("受限", "在途"):
+                if immediate(p) and p["use"] not in ("受限", "在途"):
                     all_cash += raw
-                if (
-                    p["category"] in CASH
-                    and p["use"] == "自由"
-                    and p["book"] == "main"
-                    and scope != "edu"
-                ):
-                    free = raw * (ONE - D(p["share"]) / 100)
+                    free = raw * free_share(p, scope)
                     cash += free
         lines.append(
             {

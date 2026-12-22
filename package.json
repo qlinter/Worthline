@@ -11,6 +11,7 @@
     "e2e": "playwright test"
   },
   "prettier": {
+    "endOfLine": "auto",
     "printWidth": 110,
     "singleQuote": true,
     "semi": false

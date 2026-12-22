@@ -311,7 +311,7 @@ function PrintReport({ report: r, masked }: { report: Snapshot; masked: boolean 
           {r.lines.map((p, i) => (
             <tr key={p.id}>
               <td>{masked ? '账户 ' + (i + 1) : p.name}</td>
-              <td>{p.category}</td>
+              <td>{masked ? p.category : p.categoryLabel || p.category}</td>
               <td>
                 {protect(qty(p.value))} {p.unit}
               </td>
@@ -420,7 +420,7 @@ export function SnapshotDialog({ id }: { id: string }) {
                 {snap.lines.map((p) => (
                   <tr key={p.id}>
                     <td className="sensitive">{p.name}</td>
-                    <td>{p.category}</td>
+                    <td>{p.categoryLabel || p.category}</td>
                     <td className="sensitive num">
                       <UnitAmount value={p.value} unit={p.unit} />
                     </td>

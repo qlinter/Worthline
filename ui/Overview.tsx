@@ -10,26 +10,12 @@ import {
   Scale,
   Wallet,
 } from 'lucide-react'
-import {
-  Panel,
-  Tag,
-  Tabs,
-  More,
-  Secret,
-  useBook,
-  cash,
-  fmt,
-  tone,
-  quoted,
-  Empty,
-  Note,
-  shortDate,
-  qty,
-} from './shared'
+import { Panel, Tabs, More, Secret, useBook, cash, fmt, tone, quoted, Empty, Note, shortDate } from './shared'
 import { Trend, Donut, palette, Point } from './Charts'
 import { CashSummary } from './Insights'
 import { BackupReminder } from './BackupReminder'
 import type { View, State } from './types'
+import { Arrival } from './Payments'
 
 export function Metrics({ view }: { view: View }) {
   const [all, toggle] = useState(false)
@@ -200,11 +186,11 @@ function groupCat(x: string) {
 }
 export function Allocation({ view }: { view: View }) {
   const [by, set] = useState('类别')
-  const data: Record<string, number> = {}
+  const data: Record<string, number> = Object.create(null)
   const total = +view.assets
   for (const p of view.lines)
     if (p.sign === 1 && p.cny && +p.cny > 0) {
-      const k = by === '币种' ? p.unit : by === '地区' ? p.region : groupCat(p.category)
+      const k = by === '币种' ? p.unit : by === '地区' ? p.region : p.categoryLabel || groupCat(p.category)
       data[k] = (data[k] || 0) + Number(p.cny)
     }
   const sorted = Object.entries(data)
@@ -255,77 +241,6 @@ export function Allocation({ view }: { view: View }) {
         </>
       ) : (
         <Empty title="暂无可计价资产" />
-      )}
-    </Panel>
-  )
-}
-export function Arrival({ short = false }: { short?: boolean }) {
-  const { state, open } = useBook()
-  const [n, set] = useState('30'),
-    x = state.liquidity[n === '30' ? 0 : 1]
-  return (
-    <Panel
-      className="arrival"
-      title="资金安排"
-      action={<Tabs value={n} items={{ 30: '30 天', 90: '90 天' }} onChange={set} />}
-    >
-      {state.current.missing.length > 0 && <p className="small negative">有持仓缺价，资金安排仅供参考。</p>}
-
-      <div className="cashStrip">
-        <div>
-          <small>区间最低余额</small>
-          <strong className={+x.low < 0 ? 'negative' : ''}>{cash(x.low)}</strong>
-        </div>
-        <div>
-          <small>预计期末</small>
-          <strong>{cash(x.end)}</strong>
-        </div>
-      </div>
-      {x.first && (
-        <Note warn>
-          {x.first} 首次出现缺口，区间最大缺口 {cash(x.gap)}
-        </Note>
-      )}
-      {x.schedule.length ? (
-        <div className="entryList">
-          {x.schedule.slice(0, short ? 4 : undefined).map((r, i) => (
-            <div key={i}>
-              <span className="cal">
-                <time dateTime={r.due} title={r.due}>
-                  {short ? shortDate(r.due) : r.due}
-                </time>
-              </span>
-              <div className="grow">
-                <b>{r.name}</b> {r.due < state.today && <Tag kind="warn">逾期</Tag>}
-                <small>{r.unit !== 'CNY' && qty(r.value) + ' ' + r.unit}</small>
-              </div>
-              <strong className={tone(r.cny)}>{cash(r.cny, 2, true)}</strong>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="emptySmall">期间没有已知到期款项</p>
-      )}
-      {!!x.unknown.length && (
-        <p className="small muted">
-          未计入日期或金额未定的 {x.unknown.length} 项{!short ? ' · ' + x.unknown.join('、') : ''}
-        </p>
-      )}
-      {!short && !!x.timeline.length && (
-        <details>
-          <summary>按日查看余额</summary>
-          {x.timeline.map((t) => (
-            <div className="pair" key={t.on}>
-              <span>{t.on}</span>
-              <b>{cash(t.cash)}</b>
-            </div>
-          ))}
-        </details>
-      )}
-      {short && (
-        <div className="footLink">
-          <More onClick={() => open({ type: 'plans' })}>查看安排与收支计划</More>
-        </div>
       )}
     </Panel>
   )

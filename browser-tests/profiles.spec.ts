@@ -1,0 +1,176 @@
+import { test, expect, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { btn, click, openPage } from './navigation'
+
+test.use({ baseURL: 'http://127.0.0.1:18766' })
+
+const first = '本地.甲'
+const second = '合成的第二个登录账户' + '2'.repeat(22)
+const third = '恢复的副本'
+const password = 'synthetic-profile-password'
+const backupPassword = 'synthetic-independent-password'
+
+async function credentials(page: Page, name: string, secret = password) {
+  await page.getByLabel('账户名', { exact: true }).fill(name)
+  await page.getByLabel('密码', { exact: true }).fill(secret)
+}
+async function create(page: Page, name: string) {
+  await credentials(page, name)
+  await page.getByLabel('确认密码').fill(password)
+  await click(page, '创建并进入')
+}
+async function login(page: Page, name: string, secret = password) {
+  await credentials(page, name, secret)
+  await click(page, '解锁账本')
+  await expect(btn(page, '切换账户')).toContainText(name)
+}
+
+test('separate logins, shared browser tabs, private exports and restore as a new account', async ({
+  page,
+  context,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  await create(page, first)
+  await expect(btn(page, '切换账户')).toContainText(first)
+  const picker = page.getByRole('combobox', { name: '配色', exact: true })
+  await picker.selectOption('dark')
+  const seed = await page.evaluate(async () => {
+    const res = await fetch('/api/mutate/position', {
+      method: 'POST',
+      headers: {
+        'X-Worthline': 'local',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + sessionStorage.getItem('worthline.session'),
+      },
+      body: JSON.stringify({
+        rev: 0,
+        name: '仅甲可见',
+        unit: 'CNY',
+        category: '活期',
+        on: '2025-01-01',
+        value: '1234.56',
+      }),
+    })
+    return res.status
+  })
+  expect(seed).toBe(200)
+  await page.reload()
+  await expect(page.locator('.bigNet')).toContainText('1,234.56')
+  await openPage(page, '数据管理')
+  const storage = page.locator('.storagePanel')
+  const firstTag = await storage.locator('.storageRow').first().locator('small').innerText()
+  await click(page, '导出备份')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('导出密码').fill(backupPassword)
+  await dialog.getByLabel('再次输入').fill(backupPassword)
+  const save = page.waitForEvent('download')
+  await click(page, '导出 .wlb')
+  const download = await save
+  expect(download.suggestedFilename()).toContain(firstTag.split(' · ')[1])
+  expect(download.suggestedFilename()).not.toContain(first)
+  const file = {
+    name: 'backup.wlb',
+    mimeType: 'application/octet-stream',
+    buffer: readFileSync(await download.path()),
+  }
+  await expect(dialog).toHaveCount(0)
+
+  // The copied session in a second tab must be cleared when the first user switches.
+  const tabCreated = context.waitForEvent('page')
+  await page.evaluate(() => {
+    window.open('/', '_blank')
+  })
+  const other = await tabCreated
+  await expect(other.locator('.bigNet')).toContainText('1,234.56')
+  await click(page, '切换登录账户')
+  await expect(other.locator('.welcome')).toBeVisible()
+  expect(await other.evaluate(() => sessionStorage.getItem('worthline.session'))).toBeNull()
+  await expect(btn(page, '新建账户')).toBeVisible()
+  await expect(page.getByLabel('账户名')).toHaveValue('')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await credentials(page, first)
+  await click(page, '新建账户')
+  await expect(page.getByLabel('账户名')).toHaveValue('')
+  await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
+  await click(page, '返回登录')
+  await click(page, '新建账户')
+  for (const width of [320, 390, 768, 1366]) {
+    await page.setViewportSize({ width, height: width <= 390 ? 700 : 820 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()
+    if (width === 390 || width === 1366)
+      await page.screenshot({ path: 'tmp/screens/new-user-' + width + '.jpg', quality: 92, fullPage: true })
+  }
+  await create(page, first)
+  await expect(page.getByRole('alert')).toContainText('账户名已使用')
+  await create(page, second)
+  await expect(btn(page, '切换账户')).toContainText(second)
+  await expect(page.locator('.profileSwitch')).toHaveAttribute('title', second + ' · 切换账户')
+  await expect(picker).toHaveValue('system')
+  await expect(page.locator('.bigNet')).toContainText('¥ —')
+  await expect(page.locator('body')).not.toContainText('仅甲可见')
+  await expect(other.locator('.welcome')).toBeVisible()
+  await other.close()
+  await openPage(page, '数据管理')
+  await expect(storage).toContainText(second)
+  await expect(storage).not.toContainText(firstTag)
+  await expect(page.locator('body')).not.toContainText(first)
+  await click(page, '验证或恢复备份')
+  await expect(dialog.getByLabel('备份账户名')).toHaveValue(second)
+  await expect(dialog.getByLabel('备份账户名')).toBeDisabled()
+  await dialog.locator('input[type=file]').setInputFiles(file)
+  await dialog.getByLabel('备份密码').fill(backupPassword)
+  await click(page, '仅验证文件')
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(btn(page, '继续恢复主数据')).toHaveCount(0)
+  await click(page, '取消')
+  await click(page, '切换账户')
+  await click(page, '从备份恢复')
+  await dialog.locator('input[type=file]').setInputFiles(file)
+  await dialog.getByLabel('备份账户名').fill(first)
+  await dialog.getByLabel('备份密码').fill(backupPassword)
+  await click(page, '仅验证文件')
+  await click(page, '恢复到新账户')
+  await expect(dialog.getByLabel('新账户名')).toHaveValue('')
+  await expect(dialog).toContainText('原账户名已使用')
+  await dialog.getByLabel('新账户名').fill(first)
+  await dialog.getByLabel('输入「恢复」继续').fill('恢复')
+  await expect(btn(page, '确认恢复')).toBeDisabled()
+  await dialog.getByLabel('新账户名').fill(second)
+  await expect(dialog.getByLabel('输入「恢复」继续')).toHaveValue('')
+  await dialog.getByLabel('输入「恢复」继续').fill('恢复')
+  await click(page, '确认恢复')
+  await expect(dialog.getByRole('alert')).toContainText('账户名已使用')
+  await dialog.getByLabel('新账户名').fill(third)
+  await dialog.getByLabel('输入「恢复」继续').fill('恢复')
+  await page.setViewportSize({ width: 320, height: 640 })
+  expect(
+    await dialog.locator('.dialogBody').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBeTruthy()
+  await page.setViewportSize({ width: 1440, height: 970 })
+  await click(page, '确认恢复')
+  await expect(btn(page, '切换账户')).toContainText(third)
+  await expect(page.locator('.bigNet')).toContainText('1,234.56')
+  await openPage(page, '数据管理')
+  await expect(storage).toContainText(third)
+  await expect(page.locator('.backupReminder')).toContainText('尚无导出记录')
+  await click(page, '切换账户')
+  await login(page, second)
+  await expect(page.locator('.bigNet')).toContainText('¥ —')
+  await click(page, '切换账户')
+  await login(page, third, backupPassword)
+  await expect(page.locator('.bigNet')).toContainText('1,234.56')
+  await click(page, '切换账户')
+  await login(page, first)
+  await expect(picker).toHaveValue('dark')
+  await openPage(page, '数据管理')
+  await expect(storage).toContainText(firstTag)
+  await expect(page.locator('.backupReminder')).toContainText('最新副本待验证')
+  await click(page, '切换账户')
+  const browserData = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
+  for (const value of [first, second, third, password, backupPassword])
+    expect(browserData).not.toContain(value)
+  expect(errors).toEqual([])
+})

@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 from openpyxl import load_workbook
 
-from worthline import exports, ledger, migration
+from worthline import accounts, exports, ledger, migration
 from worthline.common import Issue
 
 ON = "2025-06-30"
@@ -29,13 +29,13 @@ def test_scope_labels_round_trip(book, personal, education, column, purpose):
     preview = migration.preview(book, "scope.csv", data)
     choices = {r["source"]: {} for r in preview["rows"]}
     migration.commit(book, preview, {"on": ON, "choices": choices})
-    assert ledger.SCOPES == {"main": "个人", "edu": "教育基金", "family": "合并"}
+    assert accounts.SCOPES == {"main": "个人", "edu": "教育基金", "family": "合并"}
     for scope, net in [("main", "10500.00"), ("edu", "3500.00"), ("family", "11500.00")]:
         view = ledger.valuation(book, ON, scope)
         assert view["net"] == net
         assert view["cash"] == ("0.00" if scope == "edu" else "8000.00")
         tables = exports.tables(view, [], False)
-        assert tables["总览"][1][0] == ledger.SCOPES[scope]
+        assert tables["总览"][1][0] == accounts.SCOPES[scope]
         rows = tables["持仓"]
         assert rows[0][8] == "教育基金比例" and rows[2][7:9] == ["教育基金", "100"]
         if scope == "edu":
@@ -54,7 +54,7 @@ def test_template_dropdowns_and_titles(legacy_sheets, sheet_index):
     assert {r[4] for r in sheet.iter_rows(min_row=2, values_only=True) if r[0]} == {"个人", "教育基金"}
     options = {str(d.sqref)[0]: d.formula1 for d in sheet.data_validations.dataValidation}
     assert options["E"] == '"个人,教育基金"'
-    assert options["H"] == '"自由,受限,球星卡专款,教育基金"'
+    assert options["H"] == '"自由,受限,教育基金"'
     for ws in wb:
         for row in ws.values:
             assert not any(old in str(row) for old in ("个人主账", "教育金", "家庭合并"))

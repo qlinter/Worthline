@@ -72,7 +72,7 @@ def seed(vault):
             "活期",
             8500,
             "USD",
-            region="境外",
+            region="Offshore",
             institution="储蓄银行",
             area="新加坡",
             custody="银行",
@@ -83,7 +83,7 @@ def seed(vault):
             "证券基金",
             126000,
             "HKD",
-            region="境外",
+            region="Offshore",
             institution="示例证券",
             area="中国香港",
             custody="券商",
@@ -92,22 +92,22 @@ def seed(vault):
         put(
             "btc",
             "长期钱包",
-            "数字资产",
+            "crypto",
             "0.24",
             "BTC",
             share=20,
             network="Bitcoin",
-            region="其他",
+            region="Others",
             wallet="长期钱包",
             custody="自托管钱包",
         )
         put(
             "eth",
             "交易账户",
-            "数字资产",
+            "crypto",
             2,
             "ETH",
-            region="其他",
+            region="Others",
             network="Ethereum",
             institution="示例交易所",
             wallet="交易账户",
@@ -125,7 +125,6 @@ def seed(vault):
             note="本人持有份额，按季复核",
         )
         put("collect", "Card Vault", "球星卡", 32000)
-        put("reserved", "球星卡专款", "活期", 10000, use="球星卡专款")
         put("card", "日常信用卡", "信用卡", 8200, due=after(6))
         put("loan", "长期借款", "借款", 90000, due=after(70))
         put("edu", "教育基金组合", "证券基金", 75000, book="edu")
@@ -158,7 +157,7 @@ def seed(vault):
                 )
     with vault.change() as b:
         prices(today(), 9)
-        for key, balance in (("bank", 246260), ("fund", 300500), ("reserved", 7300), ("collect", 34700)):
+        for key, balance in (("bank", 246260), ("fund", 300500), ("collect", 34700)):
             observe(b, b.require("position", pos[key]), today(), balance)
         add_event(b, dict(on=today(), type="转账", amount=10000, note="组合定投"))
         add_event(b, dict(on=today(), type="分红", amount=6200, note="门店季度分红"))

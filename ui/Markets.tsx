@@ -209,7 +209,7 @@ export function Markets() {
               {m.offline
                 ? '离线模式'
                 : settings.auto
-                  ? '活跃时每 60 秒更新外汇，每 45 秒更新数字资产'
+                  ? '活跃时每 60 秒更新外汇，每 45 秒更新 crypto'
                   : '已暂停，可手动刷新'}
               {state.demo && ' · 初始报价为模拟数据'}
             </small>
@@ -246,7 +246,7 @@ export function Markets() {
         <Table symbols={fx} />
         {status('fx')}
       </Panel>
-      <Panel title="数字资产" action={<Tag>美元 · USD</Tag>}>
+      <Panel title="crypto" action={<Tag>美元 · USD</Tag>}>
         <Table symbols={crypto} />
         {status('coin')}
       </Panel>
@@ -294,7 +294,7 @@ export function Markets() {
           100，备用来源为欧洲央行及 Frankfurter 的日参考价。
         </p>
         <p>
-          数字资产按项目标识取价，稳定币按市价折算。
+          crypto 按项目标识取价，稳定币按市价折算。
           <a href="https://www.straitsx.com/xusd" target="_blank" rel="noreferrer">
             XUSD
           </a>{' '}

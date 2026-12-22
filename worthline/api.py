@@ -24,14 +24,15 @@ from . import (
     exports,
     insights,
     ledger,
+    locations,
     migration,
     pricing,
     reports,
-    targets,
 )
-from .common import Issue, check, day, dec, num, today
-from .runtime import Runtime, settings
-from .store import MAX_SIZE
+from .commands import BookCommands
+from .common import Issue, check, day, today, uid
+from .runtime import IDLE, Runtime, settings
+from .store import MAX_SIZE, login_name
 
 
 def token(request):
@@ -58,6 +59,7 @@ def stats(book):
 
 def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     runtime = Runtime(Path(root) if root else app_root(), offline=offline)
+    commands = BookCommands(runtime)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -77,7 +79,6 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     )
     app.state.runtime = runtime
     app.state.exit_launcher = None
-    app.state.pick_folder = None
     app.state.pages = None
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     if dev:
@@ -149,15 +150,18 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def status(request: Request):
         with runtime.lock:
             runtime.expire()
+            unlocked = bool(runtime.token and token(request) == runtime.token)
             return {
                 "version": VERSION,
                 "exists": bool(runtime.storage_error or runtime.has_book),
                 "storageError": runtime.storage_error,
+                "needsAccount": runtime.needs_account,
+                "canAddAccount": bool(runtime.profiles),
                 "launcher": app.state.exit_launcher is not None,
                 "today": today(),
-                "idle": runtime.idle_limit,
+                "idle": runtime.idle_limit if unlocked else IDLE,
                 "offline": runtime.offline,
-                "unlocked": bool(runtime.token and token(request) == runtime.token),
+                "unlocked": unlocked,
             }
 
     @app.post("/api/auth")
@@ -190,12 +194,12 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
 
     @app.post("/api/ping")
     def ping(request: Request, data: dict):
-        with session(request) as (_, b):
+        with session(request) as (v, b):
             if data.get("activity"):
                 runtime.heart(data.get("visible", False))
             elif data.get("visible"):
                 runtime.seen()
-            return {"rev": b.rev, "today": today(), "market": runtime.status()}
+            return {"rev": b.rev, "today": today(), "market": runtime.status(), "warning": v.warning}
 
     @app.get("/api/state")
     def state(request: Request, scope: str = "main"):
@@ -220,8 +224,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "analysis": insights.overview(b, current),
                 "settings": settings(b),
                 "market": runtime.status(),
-                "categories": ledger.CATEGORIES,
-                "units": ledger.UNITS,
+                **ledger.account_options(b),
                 "changeTypes": ledger.CHANGE_DIRECTIONS,
                 "positions": [ledger.normalize_use(p) for p in b.all("position")],
                 "legacyEvents": list(reversed(b.all("event"))),
@@ -237,7 +240,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "folder": str(v.path.parent) if v.root else "",
                 "storage": {
                     **runtime.storage.state(),
-                    "canBrowse": app.state.pick_folder is not None,
+                    "username": v.username,
+                    "backupTag": runtime.storage.identifier,
                     "canOpen": hasattr(os, "startfile"),
                 }
                 if v.root
@@ -350,122 +354,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
 
     @app.post("/api/mutate/{command}")
     def mutate(request: Request, command: str, data: dict):
-        with session(request) as (v, b):
-            check(isinstance(data.get("rev"), int), "缺少账本版本")
-            action = {
-                "analysis": "设置估值对照和检查阈值",
-                "tree": "保存账户树视图",
-                "position": "维护账户",
-                "close": "关闭账户",
-                "balance": "更新账户余额",
-                "reconcile": "月度对账并保存月报",
-                "checklist": "月度对账更新余额",
-                "checklist_draft": "暂存月度核对清单",
-                "checklist_discard": "清除月度清单草稿",
-                "card_budget": "保存球星卡月度预算和消费",
-                "card_budget_remove": "删除球星卡月度预算和消费",
-                "event": "记录重大资产变动",
-                "event_update": "更新重大资产变动",
-                "legacy_arrive": "确认旧版在途到账",
-                "settings": "更新设置",
-                "plan": "更新资金安排",
-                "price": "手动报价",
-                "draft": "保存盘点",
-                "freeze": "确认盘点",
-                "commit": "导入表格",
-                "undo": "撤回导入",
-                "evidence": "保存凭证",
-                "remove_evidence": "移除未引用凭证",
-            }.get(command)
-            check(action, "无效操作")
-            result = {}
-            with v.change(
-                action,
-                rev=data["rev"],
-                before="import" if command in ("commit", "undo") else "",
-                after="report" if command in ("freeze", "reconcile") else "",
-            ):
-                if command == "position":
-                    p = ledger.position(b, data)
-                    ledger.validate_balances(b, [today(), data.get("on") or today()])
-                    reports.refresh_estimates(b, p["start"])
-                    result = {"id": p["id"]}
-                elif command == "balance":
-                    result = ledger.record_balance(b, data)
-                    reports.refresh_estimates(b, result["on"], position=result["position"])
-                elif command == "reconcile":
-                    prices = runtime.pinned({**data, "scope": checklist.proposal_key(data)})
-                    result = checklist.reconcile(b, data, prices)
-                elif command in ("checklist", "checklist_draft"):
-                    result = checklist.save(b, data, draft=command == "checklist_draft")
-                elif command == "checklist_discard":
-                    checklist.discard(b, data)
-                elif command == "card_budget":
-                    card_budget.save(b, data)
-                elif command == "card_budget_remove":
-                    card_budget.remove(b, data)
-                elif command == "legacy_arrive":
-                    ledger.settle_legacy(b, data)
-                    reports.refresh_estimates(b, data["on"])
-                elif command == "close":
-                    ledger.close_position(b, data["id"])
-                elif command == "event":
-                    result = ledger.add_event(b, data)
-                elif command == "event_update":
-                    result = ledger.update_event(b, data)
-                elif command == "analysis":
-                    insights.configure(b, data)
-                elif command == "tree":
-                    insights.save_tree(b, data)
-                elif command == "settings":
-                    prefs = settings(b)
-                    if "auto" in data:
-                        check(isinstance(data["auto"], bool), "开关无效")
-                        prefs["auto"] = data["auto"]
-                    if "goal" in data:
-                        prefs["goal"] = (
-                            dec(num(data["goal"], positive=True)) if data["goal"] != "" else ""
-                        )
-                        plan, prefs["goal"] = targets.education(
-                            data.get("education", b.get("education", "plan", {})), prefs["goal"]
-                        )
-                        b.put("education", plan, key="plan")
-                    b.put("settings", prefs, key="app")
-                elif command == "plan":
-                    reports.plan_payment(b, data)
-                elif command == "price":
-                    until = pricing.set_override(b, data)
-                    reports.refresh_estimates(b, data["on"], until=until)
-                elif command == "draft":
-                    reports.drafts(b, data)
-                elif command == "freeze":
-                    snap = reports.freeze(b, data, prices=runtime.pinned(data))
-                    reports.refresh_estimates(b, snap["on"])
-                    result = {"id": snap["id"], "net": snap["net"], "version": snap["version"]}
-                elif command == "commit":
-                    doc = runtime.previews.get(data["id"])
-                    check(doc, "请重新预览文件")
-                    result = migration.commit(b, doc, data)
-                elif command == "undo":
-                    migration.undo(b, data["id"])
-                elif command == "evidence":
-                    result = {"id": evidence.add(b, data)["id"]}
-                elif command == "remove_evidence":
-                    evidence.remove(b, data["id"])
-            if command == "commit":
-                runtime.previews.clear()
-            if command in (
-                "position",
-                "balance",
-                "checklist",
-                "reconcile",
-                "commit",
-                "undo",
-                "freeze",
-                "legacy_arrive",
-            ):
-                runtime.queue_recent()
-            return {"rev": b.rev, "warning": v.warning, **result}
+        with session(request) as (vault, _):
+            return commands.execute(vault, command, data)
 
     @app.post("/api/refresh")
     def refresh(request: Request, data: dict):
@@ -536,18 +426,32 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         with session(request) as (v, _):
             check(v.root, "演示账本不访问本机目录")
             start = v.backup_dir if target == "backup" else v.path.parent
-            if data.get("action") == "open":
-                check(
-                    hasattr(os, "startfile") and start.is_dir() and start.resolve() == start.absolute(),
-                    "目录不可用，请检查存储设备",
-                )
+            action = data.get("action")
+            backup = v.backup_dir if target == "ledger" and v.backup_tag else None
+        # Slow drives must not block auto-lock or other requests during navigation.
+        if action == "open":
+            check(
+                hasattr(os, "startfile") and start.is_dir() and start.resolve() == start.absolute(),
+                "目录不可用，请检查存储设备",
+            )
+            with session(request):
                 os.startfile(str(start), "explore")
                 return {"ok": True}
-            check(data.get("action") == "pick" and app.state.pick_folder, "请直接填写本机文件夹路径")
-        # A desktop dialog may remain open. Keep auto-lock and other requests responsive.
-        result = app.state.pick_folder(start)
+        if action == "check":
+            dest = locations.folder(data.get("folder"), start)
+            check(dest != start, "请选择新的文件夹")
+            locations.validate_directory(dest)
+            if backup:
+                check(
+                    backup.is_dir() and backup.resolve() == backup.absolute(),
+                    "原备份目录不可用，请先更改自动备份位置",
+                )
+            result = {"ok": True}
+        else:
+            check(action == "browse", "请选择文件夹")
+            result = locations.browse(data.get("folder", str(start)), start)
         with session(request):
-            return {"folder": result}
+            return result
 
     @app.post("/api/backup")
     def backup(request: Request, data: dict):
@@ -559,8 +463,25 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 return {"ok": True}
             name = data.get("name")
             if name:
-                return payload(v.backup_bytes(name), name)
-            password = data.get("password") or None
+                data = v.backup_bytes(name)
+                # Default folders are isolated but browser downloads are shared.
+                filename = name if v.backup_tag else f"Worthline-{runtime.storage.identifier}-{name}"
+                return payload(data, filename)
+            password = data.get("password")
+            if password == "":
+                password = None
+            if "exportFolder" in data:
+                check(data["exportFolder"], "请选择导出位置")
+                destination = locations.folder(data["exportFolder"], v.backup_dir)
+                check(
+                    destination.is_dir() and destination.resolve() == destination.absolute(),
+                    "导出位置不可用，请选择已有的本机文件夹",
+                )
+                return {
+                    "name": backup_status.export(
+                        v, password, destination=destination, identifier=runtime.storage.identifier
+                    )
+                }
             if "toFolder" in data:
                 check(
                     v.backup_tag and data["toFolder"] == str(v.backup_dir),
@@ -569,7 +490,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 )
                 return {"name": backup_status.export(v, password, to_folder=True)}
             blob = backup_status.export(v, password)
-            return payload(blob, "Worthline-" + today() + ".wlb")
+            tag = runtime.storage.identifier
+            return payload(blob, f"Worthline-{today()}-{tag}-{uid()[:6]}.wlb")
 
     @app.post("/api/restore")
     async def restore(request: Request):
@@ -579,23 +501,60 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         def handle():
             with runtime.lock:
                 check(not runtime.storage_error, runtime.storage_error)
-                active = None
-                if runtime.has_book:
-                    active = runtime.require(token(request))
-                    check(active.root, "请先解锁正式账本")
                 prefix, sep, blob = raw.partition(b"\n")
                 check(sep and len(prefix) < 4096, "恢复参数不完整")
                 import json
 
                 meta = json.loads(prefix)
-                candidate = runtime.inspect(blob, meta["password"])
+                check(isinstance(meta, dict) and isinstance(meta.get("password"), str), "请输入备份密码")
+                mode = meta.get("mode", "current" if runtime.has_book else "new")
+                check(mode in ("current", "new"), "请选择恢复位置")
+                active = None
+                if mode == "new":
+                    runtime.allow_new()
+                else:
+                    active = runtime.require(token(request))
+                    check(active.root, "请先解锁正式账本")
+                candidate = runtime.inspect(blob, meta["password"], meta.get("username"))
                 try:
+                    if active:
+                        check(
+                            candidate.username is not None,
+                            "旧版备份没有账户名，请先切换账户，再从登录页恢复到新账户",
+                            409,
+                        )
+                        check(
+                            candidate.username == active.username,
+                            "这份备份属于其他账户。请先切换账户，再验证或恢复。",
+                            409,
+                        )
                     if meta.get("confirm") == "恢复":
-                        backup_status.restored(candidate.ledger, blob)
-                        return runtime.restore(candidate, token(request), meta["confirm"])
-                    result = stats(candidate.ledger)
+                        if active:
+                            check(
+                                meta.get("expectedRev", active.ledger.rev) == active.ledger.rev,
+                                "验证后当前账本已修改，请重新验证备份",
+                                409,
+                            )
+                            backup_status.restored(candidate.ledger, blob)
+                            return runtime.restore_current(candidate, token(request))
+
+                        name = candidate.username
+                        if name is None or (meta.get("mode") == "new" and meta.get("newUsername")):
+                            name = login_name(meta.get("newUsername"))
+                        if name != candidate.username:
+                            candidate.set_copy_login(name, meta["password"])
+                            # A renamed copy has no exports in its own name yet.
+                            backup_status.reset_for_copy(candidate.ledger)
+                        else:
+                            backup_status.restored(candidate.ledger, blob)
+                        return runtime.new_account(name, meta["password"], candidate)
+                    result = {**stats(candidate.ledger), "needsAccount": candidate.username is None}
                     if active:
                         result["matched"] = backup_status.verify(active, blob)
+                        result["expectedRev"] = active.ledger.rev
+                    elif candidate.username and runtime.profiles:
+                        # Only after a successful backup verification. Never return a user list.
+                        result["nameInUse"] = runtime.profiles.home(candidate.username).exists()
                     return result
                 finally:
                     if runtime.vault is not candidate:

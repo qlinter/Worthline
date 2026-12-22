@@ -5,7 +5,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   type LucideIcon,
-  ArrowRight,
   BookOpen,
   Check,
   CalendarDays,
@@ -16,6 +15,8 @@ import {
   Database,
   Eye,
   EyeOff,
+  Tags,
+  FileInput,
   FolderHeart,
   LayoutDashboard,
   LockKeyhole,
@@ -24,219 +25,67 @@ import {
   RefreshCw,
   ShieldCheck,
   WalletCards,
+  UserRound,
 } from 'lucide-react'
 import { api, remember, sessionToken, errorText } from './api'
-import type { Status, Auth, State, Page, Scope, Modal, Market, Ctx } from './types'
-import { Brand, Context, Dialog, Field, Safety, Select, scopes, useTask, Loading } from './shared'
+import {
+  pageTitles,
+  type Status,
+  type Auth,
+  type State,
+  type Page,
+  type Scope,
+  type Modal,
+  type Ctx,
+  type Market,
+} from './types'
+import { Brand, Context, Dialog, Select, scopes, Loading } from './shared'
 import { Insights } from './Insights'
 import { Overview } from './Overview'
-import {
-  Accounts,
-  AccountDetail,
-  EditAccount,
-  BalanceEdit,
-  Plans,
-  PaymentEdit,
-  Special,
-  Goals,
-} from './Accounts'
+import { Accounts, AccountDetail } from './Accounts'
+import { EditAccount } from './AccountEditor'
+import { Plans, PaymentEdit } from './Payments'
+import { Special, Goals } from './SpecialAssets'
+import { Categories } from './AccountOptions'
 import { ActivityPage, EventEdit } from './Activity'
 import { History, SnapshotDialog } from './Review'
-import { ThemePicker } from './Theme'
+import { ThemePicker, useProfileTheme } from './Theme'
 import { Help } from './Help'
 import { MonthlyChecklist } from './MonthlyChecklist'
 import { Markets, Override } from './Markets'
-import { DataCenter, ImportDialog, Backup, Restore, ExportDialog, BatchDetail } from './DataCenter'
+import { DataCenter, Backup, Restore } from './DataCenter'
+import { ImportDialog, BatchDetail } from './ImportSheet'
+import { ExportDialog } from './ExportDialog'
+import { Welcome } from './Welcome'
 import './style.css'
 
 type Section = {
   page: Page
   label: string
   icon: LucideIcon
-  tabs?: readonly [Page, string][]
+  tabs?: readonly Page[]
 }
 
+const sessionChanges =
+  typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('worthline.session-change')
+
 const nav: Section[] = [
-  { page: 'overview', label: '财务总览', icon: LayoutDashboard },
-  { page: 'accounts', label: '账户与资产', icon: WalletCards },
-  { page: 'special', label: '专项资产', icon: FolderHeart },
+  { page: 'overview', label: pageTitles.overview, icon: LayoutDashboard },
+  { page: 'accounts', label: pageTitles.accounts, icon: WalletCards },
+  { page: 'special', label: pageTitles.special, icon: FolderHeart },
   {
     page: 'checklist',
     label: '盘点与分析',
     icon: ClipboardCheck,
-    tabs: [
-      ['checklist', '月度对账'],
-      ['insights', '资产分析'],
-      ['history', '历史分析'],
-      ['activity', '重大资产变动'],
-    ],
+    tabs: ['checklist', 'insights', 'history', 'activity'],
   },
   {
     page: 'data',
     label: '数据与行情',
     icon: Database,
-    tabs: [
-      ['data', '数据管理'],
-      ['markets', '行情中心'],
-    ],
+    tabs: ['data', 'markets'],
   },
 ]
-
-function Welcome({
-  status,
-  onAuth,
-  exit,
-}: {
-  status: Status
-  onAuth: (a: Auth) => Promise<void>
-  exit: () => Promise<void>
-}) {
-  const [password, setPassword] = useState(''),
-    [repeat, setRepeat] = useState(''),
-    [restore, setRestore] = useState(false)
-  const task = useTask(),
-    exists = status.exists
-  async function auth(action: string) {
-    if (action === 'create' && password !== repeat) throw new Error('两次输入的口令不一致')
-    const result = await api<Auth>('auth', { action, password: action === 'demo' ? '' : password })
-    setPassword('')
-    setRepeat('')
-    await onAuth(result)
-  }
-  return (
-    <main className="welcome">
-      <section className="intro">
-        <Brand />
-        <div className="introWords">
-          <h1>
-            资产与变化，
-            <br />
-            一目了然。
-          </h1>
-        </div>
-        <svg className="horizon" viewBox="0 0 720 590" preserveAspectRatio="xMidYMid slice" aria-hidden>
-          <defs>
-            <linearGradient id="tide" x1="0" y1="0" x2="0" y2="1">
-              <stop stopColor="#7dafff" stopOpacity=".19" />
-              <stop offset="1" stopColor="#7dafff" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path d="M-20 328 Q85 180 232 252 T464 209 Q540 130 627 151 T748 32 V590 H-20Z" fill="url(#tide)" />
-          {Array.from({ length: 28 }, (_, i) => (
-            <path
-              key={i}
-              d={
-                'M-20 ' +
-                (328 + i * 9) +
-                ' Q85 ' +
-                (180 + i * 12) +
-                ' 232 ' +
-                (252 + i * 9) +
-                ' T464 ' +
-                (209 + i * 8) +
-                ' Q540 ' +
-                (130 + i * 12) +
-                ' 627 ' +
-                (151 + i * 10) +
-                ' T748 ' +
-                (32 + i * 14)
-              }
-              fill="none"
-              stroke="#78acff"
-              opacity={i === 0 ? 0.9 : 0.24}
-              strokeWidth={i === 0 ? 2 : 1}
-            />
-          ))}
-          {[
-            [232, 252],
-            [464, 209],
-            [627, 151],
-          ].map(([x, y]) => (
-            <circle key={x} cx={x} cy={y} r="5.5" fill="#e1efff" stroke="#245ce4" strokeWidth="2" />
-          ))}
-        </svg>
-        <ThemePicker />
-        <div className="introFoot">
-          <ShieldCheck size={17} /> 本地加密存储 <span /> 版本 {status.version}
-        </div>
-      </section>
-      <section className="access">
-        <div className="accessInner">
-          <div className="welcomeTools">
-            <ThemePicker />
-            {status.launcher && (
-              <button className="link" disabled={task.pending} onClick={() => task.run(exit)}>
-                退出程序
-              </button>
-            )}
-          </div>
-          <div className="mobileBrand">
-            <Brand />
-          </div>
-          <h2>{exists ? '解锁账本' : '创建账本'}</h2>
-          <form onSubmit={task.submit(() => auth(exists ? 'unlock' : 'create'))}>
-            <Field label="解锁口令">
-              <input
-                type="password"
-                autoFocus
-                autoComplete={exists ? 'current-password' : 'new-password'}
-                minLength={8}
-                maxLength={256}
-                placeholder={exists ? '请输入口令' : '至少 8 个字符'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </Field>
-            {!exists && (
-              <Field label="确认口令">
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  placeholder="再输入一次"
-                  value={repeat}
-                  onChange={(e) => setRepeat(e.target.value)}
-                />
-              </Field>
-            )}
-            {status.storageError && (
-              <p role="alert" className="error">
-                {status.storageError}
-              </p>
-            )}
-            {task.alert}
-            {!exists && <small>口令无法找回，请妥善保管。</small>}
-            <button className="btn primary big" disabled={task.pending}>
-              {exists ? '解锁账本' : '创建并进入'}
-              <ArrowRight size={17} />
-            </button>
-          </form>
-          <button
-            type="button"
-            className="btn big"
-            disabled={task.pending}
-            onClick={() => task.run(() => auth('demo'))}
-          >
-            <BookOpen size={16} />
-            体验演示账本
-          </button>
-          <div className="accessBottom">
-            {!exists ? (
-              <button className="link" onClick={() => setRestore(true)}>
-                从备份恢复
-              </button>
-            ) : (
-              <Safety />
-            )}
-            <span>演示退出即清空</span>
-          </div>
-        </div>
-      </section>
-      {restore && <Restore close={() => setRestore(false)} onAuth={onAuth} />}
-    </main>
-  )
-}
 
 function App() {
   const [status, setStatus] = useState<Status | null>(null),
@@ -254,6 +103,7 @@ function App() {
     [busy, setBusy] = useState(false)
   const [checkDate, setCheckDate] = useState('')
   const [stopped, setStopped] = useState(false)
+  useProfileTheme(state?.storage?.backupTag, !!state?.demo)
   useEffect(() => {
     if (status?.launcher && !stopped) return watchLauncher()
   }, [status?.launcher, stopped])
@@ -315,6 +165,7 @@ function App() {
   const locked = useCallback(() => {
     clearSession()
     setHide(false)
+    setCollapsed(false)
     setCheckDate('')
     setToast(null)
     choose('main')
@@ -324,12 +175,23 @@ function App() {
       .then(setStatus)
       .catch((e) => setError(errorText(e)))
   }, [clearSession])
-  const lock = useCallback(() => {
-    void api('lock', {}).catch(() => {})
-    locked()
+  const lock = useCallback(async () => {
+    const previous = sessionToken()
+    try {
+      await api('lock', {})
+    } catch {
+      // Always clear the local view if the service disappeared or the token expired.
+    } finally {
+      if (sessionToken() === previous) locked()
+      sessionChanges?.postMessage('changed')
+    }
   }, [locked])
+  function switchAccount() {
+    if (!busy && leave()) void lock()
+  }
   async function auth(a: Auth) {
     remember(a.token)
+    sessionChanges?.postMessage('changed')
     touch.current = Date.now()
     dirty.current = true
     setStatus(await api<Status>('status'))
@@ -337,6 +199,19 @@ function App() {
     await getState('main')
   }
   useEffect(() => {
+    function syncSession() {
+      const previous = sessionToken()
+      api<Status>('status')
+        .then((r) => {
+          if (sessionToken() !== previous) return
+          if (previous && !r.unlocked) locked()
+          else setStatus(r)
+        })
+        .catch(() => {
+          if (previous && sessionToken() === previous) locked()
+        })
+    }
+    sessionChanges?.addEventListener('message', syncSession)
     window.addEventListener('vaultlocked', locked)
     api<Status>('status')
       .then(async (r) => {
@@ -345,7 +220,10 @@ function App() {
         else remember('')
       })
       .catch((e) => setError(errorText(e)))
-    return () => window.removeEventListener('vaultlocked', locked)
+    return () => {
+      sessionChanges?.removeEventListener('message', syncSession)
+      window.removeEventListener('vaultlocked', locked)
+    }
   }, [locked, getState])
   const current = useRef(state)
   current.current = state
@@ -390,7 +268,7 @@ function App() {
       polling = true
       last = Date.now()
       try {
-        const ping = await api<{ market: Market; today: string; rev: number }>('ping', {
+        const ping = await api<Pick<State, 'market' | 'today' | 'rev' | 'warning'>>('ping', {
           activity: dirty.current,
           visible: !document.hidden,
         })
@@ -398,6 +276,7 @@ function App() {
         if (exiting) return
         if (
           st.rev !== ping.rev ||
+          st.warning !== ping.warning ||
           st.today !== ping.today ||
           st.market.revision !== ping.market.revision ||
           st.market.checkedMinute !== ping.market.checkedMinute
@@ -505,9 +384,10 @@ function App() {
     refresh,
     auth,
     lock,
+    switchAccount,
   }
   const view = state.current
-  const section = nav.find((entry) => entry.page === page || entry.tabs?.some(([p]) => p === page))!
+  const section = nav.find((entry) => entry.page === page || entry.tabs?.includes(page))!
   const draftCount = state.checklist.drafts.length
   function navigate(target: Page) {
     if (page === target) {
@@ -559,6 +439,20 @@ function App() {
             ))}
           </nav>
           <div className="sideAppearance">
+            {state.storage && (
+              <button
+                className="profileSwitch"
+                aria-label="切换账户"
+                title={state.storage.username + ' · 切换账户'}
+                onClick={switchAccount}
+                disabled={busy}
+              >
+                <UserRound size={17} />
+                <span>{state.storage.username}</span>
+                <small>切换账户</small>
+              </button>
+            )}
+            <Help page={page} sidebar />
             <ThemePicker />
           </div>
           <div className="sideBottom">
@@ -661,7 +555,17 @@ function App() {
                   </span>
                 )}
               </div>
-              <div className="headActions">
+              <div className={page === 'accounts' ? 'headActions accountActions' : 'headActions'}>
+                {page === 'accounts' && (
+                  <>
+                    <button className="btn" onClick={() => open({ type: 'categories' })}>
+                      <Tags size={16} /> 管理分类
+                    </button>
+                    <button className="btn" onClick={() => open({ type: 'import' })}>
+                      <FileInput size={16} /> 从表格导入
+                    </button>
+                  </>
+                )}
                 {(page === 'accounts' || (page === 'overview' && !!view.count)) && (
                   <button
                     className={page === 'accounts' ? 'btn primary' : 'btn'}
@@ -705,13 +609,13 @@ function App() {
             </div>
             {section.tabs && (
               <nav className="sectionTabs" aria-label={section.label}>
-                {section.tabs.map(([target, label]) => (
+                {section.tabs.map((target) => (
                   <button
                     key={target}
                     aria-current={page === target ? 'page' : undefined}
                     onClick={() => navigate(target)}
                   >
-                    {label}
+                    {pageTitles[target]}
                   </button>
                 ))}
               </nav>
@@ -730,9 +634,11 @@ function App() {
           </div>
         </main>
       </div>
-      {modal?.type === 'position' && <EditAccount id={modal.id} category={modal.category} />}
+      {modal?.type === 'categories' && <Categories />}
+      {modal?.type === 'position' && (
+        <EditAccount id={modal.id} category={modal.category} fallback={modal.line} />
+      )}
       {modal?.type === 'detail' && <AccountDetail id={modal.id} />}
-      {modal?.type === 'balance' && <BalanceEdit id={modal.id} line={modal.line} />}
       {modal?.type === 'event' && <EventEdit entry={modal.entry} seed={modal.seed} />}
       {modal?.type === 'plans' && <Plans />}
       {modal?.type === 'payment' && <PaymentEdit />}
@@ -742,7 +648,14 @@ function App() {
       {modal?.type === 'import' && <ImportDialog />}
       {modal?.type === 'export' && <ExportDialog id={modal.id} />}
       {modal?.type === 'backup' && <Backup />}
-      {modal?.type === 'restore' && <Restore close={() => open(null)} onAuth={auth} onVerified={reload} />}
+      {modal?.type === 'restore' && (
+        <Restore
+          close={() => open(null)}
+          onAuth={auth}
+          onVerified={reload}
+          current={state.storage?.username}
+        />
+      )}
       {modal?.type === 'batch' && <BatchDetail id={modal.id} />}
       {modal?.type === 'lock' && (
         <Dialog title={status?.launcher ? '锁定或退出' : state.demo ? '退出演示账本？' : '锁定当前账本？'}>
@@ -751,7 +664,7 @@ function App() {
               ? '退出后清空演示内容，正式账本不受影响。'
               : status?.launcher
                 ? '关闭最后一个账本页面会自动退出。'
-                : '再次进入需要口令。'}
+                : '再次进入需要账户名和密码。'}
           </p>
           <div className="actions">
             <button className="btn" disabled={busy} onClick={() => open(null)}>

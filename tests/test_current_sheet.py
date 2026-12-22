@@ -141,3 +141,112 @@ def test_sorting_rows_does_not_redirect_updates(book, vault):
     ws.append([c.value for c in ws[2]])
     with pytest.raises(Issue, match="重复"):
         read(wb, book)
+
+
+def test_duplicate_id_with_a_blank_amount_cannot_hide_another_edit(book, vault):
+    accounts(book, vault)
+    wb = openpyxl.load_workbook(BytesIO(current_sheet.generate(book)))
+    ws = wb["当前账户"]
+    ws["D2"] = "200"
+    ws.append([c.value for c in ws[2]])
+    ws.cell(ws.max_row, 4).value = None
+    with pytest.raises(Issue, match="重复"):
+        read(wb, book)
+
+
+def test_shared_category_keeps_per_account_rules_through_sheet_and_backup(book, vault):
+    from worthline import insights
+    from worthline.store import Vault
+
+    with vault.change():
+        for name, days in [("即赎", "0"), ("待核", ""), ("短期", "7")]:
+            ledger.position(
+                book,
+                dict(
+                    name=name,
+                    category="活期",
+                    unit="CNY",
+                    on=today(),
+                    value=100,
+                    share=20,
+                    calcRule="理财",
+                    redeemDays=days,
+                ),
+            )
+        ledger.rename_rule(book, dict(kind="category", base="理财", name="赎回到账"))
+    positions = book.all("position")
+    wb = openpyxl.load_workbook(BytesIO(current_sheet.generate(book)))
+    for row in range(2, 5):
+        wb["当前账户"][f"D{row}"] = "200"
+    preview = read(wb, book)
+    with vault.change():
+        migration.commit(
+            book,
+            preview,
+            dict(on=today(), choices={r["source"]: {} for r in preview["rows"]}, confirmBalances=True),
+        )
+    other = Vault.load(None, vault.bytes("synthetic-terms"), "synthetic-terms", vault.username)
+    try:
+        assert other.ledger.all("position") == positions
+        assert ledger.rule_names(other.ledger)["category"]["理财"] == "赎回到账"
+        view = ledger.valuation(other.ledger, today(), "family")
+        assert (view["net"], view["cash"]) == ("600.00", "160.00")
+        assert insights.availability(view)["available"] == {"30": "320.00", "90": "320.00"}
+        assert ledger.valuation(other.ledger, today(), "edu")["net"] == "120.00"
+    finally:
+        other.close()
+
+
+@pytest.mark.parametrize("old,new", [("境内", "Onshore"), ("境外", "Offshore"), ("其他", "Others")])
+def test_region_labels_legacy_vault_sheet_and_tree(book, vault, old, new):
+    from worthline import exports, insights
+    from worthline.common import dump
+    from worthline.store import Vault
+
+    blank = openpyxl.load_workbook(BytesIO(current_sheet.generate(book)))["持仓"]
+    validations = {str(d.sqref): d.formula1 for d in blank.data_validations.dataValidation}
+    assert validations["G2:G2001"] == '"Onshore,Offshore,Others"'
+    for value in (old, new):
+        csv = f"账户名称,分类,单位,余额或数量,地区\n样例,活期,CNY,10,{value}".encode()
+        assert migration.preview(book, "regions.csv", csv)["rows"][0]["region"] == new
+    with vault.change():
+        pos = ledger.position(
+            book,
+            dict(
+                name=old,
+                category="活期",
+                unit="CNY",
+                value=10,
+                region=old,
+                area=old,
+                note=old,
+                custody="其他",
+                on=today(),
+            ),
+        )
+        assert pos["region"] == new
+        book.put("position", {**pos, "region": old})
+        insights.save_tree(book, dict(scope="main", order=[pos["id"]], expanded=[dump([old, old, old])]))
+    other = Vault.load(None, vault.bytes("region-test-pass"), "region-test-pass", vault.username)
+    try:
+        b = other.ledger
+        restored = b.require("position", pos["id"])
+        assert restored["region"] == new
+        assert restored["area"] == restored["note"] == restored["name"] == old
+        assert restored["custody"] == "其他"
+        view = ledger.valuation(b, today())
+        assert view["net"] == "10.00"
+        assert insights.overview(b, view)["tree"]["expanded"] == [dump([old, new, old])]
+        view["lines"][0]["region"] = old
+        assert exports.tables(view, [], False)["持仓"][1][6] == new
+        wb = openpyxl.load_workbook(BytesIO(current_sheet.generate(b)))
+        sheet = wb["当前账户"]
+        assert sheet["I2"].value == new
+        sheet["I2"] = old
+        sheet["D2"] = "20"
+        assert read(wb, b)["rows"][0]["value"] == "20"
+        sheet["I2"] = "Offshore" if new != "Offshore" else "Onshore"
+        with pytest.raises(Issue, match="账户资料"):
+            read(wb, b)
+    finally:
+        other.close()

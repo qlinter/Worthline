@@ -13,6 +13,13 @@ CN = timezone(timedelta(hours=8))
 DefaultContext.prec = getcontext().prec = 68
 ZERO = Decimal(0)
 ONE = Decimal(1)
+LEGACY_REGIONS = {"境内": "Onshore", "境外": "Offshore", "其他": "Others"}
+REGIONS = tuple(LEGACY_REGIONS.values())
+
+
+def region_name(value):
+    """Translate the region field only. User-provided labels and notes stay verbatim."""
+    return LEGACY_REGIONS.get(value, value) if isinstance(value, str) else value
 
 
 def now() -> datetime:

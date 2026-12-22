@@ -16,6 +16,7 @@ def rows(book, on):
                     key: p[key]
                     for key in ("id", "name", "category", "unit", "book", "share", "institution")
                 },
+                **({"categoryLabel": p["categoryLabel"]} if "categoryLabel" in p else {}),
                 "network": p.get("network", ""),
                 "debt": ledger.sign(p) < 0,
                 "base": base,
@@ -45,7 +46,10 @@ def packet(book, on):
         current = {row["id"]: row for row in accounts}
         for key, value in draft["items"].items():
             prev = draft["references"][key]
-            if current.get(key) == prev:
+            # A display-only rename does not invalidate an entered balance.
+            if {k: v for k, v in current.get(key, {}).items() if k != "categoryLabel"} == {
+                k: v for k, v in prev.items() if k != "categoryLabel"
+            }:
                 items[key] = value
             else:
                 conflicts.append(

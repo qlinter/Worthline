@@ -109,24 +109,3 @@ def test_existing_cli_lock_does_not_create_a_second_server(tmp_path, monkeypatch
     message.assert_called_once()
     build.assert_not_called()
     assert not (tmp_path / "worthline.wlv").exists()
-
-
-def test_folder_picker_cancel_error_and_repeat(tmp_path, monkeypatch):
-    from threading import Lock
-
-    from worthline.common import Issue
-
-    ui = Mock()
-    ui.choosing = Lock()
-    ui.window.after.side_effect = lambda delay, callback: callback()
-    picker = Mock(side_effect=[str(tmp_path), "", launcher.tk.TclError(), str(tmp_path)])
-    monkeypatch.setattr(launcher.filedialog, "askdirectory", picker)
-    pick = launcher.Launcher.pick_folder
-    with ui.choosing, pytest.raises(Issue, match="已有文件夹"):
-        pick(ui, tmp_path)
-    assert pick(ui, tmp_path) == str(tmp_path)
-    assert picker.call_args.kwargs["initialdir"] == str(tmp_path)
-    assert pick(ui, tmp_path) == ""
-    with pytest.raises(Issue, match="手动输入"):
-        pick(ui, tmp_path)
-    assert pick(ui, tmp_path) == str(tmp_path)

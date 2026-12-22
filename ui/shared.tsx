@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, ReactNode, FormEvent } from 'react'
-import { ArrowRight, ChevronLeft, ChevronRight, Info, LoaderCircle, ShieldCheck, X } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight, Info, LoaderCircle, X } from 'lucide-react'
 import type { Ctx, Scope, Quote, Entry, Position } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
@@ -22,7 +22,6 @@ export function useWindowGuard(dirty: boolean) {
 export const scopes: Record<Scope, string> = { main: '个人', edu: '教育基金', family: '合并' }
 export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']
 export const crypto = ['BTC', 'ETH', 'BNB', 'SOL', 'HYPE', 'TRX', 'USDT', 'USDC', 'XUSD', 'XSGD']
-export const uses = ['自由', '受限', '球星卡专款', scopes.edu, '在途']
 export const debts = ['借款', '信用卡', '应付']
 export const isCoin = (unit: string) => crypto.includes(unit)
 
@@ -155,6 +154,42 @@ export function Field({
     </label>
   )
 }
+export function LoginName({
+  value,
+  onChange,
+  label = '账户名',
+  disabled = false,
+  autoFocus = false,
+  backup = false,
+}: {
+  value: string
+  onChange: (value: string) => void
+  label?: string
+  disabled?: boolean
+  autoFocus?: boolean
+  backup?: boolean
+}) {
+  return (
+    <Field label={label}>
+      <input
+        type="text"
+        name={backup ? 'backupUsername' : 'username'}
+        autoComplete={backup ? 'off' : 'username'}
+        autoCapitalize="none"
+        spellCheck={false}
+        autoCorrect="off"
+        autoFocus={autoFocus}
+        required={!backup}
+        maxLength={32}
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={backup ? '仅旧版备份可留空' : '请输入账户名'}
+      />
+    </Field>
+  )
+}
+
 export function Select({
   value,
   values,
@@ -340,6 +375,7 @@ export function usePagination<T>(rows: T[], size = 15) {
   const [page, setPage] = useState(0)
   const index = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1))
   return {
+    offset: index * size,
     items: rows.slice(index * size, (index + 1) * size),
     setPage,
     controls: <Pages n={rows.length} size={size} index={index} change={setPage} />,
@@ -379,12 +415,4 @@ function Pages({
 export function EventName({ item, positions }: { item: Entry; positions: Position[] }) {
   const names = (id: string) => positions.find((p) => p.id === id)?.name || '其他账户'
   return <Secret>{[item.src, item.dst].filter(Boolean).map(names).join(' → ')}</Secret>
-}
-export function Safety() {
-  return (
-    <span className="inline muted">
-      <ShieldCheck size={14} />
-      仅保存在这台电脑
-    </span>
-  )
 }

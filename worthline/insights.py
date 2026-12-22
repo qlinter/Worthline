@@ -1,12 +1,14 @@
 """Read-only analytics. Keep scenarios and uncommitted balances out of official reports."""
 
+import json
 import re
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal as D
 
 from . import ledger, markets, pricing
-from .common import ONE, ZERO, check, day, dec, money, num, string
+from .accounts import free_share
+from .common import ONE, ZERO, check, day, dec, dump, money, num, region_name, string
 
 
 def preferences(book):
@@ -46,13 +48,13 @@ def layer(p):
         return "负债"
     if p["use"] in ("受限", "在途"):
         return "受限或在途"
-    if p["category"] in ledger.CASH:
+    if ledger.immediate(p):
         return "即时资金"
-    if p["category"] in ("定存", "应收"):
+    if ledger.calculation(p) in ("定存", "应收"):
         return "到期可用"
-    if p["category"] == "理财" and p.get("redeemDays"):
+    if ledger.calculation(p) == "理财" and ledger.redemption(p) is not None:
         return "短期可赎回"
-    if p["category"] in ("证券基金", "数字资产", "理财"):
+    if ledger.calculation(p) == "理财" or p["category"] in ("证券基金", "crypto"):
         return "需出售或赎回"
     return "非流动资产"
 
@@ -66,21 +68,25 @@ def availability(view):
             continue
         value = D(p["cny"])
         amounts[layer(p)] += value
-        if p["use"] != "自由" or p["book"] != "main" or view["scope"] == "edu":
+        share = free_share(p, view["scope"])
+        if not share:
             continue
-        if p["category"] in ledger.CASH:
+        rule = ledger.calculation(p)
+        if rule == "活期":
             wait = 0
-        elif p["category"] == "理财" and p.get("redeemDays"):
-            wait = p["redeemDays"]
-        elif (
-            p["category"] == "定存" and not p.get("renew") or p["category"] == "应收" and p.get("certain")
-        ) and p["due"]:
+        elif rule == "理财":
+            wait = ledger.redemption(p)
+            if wait is None:
+                continue
+        elif p["due"] and (
+            (rule == "定存" and not p.get("renew")) or (rule == "应收" and p.get("certain"))
+        ):
             wait = (date.fromisoformat(p["due"]) - on).days
         else:
             continue
         for days in windows:
             if 0 <= wait <= days:
-                windows[days] += value * (ONE - D(p["share"]) / 100)
+                windows[days] += value * share
     return {
         "layers": {k: money(v) for k, v in amounts.items()},
         "available": {str(k): money(v) for k, v in windows.items()},
@@ -99,6 +105,8 @@ def prior(book, view):
 
 
 def change(p, old, threshold, actual=None):
+    if old and old.get("unit") != p.get("unit"):
+        old = None
     value = D(actual) if actual is not None else D(p["value"])
     price = None if p["price"] is None else D(p["price"]) * D(p["fx"])
     current = money(value * price) if price is not None else None if value else "0.00"
@@ -162,7 +170,7 @@ def checks(view, changes):
             warn(p, "行情", "报价延迟，请检查行情中心")
         if changes[p["id"]]["alert"]:
             warn(p, "环比", "与上月末相比原币余额或数量达到提醒幅度")
-        if p["category"] in ledger.CASH and p["use"] == "自由":
+        if ledger.immediate(p) and p["use"] == "自由":
             if src == "Blance Sheet!G9" or re.search("养老金|不可支取|冻结|锁定|受限", name):
                 warn(p, "流动性", "可能误入自由现金，请将资金用途改为受限")
             if re.search(r"定存|定期|time[ -]?deposit", name) or src in ledger.DEPOSIT_SOURCES:
@@ -178,14 +186,14 @@ def checks(view, changes):
         if (
             len(labels) == 1
             and p["unit"] not in labels
-            and not (p["category"] == "数字资产" and p["unit"] not in markets.COINS)
+            and not (p["category"] == "crypto" and p["unit"] not in markets.COINS)
         ):
             warn(p, "单位", "名称提示 " + next(iter(labels)) + "，当前单位 " + p["unit"] + "，请核实")
         if not D(p["value"]):
             continue
-        if p["category"] == "定存" and not p["due"]:
+        if ledger.calculation(p) == "定存" and not p["due"]:
             warn(p, "到期", "定存缺少到期日")
-        if p["category"] in (*ledger.DEBT, "定存", "应收") and p["due"] and p["due"] <= on:
+        if ledger.calculation(p) in (*ledger.DEBT, "定存", "应收") and p["due"] and p["due"] <= on:
             warn(p, "到期", "已到期仍有余额，请核对实际情况")
         if (date.fromisoformat(on) - date.fromisoformat(p["checked"])).days >= 45:
             warn(p, "核对", "已至少 45 天未核对，最近一次为 " + p["checked"])
@@ -193,7 +201,7 @@ def checks(view, changes):
         matches[key, p["unit"], p["base"]].append(p)
         if src.startswith("Blance Sheet!"):
             sources[src.split("!")[1]].append(p)
-        if p["category"] == "数字资产" and not p.get("wallet"):
+        if p["category"] == "crypto" and not p.get("wallet"):
             location = institution(p)
             digital[p["book"], (p["name"] if location == "未填机构" else location).casefold()].append(p)
     for group in matches.values():
@@ -249,15 +257,18 @@ def distribution(view):
         inst = institution(p)
         add("机构", inst, p, amount)
         add("地区", p["region"] + " · " + (p.get("area") or "未细分"), p, amount)
-        add("托管方式", p.get("custody") or "未填方式", p, amount)
+        add("托管方式", p.get("custodyLabel") or p.get("custody") or "未填方式", p, amount)
         add("币种", p["unit"], p, amount, p["unit"])
         add("流动性", layer(p), p, amount)
         share = D(p["share"]) / 100 if p["book"] == "main" and view["scope"] != "edu" else ONE
         if share:
-            add("用途", "教育基金", p, None if amount is None else amount * share)
+            education = p.get("useLabel", "教育基金") if p["use"] == "教育基金" else "教育基金"
+            add("用途", education, p, None if amount is None else amount * share)
         if share < ONE:
-            add("用途", p["use"], p, None if amount is None else amount * (ONE - share))
-        if p["category"] == "数字资产":
+            add(
+                "用途", p.get("useLabel", p["use"]), p, None if amount is None else amount * (ONE - share)
+            )
+        if p["category"] == "crypto":
             unit = p["unit"]
             add("数字币种", unit if unit in markets.COINS else "合并估值 · " + unit, p, amount, unit)
             add("保管位置", p.get("wallet") or (inst if inst != "未填机构" else "未填位置"), p, amount)
@@ -295,8 +306,26 @@ def overview(book, view):
         "checks": checks(view, changes),
         "groups": distribution(view),
         "institutions": {p["id"]: institution(p) for p in view["lines"]},
-        "tree": book.get("tree", view["scope"], {"order": [], "expanded": [], "hideZero": False}),
+        "tree": tree_settings(book, view["scope"]),
     }
+
+
+def tree_settings(book, scope):
+    settings = book.get("tree", scope, {"order": [], "expanded": [], "hideZero": False})
+    # Saved paths are JSON arrays of category, region, and institution.
+    for i, key in enumerate(settings["expanded"]):
+        if not key.startswith("["):
+            continue
+        try:
+            parts = json.loads(key)
+        except ValueError:
+            continue
+        if isinstance(parts, list) and len(parts) > 1 and isinstance(parts[1], str):
+            translated = region_name(parts[1])
+            if translated != parts[1]:
+                parts[1] = translated
+                settings["expanded"][i] = dump(parts)
+    return settings
 
 
 def save_tree(book, data):

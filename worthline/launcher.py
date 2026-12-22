@@ -10,7 +10,7 @@ import tkinter as tk
 import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 
 from worthline.__main__ import DEFAULT_PORT, exclusive, make_server
 from worthline.api import app_root
@@ -56,10 +56,8 @@ class Launcher:
         self.server = server
         # Only the desktop launcher offers a browser-side exit. The CLI keeps its own lifetime.
         server.config.app.state.exit_launcher = self.request_exit
-        server.config.app.state.pick_folder = self.pick_folder
         self.pages = BrowserPages()
         server.config.app.state.pages = self.pages
-        self.choosing = threading.Lock()
         self.reopen = reopen
         self.url = f"http://127.0.0.1:{sock.getsockname()[1]}"
         self.worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, name="Worthline")
@@ -140,40 +138,6 @@ class Launcher:
             self.window.eval("tk::PlaceWindow . center")
             self.window.deiconify()
             self.window.lift()
-
-    def pick_folder(self, start):
-        """Let the Tk main loop handle the native picker, not the HTTP worker."""
-        from worthline.common import Issue
-
-        if not self.choosing.acquire(blocking=False):
-            raise Issue("已有文件夹选择窗口打开")
-        done = threading.Event()
-        result = None
-
-        def choose():
-            nonlocal result
-            try:
-                result = filedialog.askdirectory(
-                    parent=self.window,
-                    title="Worthline · 选择文件夹",
-                    initialdir=str(start) if start.is_dir() else "",
-                    mustexist=True,
-                )
-            except (OSError, tk.TclError):
-                pass
-            finally:
-                done.set()
-
-        try:
-            self.window.after(0, choose)
-            while not done.wait(0.2):
-                if self.server.should_exit:
-                    return ""
-            if result is None:
-                raise Issue("无法打开文件夹选择窗口，请手动输入路径")
-            return str(Path(result)) if result else ""
-        finally:
-            self.choosing.release()
 
     def request_exit(self):
         # Uvicorn waits for the current response. Do not call Tk from the API worker.

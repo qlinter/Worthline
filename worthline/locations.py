@@ -1,4 +1,4 @@
-"""Per-installation locations and auto-lock. Never import paths from a restored ledger."""
+"""Per-user locations and auto-lock. Never import paths from a restored ledger."""
 
 import json
 import os
@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .common import Issue, check, dump, uid
-from .store import MAX_SIZE, atomic_write
+from .store import BACKUP_FREQUENCIES, MAX_SIZE, atomic_write
 
 MINUTES = (5, 10, 15, 30, 60)
 CONFIG = "local-settings.json"
@@ -34,9 +34,46 @@ def folder(value, default):
     return path
 
 
-def prepare(path):
+def browse(value, default):
+    """Read one local directory without creating it or returning file names."""
+    if value == "":
+        if os.name == "nt":
+            from ctypes import windll
+
+            drives = [d for d in os.listdrives() if windll.kernel32.GetDriveTypeW(d) in (2, 3, 6)]
+        else:
+            drives = ["/"]
+        return {"folder": "", "parent": "", "entries": drives}
+    path = folder(value, default)
+    try:
+        check(path.resolve() == path.absolute() and path.is_dir(), "目录不可用，请切换磁盘或直接填写路径")
+        entries = []
+        with os.scandir(path) as listing:
+            for item in listing:
+                if (
+                    item.name.startswith((".", "$"))
+                    or not item.is_dir(follow_symlinks=False)
+                    or item.is_junction()
+                ):
+                    continue
+                entries.append(item.name)
+                check(len(entries) <= 2000, "子目录过多，请直接填写完整路径")
+    except OSError:
+        raise Issue("无法读取文件夹，请检查权限或磁盘连接") from None
+    return {
+        "folder": str(path),
+        "parent": str(path.parent) if path.parent != path else "",
+        "entries": sorted(entries, key=str.casefold),
+    }
+
+
+def validate_directory(path):
     check(not path.exists() or path.is_dir(), "请填写文件夹路径，不能选择文件")
     check(path.resolve() == path.absolute(), "请直接选择实际文件夹，避免使用链接或重定向目录")
+
+
+def prepare(path):
+    validate_directory(path)
     path.mkdir(exist_ok=True, parents=True)
 
 
@@ -47,21 +84,30 @@ class LocalSettings:
     backup: str = ""
     minutes: int = 15
     identifier: str = field(default_factory=lambda: uid()[:12])
+    frequency: str = "rolling"
 
     @classmethod
-    def read(cls, home):
+    def read(cls, home, *, default_id=None):
         file = home / CONFIG
-        if not file.exists():
-            return cls(home)
+        if not file.exists() and not file.is_symlink():
+            return cls(home, identifier=default_id) if default_id else cls(home)
         try:
             check(
                 file.is_file() and not file.is_symlink() and file.stat().st_size <= 8192, "设置文件异常"
             )
             saved = json.loads(file.read_text(encoding="utf-8"))
-            obj = cls(home, saved["ledger"], saved["backup"], saved["minutes"], saved["identifier"])
+            obj = cls(
+                home,
+                saved["ledger"],
+                saved["backup"],
+                saved["minutes"],
+                saved["identifier"],
+                saved.get("frequency", "rolling"),
+            )
             check(
                 type(obj.minutes) is int
                 and obj.minutes in MINUTES
+                and obj.frequency in BACKUP_FREQUENCIES
                 and re.fullmatch("[0-9a-f]{12}", obj.identifier),
                 "设置无效",
             )
@@ -88,6 +134,10 @@ class LocalSettings:
     def apply(self, vault):
         if vault.root:
             vault.location = self.path if self.ledger else None
+            if vault.backup_folder != self.backups or vault.backup_frequency != self.frequency:
+                vault.last_period = ""
+                vault.clear_backup_retry()
+            vault.backup_frequency = self.frequency
             vault.backup_folder = self.backups
             vault.backup_tag = self.identifier + "-" if self.backup else ""
 
@@ -99,6 +149,7 @@ class LocalSettings:
             "defaultLedger": str(self.home),
             "defaultBackup": str(self.home / "backups"),
             "minutes": self.minutes,
+            "backupFrequency": self.frequency,
             "choices": MINUTES,
         }
 
@@ -110,6 +161,7 @@ class LocalSettings:
                     ledger=self.ledger,
                     backup=self.backup,
                     minutes=self.minutes,
+                    frequency=self.frequency,
                     identifier=self.identifier,
                 )
             ).encode(),
@@ -119,6 +171,13 @@ class LocalSettings:
         check(type(minutes) is int and minutes in MINUTES, "请选择有效的自动锁定时间")
         new = replace(self, minutes=minutes)
         new.save()
+        return new
+
+    def set_frequency(self, vault, frequency):
+        check(frequency in BACKUP_FREQUENCIES, "请选择有效的自动备份频率")
+        new = replace(self, frequency=frequency)
+        new.save()
+        new.apply(vault)
         return new
 
     def set_backup(self, vault, value):
@@ -134,8 +193,6 @@ class LocalSettings:
         except BaseException:
             self.apply(vault)
             raise
-        vault.last_daily = ""
-        vault.last_daily_rev = -1
         vault.warning = ""
         return new
 
@@ -149,10 +206,10 @@ class LocalSettings:
             "当前账本不可用，请检查磁盘连接",
         )
         payload = old.read_bytes()
-        test = inspect(payload, password)
+        test = inspect(payload, password, vault.username)
         try:
             check(
-                test.key == vault.key and test.ledger.rev == vault.ledger.rev,
+                test.saved_digest == vault.saved_digest,
                 "磁盘账本已变化，请重新解锁",
                 409,
             )
@@ -161,7 +218,7 @@ class LocalSettings:
         prepare(dest)
         target = new.path
         check(not target.exists() and not target.is_symlink(), "目标已有同名账本，请选择其他文件夹", 409)
-        vault.backup("before-move")
+        vault.backup("before-move", blob=payload)
         # Exclusive creation: never replace an existing ledger. Publish the pointer
         # only after a complete, byte-verified copy of the encrypted image exists.
         with target.open("xb") as output:

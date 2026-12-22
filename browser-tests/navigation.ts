@@ -5,7 +5,18 @@ export const click = (page: Page, label: string) => btn(page, label).click()
 
 export async function openDemo(page: Page) {
   await page.goto('/')
-  await click(page, '体验演示账本')
+  await expect(page.locator('.welcome')).toBeVisible()
+  await page.evaluate(async () => {
+    const response = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Worthline': 'local' },
+      body: JSON.stringify({ action: 'demo' }),
+    })
+    if (!response.ok) throw new Error(await response.text())
+    sessionStorage.setItem('worthline.session', (await response.json()).token)
+  })
+  await page.reload()
+  await expect(page.locator('.bigNet')).toBeVisible()
 }
 
 const groups: Record<string, string[]> = {

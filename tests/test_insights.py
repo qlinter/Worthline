@@ -27,14 +27,15 @@ def test_pension_deposits_and_total_default_classification():
     for c in ("G27", "G29", "G34", "G43", "G45", "G52", "G57"):
         assert field(c)["category"] == "定存"
     assert field("G46")["category"] == "理财"
-    assert field("G17")["use"] == "球星卡专款"
+    assert field("G17")["use"] == "受限"
     assert field("G7")["category"] == "活期"
 
 
 def test_windows_do_not_mix_stores_credit_or_reserved_cash(book, vault):
     with vault.change():
         add(book, "日常", share=25)
-        add(book, "备用", use="球星卡专款")
+        key = L.manage_option(book, "use", dict(name="出游", base="reserved"))
+        add(book, "备用", useKey=key)
         add(book, "养老", use="受限")
         add(book, "教育", book="edu")
         add(book, "到期", "定存", due="2025-03-30", share=50)
@@ -158,7 +159,7 @@ def test_grouping_total_and_digital_mode_guard(book, vault):
     groups = inspect(book)["groups"]
     assert len(groups["网络"]) == 3 and len(groups["保管位置"]) == 3
     assert {b["name"] for b in groups["托管方式"]} == {"交易所", "未填方式"}
-    assert {b["name"] for b in groups["地区"]} == {"境内 · 未细分", "境外 · 中国香港"}
+    assert {b["name"] for b in groups["地区"]} == {"Onshore · 未细分", "Offshore · 中国香港"}
     assert {r["name"]: r["quantity"] for r in groups["数字币种"]} == {
         "BTC": "0.123456789012345679",
         "合并估值 · USD": "300",
@@ -279,3 +280,104 @@ def test_overdue_and_zero_do_not_trigger_false_liquidity(book, vault):
     result = inspect(book)
     assert result["available"]["30"] == "0.01"
     assert not any(m["name"] == "未知" for m in result["checks"])
+
+
+@pytest.mark.parametrize(
+    "days,cash,near,far",
+    [
+        (None, 0, 0, 0),
+        ("", 0, 0, 0),
+        (0, 75, 75, 75),
+        ("0", 75, 75, 75),
+        (1, 0, 75, 75),
+        (30, 0, 75, 75),
+        (31, 0, 0, 75),
+        (90, 0, 0, 75),
+    ],
+)
+def test_redemption_rules(book, vault, days, cash, near, far):
+    with vault.change():
+        add(book, "余额", category="活期", calcRule="理财", redeemDays=days, share=25)
+        add(book, "投资", category="活期", calcRule="其他资产")
+        add(book, "受限", category="理财", redeemDays=0, use="受限")
+    view = L.valuation(book, FEB, "family")
+    assert view["cash"] == f"{cash}.00"
+    assert view["net"] == "300.00"
+    assert inspect(book)["available"] == {"30": f"{near}.00", "90": f"{far}.00"}
+
+
+def test_legacy_zero_needs_explicit_confirmation(book, vault):
+    with vault.change():
+        pid = add(book, "旧理财", "理财")["id"]
+        old = book.require("position", pid)
+        old.pop("calcRule")
+        old.pop("redeemConfirmed")
+        book.put("position", old)
+    assert L.valuation(book, FEB, "main")["cash"] == "0.00"
+    with vault.change():
+        L.position(book, dict(id=pid, note="仅备注"))
+    assert L.valuation(book, FEB, "main")["cash"] == "0.00"
+    with vault.change():
+        L.position(book, dict(id=pid, redeemDays="0"))
+    assert L.valuation(book, FEB, "main")["cash"] == "100.00"
+    with vault.change():
+        L.position(book, dict(id=pid, redeemDays=""))
+    assert L.valuation(book, FEB, "main")["cash"] == "0.00"
+
+
+@pytest.mark.parametrize("category", [c for c in L.CATEGORIES if c not in L.DEBT])
+def test_existing_assets_can_switch_every_rule_without_repricing(book, category):
+    coin = category == "crypto"
+    special = {"cost": 80, "dividends": 10, "capitalBack": 5} if category == "门店权益" else {}
+    pos = add(
+        book,
+        "已录入资产",
+        category,
+        value="0.002" if coin else 280,
+        unit="BTC" if coin else "CNY",
+        share=25,
+        **special,
+    )
+    if coin:
+        pricing.imported(book, FEB, "BTC", 20000, "fake", "测试")
+        pricing.imported(book, FEB, "USD", 7, "fake", "测试")
+    observations = book.all("observation")
+    for rule, fields, cash, near, far, forecast in [
+        ("活期", {}, 210, 210, 210, 210),
+        ("定存", {"due": "2025-03-30"}, 0, 210, 210, 210),
+        ("定存", {"renew": True}, 0, 0, 0, 0),
+        ("应收", {"certain": True}, 0, 210, 210, 210),
+        ("其他资产", {}, 0, 0, 0, 0),
+        ("应收", {}, 0, 0, 0, 0),
+        ("理财", {"redeemDays": 31}, 0, 0, 210, 0),
+        ("理财", {"redeemDays": "0"}, 210, 210, 210, 210),
+        ("其他资产", {}, 0, 0, 0, 0),
+        ("理财", {}, 0, 0, 0, 0),
+    ]:
+        updated = L.position(book, dict(id=pos["id"], calcRule=rule, **fields))
+        assert updated["category"] == category
+        assert all(updated[k] == pos[k] for k in special)
+        view = L.valuation(book, FEB, "family")
+        assert view["net"] == "280.00" and view["cash"] == f"{cash}.00"
+        assert I.availability(view)["available"] == {"30": f"{near}.00", "90": f"{far}.00"}
+        assert reports.liquidity(view, [])["end"] == f"{forecast}.00"
+        assert L.valuation(book, FEB, "edu")["net"] == "70.00"
+        assert book.all("observation") == observations
+    with pytest.raises(Issue, match="方向"):
+        L.position(book, dict(id=pos["id"], calcRule="借款"))
+
+
+def test_missing_crypto_price_never_creates_cash(book):
+    pos = add(book, "钱包", "crypto", unit="BTC", value="0.05")
+    L.position(book, dict(id=pos["id"], calcRule="活期"))
+    view = L.valuation(book, FEB)
+    assert view["missing"] and view["cash"] == "0.00"
+    assert I.availability(view)["available"] == {"30": "0.00", "90": "0.00"}
+
+
+@pytest.mark.parametrize("category", L.DEBT)
+def test_debt_cannot_become_available_cash(book, category):
+    pos = add(book, "欠款", category)
+    with pytest.raises(Issue, match="方向"):
+        L.position(book, dict(id=pos["id"], calcRule="活期"))
+    assert L.valuation(book, FEB)["net"] == "-100.00"

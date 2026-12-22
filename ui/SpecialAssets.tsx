@@ -1,10 +1,26 @@
 import { useState } from 'react'
 import { useResource } from './useResource'
-import { Field, Actions, Dialog, Note, Loading, cash, fmt, UnitAmount, useTask, useBook } from './shared'
+import {
+  Field,
+  Actions,
+  Dialog,
+  Note,
+  Loading,
+  cash,
+  fmt,
+  UnitAmount,
+  useTask,
+  useBook,
+  Panel,
+  Empty,
+  scopes,
+} from './shared'
 import type { Line } from './types'
+import { ChevronRight, Plus } from 'lucide-react'
+import { CardBudget, type CardBudgetSummary } from './CardBudget'
 
 type Stage = { name: string; year: string; amount: string; funded?: string | null }
-export type Plan = {
+type Plan = {
   year: string
   paid: string
   spent: string
@@ -13,7 +29,7 @@ export type Plan = {
   gap: string | null
   growth: string | null
 }
-export type StoreLine = Line & { remaining: string; returnAmount: string | null; returnRate: string | null }
+type StoreLine = Line & { remaining: string; returnAmount: string | null; returnRate: string | null }
 
 export function Goals() {
   const { data, error } = useResource<{ plan: Plan }>('special')
@@ -123,7 +139,7 @@ function GoalForm({ initial }: { initial: Plan }) {
   )
 }
 
-export function EducationProgress({ plan }: { plan: Plan }) {
+function EducationProgress({ plan }: { plan: Plan }) {
   return (
     <>
       {plan.paid !== '' && (
@@ -162,7 +178,7 @@ export function EducationProgress({ plan }: { plan: Plan }) {
   )
 }
 
-export function StoreReturns({ rows }: { rows: StoreLine[] }) {
+function StoreReturns({ rows }: { rows: StoreLine[] }) {
   const { open } = useBook()
   return (
     <div className="stack storeReturns">
@@ -208,6 +224,151 @@ export function StoreReturns({ rows }: { rows: StoreLine[] }) {
           {(p.basis || p.note) && <small>估值依据 · {p.basis || p.note}</small>}
         </div>
       ))}
+    </div>
+  )
+}
+
+type SpecialView = {
+  budget: CardBudgetSummary
+  education: Line[]
+  educationTotal: string | null
+  pending: boolean
+  plan: Plan
+  stores: StoreLine[]
+  cards: Line[]
+  cardTotal: string | null
+}
+
+export function Special() {
+  const { state, open } = useBook()
+  const { data, error } = useResource<SpecialView>(
+    'special',
+    [state.rev, state.market.revision, state.today].join(':'),
+  )
+  if (error)
+    return (
+      <p role="alert" className="error">
+        {error}
+      </p>
+    )
+  if (!data) return <Loading />
+  const { education: edu, educationTotal: education, stores, cards } = data
+  const goal = +state.settings.goal
+  const percent = goal > 0 && education !== null ? (Number(education) / goal) * 100 : null
+  const list = (lines: Line[], allocation = false) => (
+    <div className="entryList">
+      {lines.map((p) => (
+        <button key={p.id} disabled={p.transit} onClick={() => open({ type: 'detail', id: p.id })}>
+          <div className="grow">
+            <b>{p.name}</b>
+            <small>
+              {allocation
+                ? p.book === 'edu'
+                  ? p.pendingOwner
+                    ? '归属待核'
+                    : '独立账户'
+                  : '个人划拨 ' + p.share + '%'
+                : (p.categoryLabel || p.category) + ' · ' + p.checked}
+            </small>
+          </div>
+          <strong>{p.cny === null ? '缺价' : cash(p.sign < 0 ? '-' + p.cny : p.cny)}</strong>
+          {!p.transit && <ChevronRight size={15} />}
+        </button>
+      ))}
+    </div>
+  )
+  return (
+    <div className="stack specialPage">
+      {data.pending && <Note warn>教育基金归属待核，合计为试算。</Note>}
+      <div className="split specialBalances">
+        <Panel
+          title={scopes.edu}
+          action={
+            <button className="link" onClick={() => open({ type: 'position', category: '证券基金' })}>
+              新增账户
+              <Plus size={14} />
+            </button>
+          }
+        >
+          <div className="subHero">
+            <small>基金现值</small>
+            <strong>{education === null ? '待补报价' : cash(education)}</strong>
+          </div>
+          {percent !== null ? (
+            <div className="goalProgress">
+              <div className="row wrap spaced">
+                <span>
+                  目标 {cash(goal, 0)}
+                  {data.plan.year && ' · ' + data.plan.year + ' 年'}
+                </span>
+                <b>{fmt(percent, 1)}%</b>
+              </div>
+              <div className="progressBar">
+                <i style={{ width: Math.max(0, Math.min(100, percent)) + '%' }} />
+              </div>
+              {data.plan.gap !== null && (
+                <div className="row wrap spaced">
+                  <span>目标缺口</span>
+                  <b>{cash(data.plan.gap)}</b>
+                </div>
+              )}
+            </div>
+          ) : goal ? (
+            <small>待补报价</small>
+          ) : null}
+          {percent === null && data.plan.year && <small>预计使用年份 · {data.plan.year}</small>}
+          <EducationProgress plan={data.plan} />
+          {list(edu, true)}
+        </Panel>
+        <Panel
+          title="球星卡账户"
+          action={
+            <button className="link" onClick={() => open({ type: 'position', category: '球星卡' })}>
+              添加账户
+              <Plus size={14} />
+            </button>
+          }
+        >
+          <div className="subHero">
+            <small>账户总估值 · 计入总资产</small>
+            <strong>{data.cardTotal === null ? '待补报价' : cash(data.cardTotal)}</strong>
+          </div>
+          <div className="entryList">
+            {cards.map((p) => (
+              <div key={p.id} className="cardBalance">
+                <button className="grow textBtn" onClick={() => open({ type: 'detail', id: p.id })}>
+                  {p.name}
+                  <small>
+                    {scopes[p.book]} · {p.checked}
+                  </small>
+                </button>
+                <strong>
+                  <UnitAmount value={p.base} unit={p.unit} />
+                </strong>
+                <button
+                  className="link"
+                  aria-label={'编辑 ' + p.name}
+                  onClick={() => open({ type: 'position', id: p.id, line: p })}
+                >
+                  编辑
+                </button>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      </div>
+      <CardBudget data={data.budget} />
+      <Panel
+        title="门店权益"
+        action={
+          <button className="link" onClick={() => open({ type: 'position', category: '门店权益' })}>
+            新增门店
+            <Plus size={14} />
+          </button>
+        }
+      >
+        {stores.length ? <StoreReturns rows={stores} /> : <Empty title="暂无门店" />}
+      </Panel>
     </div>
   )
 }

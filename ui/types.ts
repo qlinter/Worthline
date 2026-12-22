@@ -1,10 +1,21 @@
 export type Scope = 'main' | 'edu' | 'family'
-export type Page =
-  'overview' | 'accounts' | 'checklist' | 'activity' | 'special' | 'history' | 'markets' | 'data' | 'insights'
+export const pageTitles = {
+  overview: '财务总览',
+  accounts: '账户与资产',
+  special: '专项资产',
+  checklist: '月度对账',
+  insights: '资产分析',
+  history: '历史分析',
+  activity: '重大资产变动',
+  data: '数据管理',
+  markets: '行情中心',
+} as const
+export type Page = keyof typeof pageTitles
+export type OptionMap = Record<string, { name: string; base: string }>
 export type Modal =
-  | { type: 'position'; id?: string; category?: string }
+  | { type: 'position'; id?: string; category?: string; line?: Line }
+  | { type: 'categories' }
   | { type: 'detail'; id: string }
-  | { type: 'balance'; id: string; line?: Line }
   | { type: 'event'; entry?: Change; seed?: Omit<Change, 'id'> }
   | { type: 'plans' }
   | { type: 'payment' }
@@ -22,17 +33,24 @@ export type Position = {
   id: string
   name: string
   category: string
+  categoryKey?: string
+  categoryLabel?: string
   unit: string
   book: Scope
   region: string
   area?: string
   custody?: string
+  custodyLabel?: string
   wallet?: string
+  calcRule?: string
+  redeemConfirmed?: boolean
   redeemDays?: number
   capitalBack?: string
   dividends?: string
   dividendOn?: string
   use: string
+  useKey?: string
+  useLabel?: string
   share: string
   due: string
   institution: string
@@ -267,7 +285,15 @@ export type State = {
   legacyEvents: Entry[]
   market: Market
   settings: { auto: boolean; goal: string }
+  categoryRules: Record<string, string>
+  ruleDefaults: Record<'category' | 'use', Record<string, string>>
+  ruleNames: Record<'category' | 'use', Record<string, string>>
   categories: string[]
+  categoryOptions: OptionMap
+  uses: string[]
+  useOptions: OptionMap
+  custodies: string[]
+  custodyOptions: OptionMap
   units: string[]
   changeTypes: Record<string, Direction>
   drafts: Draft[]
@@ -289,14 +315,16 @@ export type State = {
   liquidity: Liquidity[]
   folder: string
   storage: {
+    username: string
+    backupTag: string
     ledger: string
     backup: string
     filename: string
     defaultLedger: string
     defaultBackup: string
     minutes: number
+    backupFrequency: 'rolling' | 'save' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'off'
     choices: number[]
-    canBrowse: boolean
     canOpen: boolean
   } | null
   backups: string[]
@@ -307,6 +335,8 @@ export type State = {
 export type Status = {
   launcher: boolean
   storageError?: string
+  needsAccount: boolean
+  canAddAccount: boolean
   exists: boolean
   unlocked: boolean
   version: string
@@ -335,4 +365,5 @@ export type Ctx = {
   refresh: (on?: string) => Promise<void>
   auth: (a: Auth) => Promise<void>
   lock: () => void
+  switchAccount: () => void
 }

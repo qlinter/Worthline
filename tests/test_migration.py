@@ -259,3 +259,136 @@ def test_t23_exports(book):
         M.parse_file("持仓.csv", exports.csv_bytes(full["持仓"]))["rows"][0]["value"]
         == "0.000000000000000012"
     )
+
+
+def test_undo_protects_saved_monthly_draft(book, vault):
+    from worthline import checklist
+
+    doc = M.preview(book, "accounts.csv", "账户名称,分类,单位,余额或数量\n月度,活期,CNY,100\n".encode())
+    with vault.change():
+        M.commit(book, doc, decisions(doc))
+    pid = book.all("position")[0]["id"]
+    with vault.change():
+        checklist.save(book, dict(on=ON, items={pid: "125"}), draft=True)
+    with pytest.raises(Issue, match="草稿"), vault.change():
+        M.undo(book, doc["id"])
+    assert checklist.packet(book, ON)["items"] == {pid: "125"}
+    with vault.change():
+        checklist.discard(book, dict(on=ON))
+        M.undo(book, doc["id"])
+    assert not book.all("position")
+
+
+@pytest.mark.parametrize("ext", ["xlsx", "csv"])
+def test_exported_holdings_keep_rules_without_copying_private_aliases(book, ext):
+    from worthline import insights
+    from worthline.store import Vault
+
+    for name, rule, fields in [
+        ("当日", "理财", {"redeemDays": 0}),
+        ("未确认", "理财", {}),
+        ("一周", "理财", {"redeemDays": 7}),
+        ("续存", "定存", {"due": ON, "renew": True}),
+        ("确定收回", "应收", {"due": ON, "certain": True}),
+        ("仅估值", "其他资产", {}),
+    ]:
+        L.position(
+            book, dict(name=name, category="活期", calcRule=rule, unit="CNY", on=ON, value=100, **fields)
+        )
+    L.rename_rule(book, dict(kind="category", base="理财", name="私有名称"))
+    view = L.valuation(book, ON)
+    sheets = exports.tables(view, [], False)
+    assert "私有名称" not in str(sheets)
+    masked = exports.tables(view, [], True)["持仓"]
+    assert all(not any(row[14:18]) for row in masked[1:])
+    blob = exports.workbook(sheets) if ext == "xlsx" else exports.csv_bytes(sheets["持仓"])
+    other = Vault.create(None)
+    try:
+        restored = other.ledger
+        doc = M.preview(restored, "holdings." + ext, blob)
+        M.commit(restored, doc, dict(on=ON, choices={r["source"]: {} for r in doc["rows"]}))
+        result = L.valuation(restored, ON)
+        assert result["cash"] == view["cash"] == "100.00"
+        assert result["net"] == view["net"] == "600.00"
+        assert insights.availability(result)["available"] == {"30": "300.00", "90": "300.00"}
+        assert R.liquidity(result, [])["end"] == "200.00"
+    finally:
+        other.close()
+
+
+@pytest.mark.parametrize(
+    "extra", ["无效,,,", "即时可用余额,7,,", "赎回可用余额,91,,", "预计收回款,,,未确定", "未偿负债,,,"]
+)
+def test_invalid_sheet_rule_rejected(book, extra):
+    data = (
+        "账户名称,分类,单位,余额或数量,计算规则,快速赎回天数,到期续存,确认收回\n钱包,活期,CNY,100,"
+        + extra
+    )
+    with pytest.raises(Issue):
+        M.preview(book, "rules.csv", data.encode())
+    assert not book.all("position")
+
+
+def test_bulk_import_reuses_one_index_and_keeps_history(book, vault, monkeypatch):
+    source = "账户名称,分类,单位,余额或数量,核对日,计算规则,快速赎回天数\n"
+    source += "".join(f"样例{i},活期,CNY,100,{ON},赎回可用余额,7\n" for i in range(200))
+    source += "样例1,活期,CNY,20,2025-01-01,赎回可用余额,7\n"
+    doc = M.preview(book, "bulk.csv", source.encode())
+    reads = 0
+    all_records = book.all
+
+    def count_reads(kind):
+        nonlocal reads
+        if kind == "position":
+            reads += 1
+        return all_records(kind)
+
+    monkeypatch.setattr(book, "all", count_reads)
+    with vault.change():
+        result = M.commit(book, doc, decisions(doc))
+    # Bound full-table reads, not execution time on a particular computer.
+    assert reads <= 5
+    assert result["count"] == 201
+    assert len(book.all("position")) == 200
+    assert L.valuation(book, "2025-01-01")["net"] == "20.00"
+    view = L.valuation(book, ON)
+    assert (view["cash"], view["net"]) == ("0.00", "20000.00")
+    with vault.change():
+        M.undo(book, doc["id"])
+    assert not book.all("position") and not book.all("observation")
+
+
+@pytest.mark.parametrize("units", [("USD", "BTC"), ("BTC", "USD")])
+def test_batch_rejects_mixed_wallet_and_rolls_back(book, vault, units):
+    header = "账户名称,分类,单位,余额或数量\n"
+    data = header + "".join(f"钱包,crypto,{unit},1\n" for unit in units)
+    doc = M.preview(book, "wallet.csv", data.encode())
+    with pytest.raises(Issue, match="总值或明细"), vault.change():
+        M.commit(book, doc, decisions(doc))
+    assert not book.all("position") and not book.all("observation") and not book.all("import")
+    doc = M.preview(book, "details.csv", (header + "钱包,crypto,BTC,1\n钱包,crypto,ETH,2\n").encode())
+    with vault.change():
+        M.commit(book, doc, decisions(doc))
+    assert {p["unit"] for p in book.all("position")} == {"BTC", "ETH"}
+
+
+def test_duplicate_legacy_alias_cannot_revise_same_account_twice(book, vault):
+    L.position(book, dict(name="球星卡收藏", category="球星卡", unit="CNY", value="15", on=ON))
+    data = "账户名称,分类,单位,余额或数量\nCard Vault,球星卡,CNY,11\n球星卡收藏,球星卡,CNY,12\n"
+    doc = M.preview(book, "duplicate.csv", data.encode())
+    choices = {r["source"]: {"revise": True} for r in doc["rows"]}
+    with pytest.raises(Issue, match="同一天存在重复持仓"), vault.change():
+        M.commit(book, doc, {"on": ON, "choices": choices})
+    assert len(book.all("observation")) == 1
+    assert L.valuation(book, ON)["net"] == "15.00"
+
+
+def test_account_index_excludes_self_and_closed_wallet_but_checks_alias_and_network(book):
+    fields = dict(category="crypto", unit="ETH", on=ON, wallet="Vault", network="Mainnet", value=0)
+    original = L.position(book, {**fields, "name": "旧账户"})
+    L.position(book, {"id": original["id"], "name": "已改名"})
+    with pytest.raises(Issue, match="同一 crypto 账户"):
+        L.position(book, {**fields, "name": "同一钱包", "wallet": "vault", "network": "MAINNET"})
+    L.close_position(book, original["id"])
+    added = L.position(book, {**fields, "name": "新账户"})
+    assert added["id"] != original["id"]

@@ -20,6 +20,11 @@ playwright-report/
 *.log
 *.tsbuildinfo
 # Private ledger & exports
+local-settings.json
+local-profiles.json
+local-users/
+.lock
+pending-*.tmp
 .env*
 *.sqlite*
 *.db*

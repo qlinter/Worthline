@@ -1,0 +1,347 @@
+@media screen {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --canvas: #090f1c;
+    --surface: #121c2e;
+    --panel-faint: #172338;
+    --panel-active: #1d2c46;
+    --line: #21304a;
+    --ink: #e7eefc;
+    --dark: #f6f8ff;
+    --muted: #a5b6d2;
+    --sub: #c6d4ed;
+    --field-border: #3c4e6a;
+    --placeholder: #8ea1bc;
+    --border: #293952;
+    --accent: #8cb5ff;
+    --accent-ink: #b6d0ff;
+    --tint: #172b4c;
+    --soft: #1e365e;
+    --rail-accent: #9cc2ff;
+    --warning: #ffcf8b;
+    --warning-bg: #423421;
+    --bad: #ffb8aa;
+    --bad-bg: #442b2c;
+    --bad-border: #78413e;
+    --red: #ff9aa6;
+
+    --focus-ring: #1e3964;
+    --gauge: #354767;
+    --shadow: 0 4px 18px #0001;
+    --primary: #3169e8;
+    --primary-hover: #285bd5;
+    --net-bg: linear-gradient(118deg, #142f66, #204ba9);
+  }
+  :root[data-theme='dark'] .side {
+    background: linear-gradient(165deg, #0e192f, #060b16 80%);
+    border-right: 1px solid var(--border);
+  }
+  :root[data-theme='dark'] .switch:not(.on) {
+    background: #506485;
+  }
+  :root[data-theme='dark'] .switch.on {
+    background: #3f76ed;
+  }
+  :root[data-theme='dark'] dialog::backdrop {
+    background: rgb(0 10 15 / 65%);
+  }
+}
+.themePicker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  position: relative;
+  padding: 7px;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.themePicker:hover,
+.themePicker:focus-within {
+  background: var(--panel-active);
+  color: var(--ink);
+}
+.themePicker:focus-within {
+  outline: 2px solid var(--accent);
+}
+.themePicker select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.themePicker option {
+  background: var(--surface);
+  color: var(--ink);
+}
+.statementGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+  gap: 10px;
+}
+.statementGrid > div {
+  background: var(--panel-faint);
+  border-radius: 10px;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.statementGrid > div:last-child {
+  background: var(--tint);
+}
+.statementGrid strong {
+  display: block;
+  margin: 3px 0;
+  font-size: 21px;
+  letter-spacing: -0.3px;
+}
+.settlement .monthPreview {
+  max-height: 30dvh;
+}
+.settlement .actions {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.settlement summary,
+.legacyDrafts summary {
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.optionalAccount {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  font-size: 13px;
+}
+.optionalAccount .formGrid {
+  margin-top: 14px;
+}
+.optionalAccount > summary {
+  color: var(--accent);
+  font-weight: 600;
+}
+.legacyDrafts details {
+  margin-top: 10px;
+}
+.sideAppearance .themePicker {
+  justify-content: flex-start;
+  gap: 11px;
+  color: #d5e1f5;
+  padding: 9px 6px;
+}
+.sideAppearance .themePicker svg {
+  color: var(--rail-accent);
+}
+.sideAppearance .themePicker::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: -3px 7px 0 auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.sideAppearance .themePicker:is(:hover, :focus-within) {
+  color: white;
+  background: #ffffff12;
+  outline-color: var(--rail-accent);
+}
+@media (min-width: 981px) {
+  .collapsed .sideAppearance .themePicker {
+    justify-content: center;
+  }
+  .collapsed .sideAppearance .themePicker > span,
+  .collapsed .sideAppearance .themePicker::after {
+    display: none;
+  }
+}
+@media (max-width: 455px) {
+  .topline .marketChip {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .topline .tools .icon[title='刷新行情'] {
+    display: none;
+  }
+}
+
+/* In-app guide */
+dialog:has(.guide) {
+  width: min(620px, calc(100% - 28px));
+}
+dialog:has(.guide) .dialogBody {
+  display: flex;
+  overflow: hidden;
+  padding-block: 0 12px;
+}
+.guide {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  height: min(580px, 67dvh);
+  overflow-wrap: anywhere;
+}
+.guide > div {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.guideSearch {
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding-block: 16px 12px;
+}
+.guideSearch svg {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+}
+.guideSearch input[type='search'] {
+  padding-left: 38px;
+  width: 100%;
+  background: var(--panel-faint);
+}
+.guide details {
+  border-bottom: 1px solid var(--line);
+}
+.guide details:last-child {
+  border-bottom: none;
+}
+.guide summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 600;
+  padding-block: 14px;
+  color: var(--ink);
+}
+.guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide details[open] summary {
+  color: var(--accent);
+}
+.guide details[open] summary svg {
+  transform: rotate(180deg);
+}
+.guide dl {
+  margin: 0 0 16px;
+  background: var(--panel-faint);
+  border-radius: 10px;
+  padding: 2px 16px;
+}
+.guide dl div {
+  padding: 12px 0;
+}
+.guide dl div + div {
+  border-top: 1px solid var(--border);
+}
+.guide dt {
+  font-size: 14px;
+  font-weight: 600;
+}
+.guide dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--sub);
+}
+.guide p {
+  text-align: center;
+  padding: 28px 0;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  html,
+  body,
+  body:has(dialog[open]) {
+    height: auto !important;
+    overflow: visible !important;
+    min-width: 0 !important;
+    background: white !important;
+  }
+  body > :not(.printReport),
+  dialog,
+  dialog[open],
+  dialog::backdrop {
+    display: none !important;
+  }
+  .printReport {
+    display: block;
+    color: #132341;
+    font:
+      10pt/1.5 'Microsoft YaHei',
+      sans-serif;
+    overflow-wrap: anywhere;
+  }
+  .printReport header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-block: 10pt;
+    border-bottom: 2px solid #2454bc;
+  }
+  .printReport header div:last-child {
+    text-align: right;
+    font-size: 9pt;
+  }
+  .printReport h1 {
+    font-size: 16pt;
+    margin-top: 4pt;
+  }
+  .printReport h2 {
+    font-size: 11pt;
+    margin-block: 16pt 6pt;
+    break-after: avoid;
+  }
+  .printReport section {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6pt;
+    margin-block: 12pt;
+  }
+  .printReport section b {
+    display: block;
+    font-size: 12pt;
+  }
+  .printReport table {
+    table-layout: fixed;
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .printReport thead {
+    display: table-header-group;
+  }
+  .printReport tr {
+    break-inside: avoid;
+  }
+  .printReport :is(th, td, td:first-child) {
+    position: static;
+    min-width: 0;
+    white-space: normal;
+    font-size: 8.5pt;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    padding: 5pt 3pt;
+    border-bottom: 1px solid #d7dfeb;
+  }
+  .printReport footer {
+    font-size: 8pt;
+    margin-top: 12pt;
+  }
+}

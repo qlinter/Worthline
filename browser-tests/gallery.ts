@@ -1,17 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 
-export const pageTitles = {
-  overview: '财务总览',
-  accounts: '账户与资产',
-  special: '专项资产',
-  checklist: '月度对账',
-  insights: '资产分析',
-  history: '历史分析',
-  events: '重大资产变动',
-  data: '数据管理',
-  markets: '行情中心',
-}
+import { pageTitles } from '../ui/types'
+export { pageTitles }
 const titles: Record<string, string> = { ...pageTitles, welcome: '创建账本' }
 
 // Only the isolated, offline release test can create the preview. Never use a personal vault.

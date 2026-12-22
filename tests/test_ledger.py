@@ -176,7 +176,8 @@ def test_t07_debt_and_plans(book):
 def test_t06_pending_education_and_available_cash(vault, book):
     with vault.change():
         create(book, "可用", 500, share="20")
-        create(book, "专款", 80, use="球星卡专款")
+        key = L.manage_option(book, "use", dict(name="出游", base="reserved"))
+        create(book, "专款", 80, useKey=key)
         create(book, "受限", 20, use="受限")
         p = create(book, "教育基金", 100, book="edu", pendingOwner=True)
     view = L.valuation(book, JAN, "family")
@@ -231,7 +232,7 @@ def test_t13_transit_fee_and_observation(vault, book):
 
 def test_t14_card_receivable(vault, book):
     with vault.change():
-        savings = create(book, "专款", 5000, use="球星卡专款")["id"]
+        savings = create(book, "专款", 5000, use="受限")["id"]
         card = create(book, "收藏", 0, category="球星卡")["id"]
         bank = create(book, "现金", 0)["id"]
         rec = create(book, "分红应收", 2000, category="应收")["id"]
@@ -304,7 +305,7 @@ def test_t18_t19_t24_two_month_synthetic(vault, book):
         broker = create(book, "券商净值", 20000, category="证券基金")
         create(book, "美元活期", 1000, "USD")
         create(book, "持仓", "0.025", "BTC", "数字资产", share=20)
-        cash = create(book, "专款", 5000, use="球星卡专款")
+        cash = create(book, "专款", 5000, use="受限")
         card = create(book, "藏品", 0, category="球星卡")
         liability = create(book, "卡未偿", 6000, category="信用卡")
         fx(book, JAN, "USD", 7)
@@ -375,3 +376,19 @@ def test_high_precision_and_overwrite(vault, book):
     with vault.change():
         legacy_posting(book, dict(on=JAN, type="收入", amount=1, dst=p["id"]))
     assert L.balance(book, p["id"], JAN) == D(amount) + 1
+
+
+def test_overdue_inflows_cannot_hide_today_shortfall(book):
+    create(book, "现金", 100)
+    create(book, "未核定存", 300, category="定存", due=T0)
+    create(book, "未核应收", 200, category="应收", due=T0, certain=True)
+    create(book, "未核卡债", 160, category="信用卡", due=T0)
+    create(book, "今日应收", 10, category="应收", due=JAN, certain=True)
+    plans = [dict(name="待核收入", amount="70", due=T0, income=True, done=False)]
+    view = L.valuation(book, JAN)
+    for days in (30, 90):
+        result = R.liquidity(view, plans, days)
+        assert (result["first"], result["gap"], result["end"]) == (JAN, "50.00", "-50.00")
+        assert set(result["unknown"]) == {"未核定存", "未核应收", "待核收入"}
+        assert {row["name"] for row in result["schedule"]} == {"未核卡债", "今日应收"}
+    assert view["net"] == "450.00"

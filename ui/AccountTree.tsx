@@ -19,7 +19,11 @@ export function AccountTree({ list }: { list: Line[] }) {
   const { changes, tree, institutions } = state.analysis
   function branch(p: Line) {
     const category =
-      p.sign < 0 ? '负债' : ['现金', '活期', '定存', '理财'].includes(p.category) ? '银行及支付' : p.category
+      p.sign < 0
+        ? '负债'
+        : ['现金', '活期', '定存', '理财'].includes(p.category)
+          ? '银行及支付'
+          : p.categoryLabel || p.category
     return [category, p.region, institutions[p.id]]
   }
   function path(p: Line, depth: number) {
@@ -60,7 +64,7 @@ export function AccountTree({ list }: { list: Line[] }) {
             >
               {p.name}
               <small>
-                {p.category} · {p.checked}
+                {p.categoryLabel || p.category} · {p.checked}
               </small>
             </button>
             <span>
@@ -88,8 +92,8 @@ export function AccountTree({ list }: { list: Line[] }) {
             <button
               className="textBtn treeAmount"
               disabled={p.transit}
-              aria-label={'更新 ' + p.name}
-              onClick={() => open({ type: 'balance', id: p.id, line: p })}
+              aria-label={'编辑 ' + p.name}
+              onClick={() => open({ type: 'position', id: p.id, line: p })}
             >
               <UnitAmount value={p.value} unit={p.unit} />
               <small>折合 {cash(p.cny)}</small>

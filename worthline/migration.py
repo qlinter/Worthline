@@ -16,16 +16,15 @@ import openpyxl
 from defusedxml import ElementTree as ET
 
 from . import current_sheet
+from .accounts import BUILTINS, DEFAULT_RULE, RULES, SCOPES, AccountIndex, identity, pos_data
 from .common import ZERO, Issue, check, day, dec, num, stamp, string, today, uid
 from .exports import COLS, CURRENT_SHEET, SHARE_COLUMN
 from .ledger import (
     DEPOSIT_SOURCES,
     LEGACY_PARTS,
-    SCOPES,
-    identity,
+    add_position,
     observe,
-    pos_data,
-    position,
+    option_catalogs,
     validate_balances,
     valuations,
 )
@@ -155,7 +154,7 @@ def compute(template, cells, cached, raw_formulas):
 def default_fields(sheet, c, unit, mode):
     r = int(c[1:])
     if sheet == EDU:
-        cat = "数字资产" if r == 11 else "证券基金"
+        cat = "crypto" if r == 11 else "证券基金"
     elif c.startswith("L"):
         cat = "借款" if r == 3 else ("信用卡" if r < 7 else "应付")
     elif r == 3:
@@ -169,7 +168,7 @@ def default_fields(sheet, c, unit, mode):
     elif r < 82:
         cat = "证券基金"
     elif r < 123:
-        cat = "数字资产"
+        cat = "crypto"
     elif r <= 126:
         cat = "门店权益"
     else:
@@ -178,8 +177,10 @@ def default_fields(sheet, c, unit, mode):
         book="edu" if sheet == EDU else "main",
         category=cat,
         unit=unit.rstrip("?"),
-        use="球星卡专款" if c == "G17" else "受限" if c == "G9" else "自由",
-        region="境外" if sheet == MAIN and (23 <= r <= 70 or 77 <= r <= 122 or c == "L6") else "境内",
+        use="受限" if c in ("G9", "G17") else "自由",
+        region="Offshore"
+        if sheet == MAIN and (23 <= r <= 70 or 77 <= r <= 122 or c == "L6")
+        else "Onshore",
     )
 
 
@@ -307,7 +308,14 @@ def legacy(wb, archive):
     }
 
 
-def standardized(table):
+def standardized(table, options=None, purposes=None, custodies=None):
+    rule_keys = {label: key for key, label in RULES["category"].items()}
+    use_names = {item["name"]: key for key, item in (purposes or {}).items()}
+    custody_names = {item["name"]: key for key, item in (custodies or {}).items()}
+    # A deleted built-in from an older worksheet may be remapped during preview.
+    allowed_uses = {**{key: {"base": key} for key in BUILTINS["use"]}, **(purposes or {})}
+    allowed_custodies = set(BUILTINS["custody"]) | set(custodies or {})
+    by_name = {item["name"]: (key, item["base"]) for key, item in (options or {}).items()}
     headers = [str(c or "").strip() for c in next(table, [])]
     check(
         not set(headers).intersection({"账户编号", "余额记录", "原余额", "上次核对"}),
@@ -341,14 +349,40 @@ def standardized(table):
             unit=row.get("单位", "").upper(),
             book=book,
             institution=row.get("机构", ""),
-            region=row.get("地区", "境内"),
+            region=row.get("地区", "Onshore"),
             use=row.get("用途", "自由"),
+            useKey=use_names.get(row.get("用途"), ""),
+            custody=custody_names.get(row.get("托管方式"), row.get("托管方式", "")),
             share=row.get(SHARE_COLUMN, "0"),
             due=row.get("到期日", ""),
             note=row.get("备注", ""),
             network=row.get("网络", ""),
         )
-        fields = pos_data(item)
+        key, base = by_name.get(item["category"], ("", item["category"]))
+        rule_name = row.get("计算规则")
+        check(not rule_name or rule_name in rule_keys, f"第 {n} 行计算规则无效，请使用系统规则原名")
+        rule = rule_keys.get(rule_name) or DEFAULT_RULE.get(base)
+        for column, expected in (("快速赎回天数", "理财"), ("到期续存", "定存"), ("确认收回", "应收")):
+            if column in row:
+                check(rule == expected, f"第 {n} 行{column}与计算规则不符")
+                if column != "快速赎回天数":
+                    check(row[column] in ("是", "否"), f"第 {n} 行{column}请填是或否")
+        fields = pos_data(
+            {
+                **item,
+                "category": base,
+                "calcRule": rule,
+                "redeemDays": row.get("快速赎回天数"),
+                "renew": row.get("到期续存") == "是",
+                "certain": row.get("确认收回") == "是",
+            },
+            purposes=allowed_uses,
+            custodies=allowed_custodies,
+        )
+        if rule_name:
+            fields["explicitRule"] = True
+        if key and key != base:
+            fields["categoryKey"] = key
         value = dec(num(row["余额或数量"], label=f"第 {n} 行余额"))
         rows.append(
             dict(
@@ -374,11 +408,13 @@ def sheet_preview(kind, rows):
     }
 
 
-def parse_file(filename, blob):
+def parse_file(filename, blob, options=None, purposes=None, custodies=None):
     check(0 < len(blob) <= LIMIT, "文件应非空，最大为 5 MB")
     try:
         if filename.lower().endswith(".csv"):
-            return standardized(iter(csv.reader(StringIO(blob.decode("utf-8-sig")))))
+            return standardized(
+                iter(csv.reader(StringIO(blob.decode("utf-8-sig")))), options, purposes, custodies
+            )
         check(filename.lower().endswith(".xlsx"), "仅支持 .xlsx 或 UTF-8 CSV")
         with ZipFile(BytesIO(blob)) as archive:
             info = archive.infolist()
@@ -413,17 +449,17 @@ def parse_file(filename, blob):
                         )
                         yield [c.value for c in row]
 
-                return current_sheet.parse(values()) if current else standardized(values())
+                return (
+                    current_sheet.parse(values())
+                    if current
+                    else standardized(values(), options, purposes, custodies)
+                )
             finally:
                 wb.close()
     except Issue:
         raise
     except Exception:
         raise Issue("无法解析文件，请检查编码、数据类型或模板完整性") from None
-
-
-def open_accounts(book):
-    return {identity(p): p for p in book.all("position") if not p.get("closed")}
 
 
 def match_account(existing, row):
@@ -447,16 +483,22 @@ def preview(book, filename, blob):
     )
     if duplicate:
         return {"duplicate": duplicate["id"], "on": duplicate["on"]}
-    doc = parse_file(filename, blob)
+    catalogs = option_catalogs(book)
+    options = catalogs["category"]
+    doc = parse_file(filename, blob, options, catalogs["use"], catalogs["custody"])
     if doc["format"] == "current":
         doc = sheet_preview("current", current_sheet.preview_rows(book, doc))
     else:
+        for row in doc["rows"]:
+            if (row.get("categoryKey") or row["category"]) not in options:
+                row["categoryKey"] = ""
+                row["hint"] = "原分类已删除，请重新选择分类"
         mark_existing(book, doc["rows"])
     return {**doc, "digest": digest, "id": uid(), "rev": book.rev, "filename": Path(filename).name[:180]}
 
 
 def mark_existing(book, rows):
-    existing = open_accounts(book)
+    existing = AccountIndex(book.all("position")).by_identity
     for row in rows:
         match = match_account(existing, row)
         if match:
@@ -500,10 +542,13 @@ def commit(book, doc, data):
             )
     batch = doc["id"]
     added, matched, seen = [], [], set()
-    existing = open_accounts(book) if doc["format"] != "current" else {}
+    index = AccountIndex(book.all("position") if doc["format"] != "current" else ())
+    existing = index.by_identity
     observed = {(o["position"], o["on"]) for o in book.all("observation")} if existing else set()
     dates = set()
     original_starts = {}
+    catalogs = option_catalogs(book)
+    options = catalogs["category"]
     for row in sorted(doc["rows"], key=lambda r: r.get("on") or on):
         source = row["source"]
         if source not in choices:
@@ -521,23 +566,42 @@ def commit(book, doc, data):
             observe(book, p, on, row["value"], source=source, batch=batch, mode="导入")
             matched.append(pid)
             continue
+        category_key = changes.get("categoryKey", row.get("categoryKey", ""))
+        check(isinstance(category_key, str) and (not category_key or category_key in options), "分类无效")
         fields = pos_data(
             {
                 **row,
+                # Only explicit choices survive a category remap. Older sheets inherit the target default.
+                "calcRule": row.get("calcRule") if row.get("explicitRule") else None,
                 **{
                     k: changes[k]
-                    for k in ("unit", "category", "name", "book", "use", "share", "region", "institution")
+                    for k in (
+                        "unit",
+                        "category",
+                        "name",
+                        "book",
+                        "use",
+                        "useKey",
+                        "custody",
+                        "share",
+                        "region",
+                        "institution",
+                    )
                     if k in changes
                 },
-            }
+                **({"category": options[category_key]["base"]} if category_key else {}),
+            },
+            purposes=catalogs["use"],
+            custodies=catalogs["custody"],
         )
+        if category_key and category_key != fields["category"]:
+            fields["categoryKey"] = category_key
+        check((category_key or fields["category"]) in options, "原分类已删除，请重新选择分类")
         when = row.get("on") or on
         dates.add(when)
-        key = identity(fields)
-        check((key, when) not in seen, "同一天存在重复持仓，请先合并或改名")
-        seen.add((key, when))
         p = match_account(existing, fields)
         if p:
+            check((p["id"], when) not in seen, "同一天存在重复持仓，请先合并或改名")
             check(
                 p["name"] == fields["name"] or row.get("match") == p["id"],
                 "新旧模板的账户名称指向同一持仓，请先统一名称或改名区分",
@@ -550,13 +614,13 @@ def commit(book, doc, data):
             if when < p["start"]:
                 original_starts.setdefault(p["id"], p["start"])
                 p = book.put("position", {**p, "start": when})
-                existing[key] = p
+                index.add(p)
             observe(book, p, when, row["value"], source=source, batch=batch, mode="导入")
             matched.append(p["id"])
         else:
-            p = position(book, {**fields, "on": when, "value": row["value"]}, batch=batch, source=source)
-            existing[key] = p
+            p = add_position(book, fields, index, on=when, value=row["value"], batch=batch, source=source)
             added.append(p["id"])
+        seen.add((p["id"], when))
     check(len(seen) == len(choices), "源行不匹配，请重新预览")
     if data.get("usePrices") and legacy_file:
         for s, val in doc["quotes"].items():
@@ -613,6 +677,10 @@ def undo(book, batch):
             e["src"] in related or e["dst"] in related for e in book.all("event") if e["seq"] > r["rev"]
         ),
         msg,
+    )
+    check(
+        not any(related.intersection(draft["items"]) for draft in book.all("checklist")),
+        "该批次有关联的月度对账草稿，请先核对并处理草稿",
     )
     check(not any(h["position"] in r["added"] for h in book.all("metadata_history")), msg)
     check(not any(f["position"] in r["added"] for f in book.all("evidence")), msg)
