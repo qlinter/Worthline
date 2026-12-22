@@ -1,7 +1,10 @@
+import { btn, click, openPage } from './navigation'
 import { test, expect, Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
-const btn = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true })
-const click = async (p: Page, label: string) => btn(p, label).click()
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+
 const modal = (p: Page) => p.getByRole('dialog')
 const select = async (p: Page, label: string, s: string) =>
   modal(p).locator('label').filter({ hasText: label }).locator('select').selectOption({ label: s })
@@ -15,7 +18,9 @@ async function add(page: Page, name: string, amount: string, cat: string, unit =
   await click(page, '保存账户')
   await expect(modal(page)).not.toBeVisible()
 }
-test('new vault, import, edits, quote overrides, freeze, backup and restore', async ({ page }) => {
+test('new vault, import, edits, quote overrides, monthly reconciliation, backup and restore', async ({
+  page,
+}) => {
   test.setTimeout(115000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -23,6 +28,18 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
   await page.getByPlaceholder('至少 8 个字符').fill(pass)
   await page.getByPlaceholder('再输入一次').fill(pass)
   await click(page, '创建并进入')
+  await expect(page.locator('.bigNet')).toContainText('¥ —')
+  await expect(page.locator('.backupBrief')).toContainText('上次生成 暂无记录')
+  await click(page, '导出备份')
+  await expect(modal(page)).toContainText('导出加密备份')
+  await click(page, '取消')
+  await click(page, '专项资产')
+  await click(page, '填写本月')
+  await modal(page).getByLabel('月度预算（元）').fill('800')
+  await modal(page).getByLabel('本月已消费总额（元）').fill('923.45')
+  await click(page, '保存本月记录')
+  await expect(page.locator('.budgetTotals')).toContainText('净超支 ¥123.45')
+  await click(page, '财务总览')
   await expect(page.locator('.bigNet')).toContainText('¥ —')
   await click(page, '添加账户')
   await expect(modal(page).getByLabel('账户名称')).toBeVisible()
@@ -47,7 +64,7 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
   await expect(
     page.getByText('缺少 USD', { exact: false }).or(page.getByText('缺少 BTC', { exact: false })),
   ).toBeVisible()
-  await click(page, '行情中心')
+  await openPage(page, '行情中心')
   for (const [s, px] of [
     ['USD', '7'],
     ['BTC', '80000'],
@@ -67,7 +84,7 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
   }
   await click(page, '财务总览')
   await expect(page.locator('.bigNet')).toContainText('65,000.00')
-  await click(page, '重大资产变动')
+  await openPage(page, '重大资产变动')
   await click(page, '记录变动')
   await expect(modal(page).getByText(/转入账户|转出账户/)).toHaveCount(0)
   await modal(page)
@@ -92,11 +109,11 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
   await expect(bank).toContainText('50,300.00')
   await click(page, '财务总览')
   await expect(page.locator('.bigNet')).toContainText('65,300.00')
-  await click(page, '开始盘点')
-  await expect(page.locator('.reviewTable input')).toHaveCount(4)
+  await click(page, '月度对账')
+  await expect(page.locator('.monthValue input')).toHaveCount(4)
   const paste = async (text: string) =>
     page
-      .locator('.reviewTable input')
+      .locator('.monthValue input')
       .first()
       .evaluate((el, str) => {
         const data = new DataTransfer()
@@ -105,25 +122,25 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
           new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
         )
       }, text)
-  const balance = page.locator('.reviewTable input').nth(2)
+  const balance = page.locator('.monthValue input').nth(2)
   await balance.fill('0.0250000000000000001')
-  await expect(balance.locator('xpath=ancestor::tr/td[last()]')).toHaveText('0.0000000000000000001')
+  await click(page, '完成对账')
+  await expect(modal(page)).toContainText('0.0250000000000000001')
+  await click(page, '返回修改')
   await paste('50300\n\n0.025\nwrong')
-  await expect(btn(page, '应用到盘点表')).toBeDisabled()
-  await click(page, '取消')
+  await expect(page.getByRole('alert')).toContainText('单列非负数')
+  await expect(balance).toHaveValue('0.0250000000000000001')
   await paste('50300\n\n0.025\n6000')
-  await click(page, '应用到盘点表')
-  await expect(btn(page, '确认盘点')).toBeDisabled()
-  await click(page, '保存草稿')
-  await expect(page.getByText(/ · 草稿/)).toBeVisible()
-  await click(page, '核对未变项')
-  await click(page, '已核对，确认未变')
-  await click(page, '确认盘点')
-  await click(page, '确认并冻结')
+  await click(page, '暂存草稿')
+  await expect(page.locator('.draftList')).toContainText('对账草稿')
+  await click(page, '完成对账')
+  await expect(modal(page)).toContainText('65,300.00')
+  await click(page, '确认并保存月报')
+  await page.locator('.monthStatus button').click()
   await expect(page.locator('.snapshot')).toBeVisible()
   await expect(modal(page)).toContainText('65,300.00')
   await click(page, '关闭')
-  await click(page, '数据管理')
+  await openPage(page, '数据管理')
   await page.locator('.headActions').getByText('导入表格').click()
   const csv = Buffer.from('账户名称,分类,单位,余额或数量\n现金,现金,CNY,120.88\n', 'utf8')
   await modal(page)
@@ -132,11 +149,27 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
   await click(page, '确认导入 1 行')
   await expect(modal(page)).toContainText('共 1 项')
   await click(page, '完成')
+  await expect(page.locator('.importLog .entryList')).toBeHidden()
+  await page.locator('.importLog summary').click()
+  await expect(page.locator('.importLog .entryList')).toContainText('virtual.csv')
+  await page.locator('.importLog summary').click()
   await click(page, '导出当前估值')
+  const full = modal(page).getByRole('checkbox')
+  await expect(full).not.toBeChecked()
+  await full.check()
+  await expect(modal(page)).toContainText('完整导出为明文')
+  await click(page, '取消')
+  await click(page, '导出当前估值')
+  await expect(full).not.toBeChecked()
   const output = page.waitForEvent('download')
   await click(page, '脱敏导出')
   const dl = await output
   expect(dl.suggestedFilename()).toContain('.xlsx')
+  const reminder = page.locator('.backupReminder')
+  await expect(reminder).toContainText('尚无导出记录')
+  await click(page, '立即本机备份')
+  await expect(page.getByText('本机备份已创建')).toBeVisible()
+  await expect(reminder).toContainText('尚无导出记录')
   await click(page, '创建备份')
   const newPassword = 'other-local-secret-762'
   await modal(page).locator('input[type=password]').first().fill(newPassword)
@@ -146,6 +179,23 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
   const f = await download
   const bytes = readFileSync(await f.path())
   expect(bytes.includes('50300')).toBeFalsy()
+  await expect(reminder).toContainText('最新副本待验证')
+  await page.screenshot({ path: 'tmp/screens/backup-reminder.png', fullPage: true })
+  await click(page, '财务总览')
+  await expect(page.locator('.backupBrief')).toContainText('上次验证 暂无记录')
+  await page.screenshot({ path: 'tmp/screens/backup-overview.png' })
+  await click(page, '验证备份')
+  await modal(page)
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'renamed.wlb', mimeType: 'application/octet-stream', buffer: bytes })
+  await modal(page).getByLabel('备份口令').fill(newPassword)
+  await click(page, '仅验证文件')
+  await expect(modal(page)).toContainText('最新独立备份已验证')
+  await expect(modal(page).getByLabel('输入「恢复」继续')).toHaveCount(0)
+  await click(page, '完成验证')
+  await expect(page.locator('.backupBrief')).toContainText('上次验证 今天')
+  await click(page, '查看备份')
+  await expect(reminder).toContainText('最新副本已验证')
   await click(page, '验证或恢复备份')
   await modal(page)
     .locator('input[type=file]')
@@ -154,17 +204,24 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
   await click(page, '仅验证文件')
   await expect(modal(page)).toContainText('校验通过')
   await expect(modal(page)).toContainText('1 笔重大资产变动')
+  await expect(modal(page)).toContainText('1 个月的球星卡预算与消费')
+  await expect(btn(page, '确认恢复')).toHaveCount(0)
+  await click(page, '继续恢复主数据')
+  await expect(btn(page, '确认恢复')).toBeDisabled()
   await modal(page).getByLabel('输入「恢复」继续').fill('恢复')
   await click(page, '确认恢复')
   await expect(page.locator('.bigNet')).toContainText('65,420.88')
+  await expect(page.locator('.backupBrief')).toContainText('最新副本已验证')
   await click(page, '锁定账本')
   await click(page, '确认锁定')
   await page.getByPlaceholder('请输入口令').fill(newPassword)
   await click(page, '解锁账本')
   await expect(page.locator('.bigNet')).toContainText('65,420.88')
-  await click(page, '重大资产变动')
+  await click(page, '专项资产')
+  await expect(page.locator('.budgetTotals')).toContainText('净超支 ¥123.45')
+  await openPage(page, '重大资产变动')
   await expect(page.locator('.activityTable')).toContainText('合成收入')
-  await click(page, '历史分析')
+  await openPage(page, '历史分析')
   await page.getByRole('row').filter({ hasText: '65,300' }).click()
   await expect(modal(page)).toContainText('65,300.00')
   await modal(page)
@@ -174,5 +231,98 @@ test('new vault, import, edits, quote overrides, freeze, backup and restore', as
   page.once('dialog', (dialog) => dialog.accept())
   await modal(page).getByRole('button', { name: '另存' }).click()
   expect(readFileSync(await (await saved).path())).toEqual(attachment)
+  await click(page, '关闭')
+  await openPage(page, '数据管理')
+  await expect(page.locator('.sideAppearance + .sideBottom')).toBeVisible()
+  await expect(page.locator('.topline .themePicker')).toHaveCount(0)
+  await page.locator('.sideAppearance select').selectOption('dark')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.getByText('原科目模板')).toHaveCount(0)
+  await expect(page.getByText('精简模板')).toHaveCount(0)
+  page.once('dialog', (dialog) => dialog.accept())
+  const live = page.waitForEvent('download')
+  await click(page, '下载当前账户模板')
+  const source = readFileSync(await (await live).path())
+  const venv = resolve(process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
+  const updated = execFileSync(
+    existsSync(venv) ? venv : 'python',
+    [
+      '-c',
+      `
+import io, sys, openpyxl
+wb = openpyxl.load_workbook(io.BytesIO(sys.stdin.buffer.read()))
+ws = wb.active
+assert ws.max_row == 6 and ws["D2"].value == "50300"
+ws["D2"] = "51234.56"
+stream = io.BytesIO()
+wb.save(stream)
+sys.stdout.buffer.write(stream.getvalue())`,
+    ],
+    { input: source },
+  )
+  await page.locator('.headActions').getByText('导入表格').click()
+  await modal(page).getByLabel('导入文件').setInputFiles({
+    name: '月度.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: updated,
+  })
+  const diff = modal(page).locator('.sheetEdit')
+  await expect(diff).toHaveCount(1)
+  await expect(diff).toContainText('50,300')
+  await expect(diff).toContainText('51,234.56')
+  await click(page, '确认更新 1 个余额')
+  await click(page, '完成')
+  const dir = resolve('tmp', 'storage-' + randomUUID())
+  const copies = resolve(dir, '自设 备份'),
+    ledger = resolve(dir, '自设 主数据')
+  const panel = page.locator('.storagePanel')
+  await expect(panel.getByRole('heading')).toHaveText('数据存储与安全')
+  await expect(panel.locator('.storageRow > b')).toHaveText([
+    '主数据存储位置',
+    '自动备份位置',
+    '空闲自动锁定',
+  ])
+  await click(page, '更改自动备份位置')
+  await modal(page).getByLabel('自动备份位置', { exact: true }).fill(copies)
+  await click(page, '保存并备份')
+  await expect(panel).toContainText(copies)
+  await expect(reminder).toContainText('最新副本已验证')
+  expect(readdirSync(copies).some((file) => file.endsWith('-manual.wlb'))).toBeTruthy()
+  await click(page, '创建备份')
+  await modal(page).getByLabel('为此副本使用独立口令').uncheck()
+  await expect(modal(page)).toContainText(copies)
+  await click(page, '保存独立备份')
+  await expect(reminder).toContainText('最新副本待验证')
+  const exported = readdirSync(copies).find((file) => file.endsWith('-independent.wlb'))!
+  expect(readFileSync(resolve(copies, exported)).includes('51234.56')).toBeFalsy()
+  const idle = panel.getByLabel('空闲自动锁定')
+  await idle.selectOption('5')
+  await expect(idle).toHaveValue('5')
+  await expect(idle).toBeEnabled()
+  await click(page, '更改主数据存储位置')
+  await modal(page).getByLabel('主数据存储位置', { exact: true }).fill(ledger)
+  await modal(page).getByLabel('当前解锁口令').fill(newPassword)
+  await click(page, '确认迁移')
+  await expect(panel).toContainText(ledger)
+  expect(readdirSync(ledger).filter((file) => file.endsWith('.wlv'))).toHaveLength(1)
+  await page.reload()
+  await expect(page.locator('.bigNet')).toContainText('66,355.44')
+  await openPage(page, '数据管理')
+  await expect(idle).toHaveValue('5')
+  await expect(panel).toContainText(copies)
+  await expect(panel).toContainText(ledger)
+  for (const width of [320, 390, 980, 1440]) {
+    await page.setViewportSize({ width, height: 940 })
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+      .toBeTruthy()
+    if (width === 390 || width === 1440)
+      await page.screenshot({ path: 'tmp/screens/storage-' + width + '.png', fullPage: true })
+  }
+  await click(page, '立即锁定')
+  await click(page, '确认锁定')
+  await page.getByPlaceholder('请输入口令').fill(newPassword)
+  await click(page, '解锁账本')
+  await expect(page.locator('.bigNet')).toContainText('66,355.44')
   expect(errors).toEqual([])
 })

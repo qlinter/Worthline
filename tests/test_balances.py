@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 from openpyxl import load_workbook
 
-from worthline import exports, ledger, migration, reports, template
+from worthline import exports, ledger, migration, reports
 from worthline.common import Issue
 
 JAN = "2025-01-31"
@@ -166,8 +166,8 @@ def test_special_uses_decimal_totals_and_reports_missing_foreign_prices(book):
     assert reports.special_assets(book, JAN)["cardTotal"] is None
 
 
-def test_card_template_match_and_journal_exports(book):
-    for document in [template.blueprint(), exports.blank()]:
+def test_card_template_match_and_journal_exports(book, legacy_sheets):
+    for document in legacy_sheets:
         sheet = load_workbook(BytesIO(document))["持仓"]
         cards = [r for r in sheet.values if r[1] == "球星卡"]
         assert len(cards) == 1 and cards[0][0] == "Card Vault" and not cards[0][3]

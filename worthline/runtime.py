@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import demo, markets, pricing, reports
 from .common import Issue, check, today, uid
+from .locations import LocalSettings
 from .store import MAX_SIZE, Vault
 
 IDLE = 15 * 60
@@ -26,8 +27,13 @@ def settings(book):
 
 class Runtime:
     def __init__(self, root: Path, offline=False):
-        self.root = root
-        self.path = root / "worthline.wlv"
+        self.root = root.absolute()
+        self.storage_error = ""
+        try:
+            self.storage = LocalSettings.read(self.root)
+        except Issue as exc:
+            self.storage_error = exc.message
+            self.storage = LocalSettings(self.root)
         self.offline = offline
         self.lock = threading.RLock()
         self.stop = threading.Event()
@@ -47,6 +53,35 @@ class Runtime:
         self.message = ""
         self.last_day = today()
         self.market_rev = 0
+
+    @property
+    def path(self):
+        return self.storage.path
+
+    @property
+    def has_book(self):
+        return bool(self.storage.ledger) or self.path.is_file()
+
+    @property
+    def idle_limit(self):
+        return IDLE if self.vault and not self.vault.root else self.storage.minutes * 60
+
+    def configure(self, data):
+        check(self.vault and self.vault.root, "演示账本不保存本机设置")
+        target = data.get("target")
+        if target == "idle":
+            self.storage = self.storage.set_idle(data.get("minutes"))
+        elif target == "backup":
+            self.storage = self.storage.set_backup(self.vault, data.get("folder"))
+        elif target == "ledger":
+            self.storage = self.storage.relocate(
+                self.vault, data.get("folder"), data.get("password"), self.inspect
+            )
+            self.failures = 0
+        else:
+            raise Issue("未知设置")
+        self.heart(True)
+        return {"ok": True, "warning": self.vault.warning}
 
     def start(self):
         threading.Thread(target=self._loop, name="idle-lock", daemon=True).start()
@@ -71,7 +106,10 @@ class Runtime:
                 return
             if self.last_day != today():
                 self.last_day = today()
-                self.vault.backup("daily")
+                try:
+                    self.vault.backup("daily")
+                except (Issue, OSError):
+                    self.vault.warning = "每日备份未完成，请检查备份位置并重新备份"
                 self.queue_recent()
             if not self.offline and settings(self.vault.ledger)["auto"]:
                 for group in ("fx", "coin"):
@@ -80,7 +118,7 @@ class Runtime:
                     self.backfill(self.history.popleft())
 
     def expire(self):
-        if self.vault and time.monotonic() - self.idle >= IDLE:
+        if self.vault and time.monotonic() - self.idle >= self.idle_limit:
             self.end()
 
     def end(self):
@@ -108,6 +146,7 @@ class Runtime:
     def attach(self, vault):
         self.end()
         self.vault = vault
+        self.storage.apply(vault)
         self.token = secrets.token_urlsafe(32)
         self.idle = self.last_seen = time.monotonic()
         self.last_day = today()
@@ -115,12 +154,20 @@ class Runtime:
         try:
             vault.backup("daily")
         except (Issue, OSError):
-            vault.warning = "请检查每日备份目录是否可写"
+            vault.warning = "无法写入自动备份位置"
         self.queue_recent()
         return {"token": self.token, "demo": not vault.root}
 
     def auth(self, data):
+        check(not self.storage_error, self.storage_error)
         action = data.get("action")
+        if action != "demo" and self.storage.ledger:
+            check(
+                self.path.is_file() and self.path.resolve() == self.path.absolute(),
+                "找不到已设置的主数据文件，请连接原存储设备后重试。未创建新账本。",
+                409,
+            )
+            check(action == "unlock", "已有账本，请直接解锁", 409)
         if action == "demo":
             check(not self.vault or self.vault.root is None, "请先锁定当前账本", 409)
             v = Vault.create(None)
@@ -135,8 +182,8 @@ class Runtime:
             )
             v = Vault.create(self.root, password)
         else:
-            check(action == "unlock" and self.path.is_file(), "未找到账库")
-            check(self.path.stat().st_size <= MAX_SIZE, "账库超过可加载大小")
+            check(action == "unlock" and self.path.is_file(), "未找到账本")
+            check(self.path.stat().st_size <= MAX_SIZE, "账本超过可加载大小")
             try:
                 v = Vault.load(self.root, self.path.read_bytes(), password)
             except Issue:
@@ -165,11 +212,12 @@ class Runtime:
 
     def restore(self, candidate, token, confirm):
         check(confirm == "恢复", "请填写「恢复」确认操作")
-        if self.path.exists():
+        if self.has_book:
             vault = self.require(token)
             check(vault.root, "请先解锁正式账本")
             vault.backup("before-restore")
         candidate.root = self.root
+        self.storage.apply(candidate)
         candidate.persist()
         return self.attach(candidate)
 

@@ -1,11 +1,11 @@
 export type Scope = 'main' | 'edu' | 'family'
 export type Page =
-  'overview' | 'accounts' | 'review' | 'activity' | 'special' | 'history' | 'markets' | 'data'
+  'overview' | 'accounts' | 'checklist' | 'activity' | 'special' | 'history' | 'markets' | 'data' | 'insights'
 export type Modal =
   | { type: 'position'; id?: string; category?: string }
   | { type: 'detail'; id: string }
   | { type: 'balance'; id: string; line?: Line }
-  | { type: 'event'; entry?: Change }
+  | { type: 'event'; entry?: Change; seed?: Omit<Change, 'id'> }
   | { type: 'plans' }
   | { type: 'payment' }
   | { type: 'goals' }
@@ -25,6 +25,13 @@ export type Position = {
   unit: string
   book: Scope
   region: string
+  area?: string
+  custody?: string
+  wallet?: string
+  redeemDays?: number
+  capitalBack?: string
+  dividends?: string
+  dividendOn?: string
   use: string
   share: string
   due: string
@@ -191,7 +198,12 @@ export type Liquidity = {
   unknown: string[]
   timeline: { on: string; cash: string }[]
 }
-export type Item = { mode: 'keep' | 'actual' | 'zero' | 'unchecked'; value: string; note?: string }
+export type Item = {
+  mode: 'keep' | 'actual' | 'zero' | 'unchecked'
+  value: string
+  note?: string
+  reference?: string
+}
 export type Draft = {
   id: string
   on: string
@@ -214,7 +226,38 @@ export type Summary = {
   undone?: string
   comparison?: Record<string, { legacy: string; diff: string | null; net: string; missing: string[] }>
 }
+export type ChangeDetail = {
+  before: string | null
+  previousChecked: string | null
+  beforeCny: string | null
+  after: string | null
+  delta: string | null
+  amount: string | null
+  alert: boolean
+  delayed: boolean
+}
+export type Distribution = {
+  name: string
+  amount: string
+  quantity: string
+  unit: string
+  percent: string
+  ids: string[]
+  missing: number
+}
+export type Analysis = {
+  institutions: Record<string, string>
+  prefs: { fx: Record<string, string>; change: string; limit: string }
+  fixed: { net: string | null; diff: string | null; missing: string[] }
+  changes: Record<string, ChangeDetail>
+  groups: Record<string, Distribution[]>
+  checks: { id: string; name: string; kind: string; reason: string }[]
+  layers: Record<string, string>
+  available: Record<string, string>
+  tree: { order: string[]; expanded: string[]; hideZero: boolean }
+}
 export type State = {
+  analysis: Analysis
   version: string
   today: string
   rev: number
@@ -228,18 +271,42 @@ export type State = {
   units: string[]
   changeTypes: Record<string, Direction>
   drafts: Draft[]
+  checklist: { count: number; checked: number; drafts: string[] }
+  backupStatus: {
+    exported: string
+    verified: string
+    exportDays: number | null
+    verifyDays: number | null
+    latestVerified: boolean
+    interval: number
+    exportDue: boolean
+    verifyDue: boolean
+  }
   reports: Report[]
   delta: Delta | null
   estimates: { on: string; scope: Scope; net: string; count: number; checked: number; backfilled: boolean }[]
   plans: Plan[]
   liquidity: Liquidity[]
   folder: string
+  storage: {
+    ledger: string
+    backup: string
+    filename: string
+    defaultLedger: string
+    defaultBackup: string
+    minutes: number
+    choices: number[]
+    canBrowse: boolean
+    canOpen: boolean
+  } | null
   backups: string[]
   imports: Summary[]
   warning: string
   audit: { action: string; time: string; id: string; rev: number }[]
 }
 export type Status = {
+  launcher: boolean
+  storageError?: string
   exists: boolean
   unlocked: boolean
   version: string
@@ -252,11 +319,10 @@ export type Data = Record<string, unknown>
 export type Ctx = {
   state: State
   scope: Scope
-  page: Page
-  privateMode: boolean
+
   busy: boolean
   refreshing: boolean
-  go: (page: Page, date?: string, kind?: string) => void
+  go: (page: Page, date?: string) => void
   setScope: (s: Scope) => void
   open: (modal: Modal | null) => void
   msg: (s: string, err?: boolean) => void

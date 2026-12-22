@@ -10,14 +10,13 @@ const chrome =
 const live = process.env.WL_E2E_LIVE === '1'
 const binary = process.env.WL_E2E_EXE === '1'
 const verifiedFolder = process.env.WL_E2E_ARCHIVE
-if (verifiedFolder && !/^[0-9a-f]{32}$/.test(verifiedFolder)) throw Error('Invalid release test folder')
-const packaged = verifiedFolder
-  ? '"tmp\\验收 ' + verifiedFolder + '\\Worthline.exe"'
-  : '.\\release\\Worthline.exe'
+if (verifiedFolder && !/^[a-z0-9_]{8,32}$/.test(verifiedFolder)) throw Error('Invalid release test folder')
+const testDir = verifiedFolder ? 'tmp\\验收 ' + verifiedFolder : ''
+const packaged = testDir ? '"' + testDir + '\\Worthline.exe"' : '.\\release\\Worthline.exe'
 const port = live ? 18764 : 18763
 const baseURL = 'http://127.0.0.1:' + port
 const python = win ? '.venv\\Scripts\\python.exe' : '.venv/bin/python'
-const path = 'tmp/e2e-' + Date.now()
+const path = binary && testDir ? testDir + '\\data' : 'tmp/e2e-' + Date.now()
 export default defineConfig({
   testDir: './browser-tests',
   testMatch: live ? /live\.spec\.ts$/ : /(desktop|printing|workflow)\.spec\.ts$/,

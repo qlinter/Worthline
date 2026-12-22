@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 from openpyxl import load_workbook
 
-from worthline import exports, ledger, migration, template
+from worthline import exports, ledger, migration
 from worthline.common import Issue
 
 ON = "2025-06-30"
@@ -46,9 +46,9 @@ def test_scope_labels_round_trip(book, personal, education, column, purpose):
             assert [r["share"] for r in parsed["rows"]] == ["20", "100", "0"]
 
 
-@pytest.mark.parametrize("factory", [exports.blank, template.blueprint])
-def test_template_dropdowns_and_titles(factory):
-    wb = load_workbook(BytesIO(factory()))
+@pytest.mark.parametrize("sheet_index", [0, 1])
+def test_template_dropdowns_and_titles(legacy_sheets, sheet_index):
+    wb = load_workbook(BytesIO(legacy_sheets[sheet_index]))
     sheet = wb["持仓"]
     assert sheet["I1"].value == "教育基金比例"
     assert {r[4] for r in sheet.iter_rows(min_row=2, values_only=True) if r[0]} == {"个人", "教育基金"}

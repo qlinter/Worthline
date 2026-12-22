@@ -4,13 +4,28 @@ import type { Ctx, Scope, Quote, Entry, Position } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
 export const useBook = () => useContext(Context)!
+export function useWindowGuard(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', guard)
+    document.documentElement.dataset.editing = 'true'
+    return () => {
+      window.removeEventListener('beforeunload', guard)
+      delete document.documentElement.dataset.editing
+    }
+  }, [dirty])
+}
 export const scopes: Record<Scope, string> = { main: '个人', edu: '教育基金', family: '合并' }
 export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']
 export const crypto = ['BTC', 'ETH', 'BNB', 'SOL', 'HYPE', 'TRX', 'USDT', 'USDC', 'XUSD', 'XSGD']
 export const uses = ['自由', '受限', '球星卡专款', scopes.edu, '在途']
 export const debts = ['借款', '信用卡', '应付']
 export const isCoin = (unit: string) => crypto.includes(unit)
-export const chinaDay = (s: string) => s.replaceAll('-', '.')
+
 export const shortDate = (s: string) => s.slice(5, 10).replace('-', '/')
 export const time = (s?: string) => s?.slice(0, 16).replace('T', ' ') || '—'
 export const quoted = (q: Quote) =>
@@ -20,9 +35,13 @@ export function offset(day: string, n: number) {
   d.setUTCDate(d.getUTCDate() + n)
   return d.toISOString().slice(0, 10)
 }
-export function previousMonthEnd(day: string) {
-  return offset(day.slice(0, 8) + '01', -1)
+export function monthEnd(month: string, monthsAgo = 0) {
+  const [year, number] = month.split('-').map(Number)
+  return new Date(Date.UTC(year, number - monthsAgo, 0)).toISOString().slice(0, 10)
 }
+export const previousMonthEnd = (day: string) => monthEnd(day, 1)
+export const checklistDate = (month: string, today: string) =>
+  month === today.slice(0, 7) ? today : monthEnd(month)
 export function fmt(n: string | number | undefined | null, digits = 2, sign = false) {
   if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return '—'
   // Intl accepts decimal strings directly in the supported browsers. Keep cents beyond 2^53.
@@ -77,7 +96,7 @@ export function Brand() {
           strokeLinejoin="round"
         />
       </svg>
-      Worthline
+      <span>Worthline</span>
     </div>
   )
 }
@@ -317,16 +336,26 @@ export function Loading() {
     </div>
   )
 }
-export function Pages({
+export function usePagination<T>(rows: T[], size = 15) {
+  const [page, setPage] = useState(0)
+  const index = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1))
+  return {
+    items: rows.slice(index * size, (index + 1) * size),
+    setPage,
+    controls: <Pages n={rows.length} size={size} index={index} change={setPage} />,
+  }
+}
+
+function Pages({
   n,
   index,
   change,
-  size = 15,
+  size,
 }: {
   n: number
   index: number
   change: (i: number) => void
-  size?: number
+  size: number
 }) {
   if (n <= size) return null
   return (

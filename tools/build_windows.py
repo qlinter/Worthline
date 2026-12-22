@@ -12,8 +12,6 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from worthline import VERSION  # noqa: E402
-from worthline.exports import blank  # noqa: E402
-from worthline.template import blueprint  # noqa: E402
 
 LAUNCHER = "Worthline启动器"
 
@@ -23,8 +21,7 @@ def run(*cmd):
 
 
 def build(*, launcher=False):
-    run("npm.cmd", "run", "build")
-    run("node", "tools/icon.mjs")
+
     parts = tuple(int(i) for i in VERSION.split(".")) + (0,)
     name = LAUNCHER if launcher else "Worthline"
     entry = "launcher.py" if launcher else "__main__.py"
@@ -82,62 +79,54 @@ def build(*, launcher=False):
     )
 
 
-def launcher_release():
+def release(*, launcher):
     dst = ROOT / "release"
-    exe = dst / f"{LAUNCHER}.exe"
-    archive = dst / f"{LAUNCHER}-Windows-x64.zip"
-    guide = (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8")
+    name = LAUNCHER if launcher else "Worthline"
+    exe = dst / f"{name}.exe"
+    stem = name if launcher else f"{name}-v{VERSION}"
+    archive = dst / f"{stem}-Windows-x64.zip"
+    if not launcher:
+        result = subprocess.run([exe, "--version"], check=True, capture_output=True, text=True)
+        assert result.stdout.strip() == VERSION, result.stdout
+
+    guide = (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8").encode("utf-8-sig")
     with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=6) as package:
         package.write(exe, exe.name)
-        package.writestr("Worthline-accounts.xlsx", blueprint())
-        package.writestr("Worthline-template.xlsx", blank())
-        package.writestr("使用说明.txt", guide.encode("utf-8-sig"))
+        package.writestr("使用说明.txt", guide)
+        if not launcher:
+            package.write(ROOT / "docs" / "RELEASE.md", "RELEASE.md")
         package.write(dst / "THIRD-PARTY.txt", "THIRD-PARTY.txt")
     with ZipFile(archive) as package:
-        assert package.testzip() is None and package.read(exe.name) == exe.read_bytes()
-    for path in (exe, archive):
-        print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
-
-
-def release():
-    dst = ROOT / "release"
-    assert json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"] == VERSION
-    exe = dst / "Worthline.exe"
-    result = subprocess.run([exe, "--version"], check=True, capture_output=True, text=True)
-    assert result.stdout.strip() == VERSION, result.stdout
-    (dst / "Worthline-accounts.xlsx").write_bytes(blueprint())
-    (dst / "Worthline-template.xlsx").write_bytes(blank())
-    zipname = dst / f"Worthline-v{VERSION}-Windows-x64.zip"
-    files = [exe, dst / "Worthline-accounts.xlsx", dst / "Worthline-template.xlsx"]
-    userguide = ROOT / "docs" / "使用说明.md"
-    with ZipFile(zipname, "w", compression=ZIP_DEFLATED, compresslevel=6) as z:
-        for f in files:
-            z.write(f, f.name)
-        z.writestr("使用说明.txt", userguide.read_text(encoding="utf-8").encode("utf-8-sig"))
-        z.write(ROOT / "docs" / "RELEASE.md", "RELEASE.md")
-        z.write(dst / "THIRD-PARTY.txt", "THIRD-PARTY.txt")
-    with ZipFile(zipname, "r") as z:
-        assert z.testzip() is None
+        assert package.testzip() is None
+        assert package.read(exe.name) == exe.read_bytes()
+        assert package.read("使用说明.txt") == guide
     hashes = "".join(
-        f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in [*files, zipname]
+        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in (exe, archive)
     )
-    (dst / "SHA256SUMS.txt").write_text(hashes, encoding="utf-8")
-    print(hashes)
+    if not launcher:
+        (dst / "SHA256SUMS.txt").write_text(hashes, encoding="utf-8")
+    print(hashes, end="")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe-only", action="store_true")
-    ap.add_argument("--zip-only", action="store_true")
-    ap.add_argument(
-        "--launcher", action="store_true", help="Assemble the standalone Windows GUI launcher"
+    step = ap.add_mutually_exclusive_group()
+    step.add_argument("--exe-only", action="store_true")
+    step.add_argument("--zip-only", action="store_true")
+    target = ap.add_mutually_exclusive_group()
+    target.add_argument("--launcher", action="store_true", help="Build the Windows GUI launcher")
+    target.add_argument(
+        "--both", action="store_true", help="Build the CLI and launcher from one UI build"
     )
     flags = ap.parse_args()
+    variants = (False, True) if flags.both else (flags.launcher,)
+    assert json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"] == VERSION
     if not flags.zip_only:
-        build(launcher=flags.launcher)
+        run("npm.cmd", "run", "build")
+        run("node", "tools/icon.mjs")
+        for launcher in variants:
+            build(launcher=launcher)
     if not flags.exe_only:
         run(sys.executable, str(ROOT / "tools" / "notices.py"))
-        if flags.launcher:
-            launcher_release()
-        else:
-            release()
+        for launcher in variants:
+            release(launcher=launcher)

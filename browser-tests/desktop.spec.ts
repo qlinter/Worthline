@@ -1,17 +1,14 @@
 import { test, expect, Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { demoGallery } from './gallery'
+import { click, openDemo, openPage as checkPage } from './navigation'
+import { demoGallery, pageTitles } from './gallery'
 const gallery = demoGallery()
 const screenshot = async (page: Page, label: string) => {
   mkdirSync('tmp/screens', { recursive: true })
   await gallery.capture(page, label)
   await page.screenshot({ path: 'tmp/screens/' + label + '.png', fullPage: true, animations: 'disabled' })
 }
-const click = async (p: Page, label: string) => p.getByRole('button', { name: label, exact: true }).click()
-const checkPage = async (p: Page, label: string) => {
-  await click(p, label)
-  await expect(p.locator('h1')).toHaveText(label)
-}
+
 test('demo, pages and responsive layout', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -27,6 +24,13 @@ test('demo, pages and responsive layout', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 970 })
   }
   await click(page, '体验演示账本')
+  await expect(page.locator('.side nav button span')).toHaveText([
+    '财务总览',
+    '账户与资产',
+    '专项资产',
+    '盘点与分析',
+    '数据与行情',
+  ])
   await expect(page.locator('.bigNet')).toContainText('¥')
   await expect(page.locator('.trendWrap svg').first()).toBeVisible()
   await screenshot(page, 'overview')
@@ -36,18 +40,11 @@ test('demo, pages and responsive layout', async ({ page }) => {
   await click(page, '隐藏财务信息')
   await expect(page.locator('.bigNet')).not.toBeVisible()
   await click(page, '恢复显示')
-  for (const [label, key] of [
-    ['账户与资产', 'accounts'],
-    ['重大资产变动', 'events'],
-    ['财务盘点', 'review'],
-    ['历史分析', 'history'],
-    ['专项资产', 'special'],
-    ['行情中心', 'markets'],
-    ['数据管理', 'data'],
-  ]) {
+  for (const [key, label] of Object.entries(pageTitles)) {
+    if (key === 'overview') continue
     await checkPage(page, label)
     await expect(page.locator('.panel').first()).toBeVisible()
-    if (key === 'review') await expect(page.locator('.reviewTable')).toBeVisible()
+    if (key === 'checklist') await expect(page.locator('.monthLine:not(.monthHead)').first()).toBeVisible()
     if (key === 'history') {
       await expect(page.locator('.attribution')).toBeVisible()
       await expect(page.locator('.periodGrid>button')).toHaveCount(3)
@@ -59,18 +56,10 @@ test('demo, pages and responsive layout', async ({ page }) => {
   await click(page, '财务总览')
   await page.setViewportSize({ width: 390, height: 840 })
   await expect(page.locator('.trendWrap svg').first()).toBeVisible()
-  for (const [label, key] of [
-    ['财务总览', 'overview'],
-    ['账户与资产', 'accounts'],
-    ['重大资产变动', 'events'],
-    ['财务盘点', 'review'],
-    ['历史分析', 'history'],
-    ['专项资产', 'special'],
-    ['行情中心', 'markets'],
-    ['数据管理', 'data'],
-  ]) {
+  for (const [key, label] of Object.entries(pageTitles)) {
     await click(page, '展开导航')
     await checkPage(page, label)
+    if (key === 'checklist') await expect(page.locator('.monthLine:not(.monthHead)').first()).toBeVisible()
     await expect(page.locator('.panel').first()).toBeVisible()
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     expect.soft(width, key).toBeLessThanOrEqual(390)
@@ -81,8 +70,7 @@ test('demo, pages and responsive layout', async ({ page }) => {
 })
 
 test('book names in switching, account purposes, special assets and printed reports', async ({ page }) => {
-  await page.goto('/')
-  await click(page, '体验演示账本')
+  await openDemo(page)
   const picker = page.getByLabel('切换账本')
   await expect(picker.locator('option')).toHaveText(['个人', '教育基金', '合并'])
   await expect(page.locator('.switcher strong')).toHaveText('个人')
@@ -91,6 +79,8 @@ test('book names in switching, account purposes, special assets and printed repo
   const dialog = page.getByRole('dialog')
   const owner = dialog.getByLabel('所属账本')
   await expect(owner.locator('option')).toHaveText(['个人', '教育基金'])
+  await expect(dialog.getByLabel('资金用途')).toBeHidden()
+  await dialog.locator('.optionalAccount summary').click()
   await dialog.getByLabel('资金用途').selectOption({ label: '教育基金' })
   const share = dialog.getByLabel(/教育基金划拨比例/)
   await expect(share).toBeDisabled()
@@ -106,7 +96,7 @@ test('book names in switching, account purposes, special assets and printed repo
   await click(page, '专项资产')
   await expect(page.locator('.scopeHint')).toHaveText('合并')
   await expect(page.getByRole('heading', { name: '教育基金', exact: true })).toBeVisible()
-  await click(page, '历史分析')
+  await checkPage(page, '历史分析')
   await page.locator('.historyTable button').first().click()
   await expect(dialog).toContainText('教育基金 · 确认于')
   await expect(page.locator('.printReport h1')).toContainText('教育基金 ·')
@@ -136,12 +126,12 @@ const checkFit = async (page: Page, name: string) => {
   )
   const problems = await page.evaluate(() => {
     const selectors =
-      'html,.topline,.body,.metric,.metricLabel,.metric b,.panel,.tableScroll,.reviewTop,.reviewFoot,.dialogBody,.dataTile,.legend,.field,.periodGrid button,.moves,.quickPrices>div,.changeHead,.cashStrip,.headActions'
+      'html,.topline,.body,.metric,.metricLabel,.metric b,.panel,.tableScroll,.settlement,.monthSave,.dialogBody,.dataTile,.legend,.field,.periodGrid button,.moves,.quickPrices>div,.changeHead,.cashStrip,.headActions,.sectionTabs,.sectionTabs button,.insightStats,.insightStats > div,.stageBox,.budgetStats,.monthSummary,.pageTitle,.side nav'
     const errors = Array.from(document.querySelectorAll<HTMLElement>(selectors))
       .filter((el) => el.clientWidth && el.scrollWidth - el.clientWidth > 1)
       .map((el) => [el.className || el.tagName, el.clientWidth, el.scrollWidth])
     for (const el of document.querySelectorAll<HTMLElement>(
-      '.reviewTable tbody tr:first-child input, .reviewTable tbody tr:first-child select, .accountTable tbody tr:first-child td:first-child',
+      '.monthLine input, .accountTable tbody tr:first-child td:first-child',
     )) {
       if (el.clientWidth < 100) errors.push([el.className || el.tagName, el.clientWidth, 'too narrow'])
     }
@@ -149,6 +139,79 @@ const checkFit = async (page: Page, name: string) => {
   })
   expect.soft(problems, name).toEqual([])
 }
+
+test('grouped navigation keeps the selected day and protects unsaved checklist edits', async ({ page }) => {
+  await openDemo(page)
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  await expect(nav.getByRole('button')).toHaveCount(5)
+  await click(page, '账户与资产')
+  const accountRows = page.locator('.accountTable tbody tr')
+  await expect(accountRows.filter({ hasText: '日常账户' })).toContainText('本月已核')
+  await expect(accountRows.filter({ hasText: '一年期定存' })).toContainText('本月待核')
+  const side = page.locator('.side')
+  const original = (await side.boundingBox())!.width
+  await click(page, '收起侧栏')
+  await expect(page.locator('.bookTitle')).toHaveText('个人')
+  expect((await side.boundingBox())!.width).toBeLessThan(original)
+  await click(page, '专项资产')
+  await expect(page.locator('.specialBalances')).toContainText('计入总资产')
+  await expect(page.locator('.cardBudget')).toContainText('不计入资产或负债')
+  await click(page, '盘点与分析')
+  await expect(page.locator('.sectionTabs [aria-current]')).toHaveText('月度对账')
+  const entry = page.getByLabel('日常账户 清单实数')
+  await entry.fill('1982')
+  await expect(page.locator('html')).toHaveAttribute('data-editing', 'true')
+  let warning = ''
+  page.once('dialog', async (dialog) => {
+    warning = dialog.message()
+    await dialog.dismiss()
+  })
+  await click(page, '资产分析')
+  expect(warning).toContain('未保存')
+  await expect(entry).toHaveValue('1982')
+  await click(page, '展开侧栏')
+  await expect(entry).toHaveValue('1982')
+  await entry.clear()
+  await expect(page.locator('.pageTitle .scopeHint')).toHaveCount(0)
+  await expect(page.getByText('财务盘点', { exact: true })).toHaveCount(0)
+  await click(page, '上月')
+  const selected = new Date((await page.getByLabel('对账月份').inputValue()) + '-01T00:00:00Z')
+  selected.setUTCDate(0)
+  const earlier = selected.toISOString().slice(0, 10)
+  await page.getByLabel('对账月份').fill(earlier.slice(0, 7))
+  await expect(page.locator('.monthlyPage h2').first()).toContainText(earlier)
+  await click(page, '资产分析')
+  await click(page, '月度对账')
+  await expect(page.getByLabel('对账月份')).toHaveValue(earlier.slice(0, 7))
+  await expect(page.locator('.monthlyPage h2').first()).toContainText(earlier)
+  await click(page, '财务总览')
+  await click(page, '月度对账')
+  const today = (await page.locator('.stampDate').innerText()).trim()
+  await expect(page.getByLabel('对账月份')).toHaveValue(today.slice(0, 7))
+  await click(page, '数据与行情')
+  await expect(page.locator('.sectionTabs [aria-current]')).toHaveText('数据管理')
+  await expect(page.locator('.auditLog .scrollList')).toBeHidden()
+  await page.locator('.auditLog summary').click()
+  await expect(page.locator('.auditLog .scrollList')).toBeVisible()
+  await click(page, '行情中心')
+  const history = page.locator('.priceHistory')
+  await expect(history.locator('input')).toBeHidden()
+  await history.locator('summary').click()
+  const historicalDate = await page.getByLabel('历史行情日期').inputValue()
+  await expect(history.locator('h3')).toContainText(historicalDate)
+  await click(page, '按日期手填')
+  await expect(page.getByRole('dialog').getByLabel('起始日期')).toHaveValue(historicalDate)
+  await click(page, '取消')
+  await page.setViewportSize({ width: 320, height: 780 })
+  await checkFit(page, '展开历史行情')
+  await click(page, '展开导航')
+  await expect(nav.getByRole('button')).toHaveCount(5)
+  await click(page, '盘点与分析')
+  await expect(page.locator('.monthRows')).toBeVisible()
+  await click(page, '重大资产变动')
+  await expect(page.locator('.changeIntro')).toBeVisible()
+  await checkFit(page, '窄屏分析导航')
+})
 
 test('amounts, dates and input controls stay aligned across window widths', async ({ page }) => {
   await page.goto('/')
@@ -160,18 +223,19 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
   for (const label of [
     '财务总览',
     '账户与资产',
-    '重大资产变动',
-    '财务盘点',
-    '历史分析',
     '专项资产',
-    '行情中心',
+    '月度对账',
+    '资产分析',
+    '历史分析',
+    '重大资产变动',
     '数据管理',
+    '行情中心',
   ]) {
     if (await page.getByRole('button', { name: '展开导航' }).isVisible()) await click(page, '展开导航')
     await checkPage(page, label)
-    if (label === '财务盘点') await expect(page.locator('.reviewTable')).toBeVisible()
+    if (label === '月度对账') await expect(page.locator('.monthLine:not(.monthHead)').first()).toBeVisible()
     if (label === '历史分析') await expect(page.locator('.attribution')).toBeVisible()
-    for (const width of [320, 360, 390, 600, 768, 801, 981, 1024, 1280, 1440, 1920]) {
+    for (const width of [320, 360, 390, 600, 621, 768, 801, 981, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 880 })
       await checkFit(page, label + ' ' + width)
       if (label === '财务总览') {
@@ -231,9 +295,293 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
   }
 })
 
+async function widths(page: Page) {
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 940 })
+    expect
+      .soft(await page.evaluate(() => document.documentElement.scrollWidth), String(width))
+      .toBeLessThanOrEqual(width)
+  }
+}
+test('market default, fixed comparison, frozen version and drill down by currency/location', async ({
+  page,
+}) => {
+  await openDemo(page)
+  await expect(page.locator('.insightBox')).toContainText('90 天内可用')
+  const net = await page.locator('.bigNet').innerText()
+  await checkPage(page, '资产分析')
+  const mode = page.getByLabel('估值方式')
+  await expect(mode).toHaveValue('live')
+  await expect(page.locator('.insightPage')).toContainText(net)
+  await click(page, '汇率与提醒设置')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('USD / CNY').fill('5')
+  await dialog.getByLabel('单一机构占比提醒').fill('2')
+  await click(page, '保存设置')
+  await expect(dialog).toBeHidden()
+  await mode.selectOption('fixed')
+  await expect(page.locator('.insightPage')).toContainText('固定汇率 · USD 5')
+  await expect(page.locator('.insightPage')).toContainText('达到 2%')
+  await expect(page.locator('.insightPage')).toContainText('固定减实时')
+  await mode.selectOption({ index: 2 })
+  await click(page, '查看报表')
+  await expect(dialog).toContainText('已确认净资产')
+  await click(page, '关闭')
+  await page.getByLabel('分布维度').selectOption('地区')
+  await expect(page.locator('.insightPage')).toContainText('中国香港')
+  await page.getByLabel('数字资产维度').selectOption('网络')
+  await page.locator('.bucket summary').filter({ hasText: 'Bitcoin' }).click()
+  await expect(page.locator('.bucket[open]')).toContainText('长期钱包')
+  await widths(page)
+  await click(page, '财务总览')
+  await expect(page.locator('.bigNet')).toHaveText(net)
+})
+
+test('tree remembers its expansion and monthly comparison records only an independent journal entry', async ({
+  page,
+}) => {
+  await openDemo(page)
+  const net = await page.locator('.bigNet').innerText()
+  await checkPage(page, '账户与资产')
+  await click(page, '树状视图')
+  await click(page, '全部展开')
+  await expect(page.locator('.treeLeaf').first()).toBeVisible()
+  await page.getByLabel('隐藏零余额').check()
+  await click(page, '记住视图')
+  await expect(page.getByText('已记住这个账本的展开状态和顺序')).toBeVisible()
+  await click(page, '账户列表')
+  await click(page, '树状视图')
+  await expect(page.getByLabel('隐藏零余额')).toBeChecked()
+  await click(page, '更新 日常账户')
+  await expect(page.getByRole('dialog')).toContainText('核对日期')
+  await click(page, '取消')
+  await widths(page)
+  await page.screenshot({ path: 'tmp/screens/tree.png', fullPage: true })
+  await click(page, '财务总览')
+  await click(page, '月度对账')
+  await click(page, '查看月度环比')
+  const cmp = page.locator('.monthlyCompare')
+  await expect(cmp).toContainText('资产增加最多')
+  const input = page.getByLabel('日常账户 清单实数')
+  await input.fill('850000')
+  await expect(cmp).toContainText('输入预览')
+  await expect(cmp).toContainText('850,000')
+  await widths(page)
+  await input.clear()
+  await expect(cmp).toContainText('已保存余额')
+  await cmp.locator('.auditRow').filter({ hasText: '宽基组合' }).getByText('记录重大变动').click()
+  await expect(page.getByRole('dialog').getByLabel(/变动金额/)).toHaveValue('10000.00')
+  await click(page, '保存变动')
+  await checkPage(page, '重大资产变动')
+  await expect(page.locator('main')).toContainText('宽基组合 · 对比')
+  await click(page, '财务总览')
+  await expect(page.locator('.bigNet')).toHaveText(net)
+})
+
+test('education goals and store distributions do not post cash', async ({ page }) => {
+  await openDemo(page)
+  const net = await page.locator('.bigNet').innerText()
+  await checkPage(page, '专项资产')
+  await click(page, '设置教育基金目标')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('教育基金目标').fill('')
+  await dialog.getByLabel('累计实际投入').fill('85000')
+  await dialog.getByLabel('累计已使用').fill('5000')
+  await click(page, '添加子目标')
+  await dialog.getByLabel('子目标名称').fill('阶段一')
+  await dialog.getByLabel('使用年份', { exact: true }).fill('2031')
+  await dialog.getByLabel('目标金额').fill('350000')
+  await widths(page)
+  await click(page, '保存设置')
+  await expect(page.locator('.stageBox').first()).toContainText('阶段一')
+  await expect(page.locator('main')).toContainText('累计净变化')
+  await click(page, '更新经营回报')
+  await dialog.getByLabel('累计已收分红').fill('9000')
+  await dialog.getByLabel('累计已收回本金').fill('20000')
+  await click(page, '保存修改')
+  await expect(page.locator('.stageBox').last()).toContainText('39,000')
+  await expect(page.locator('.stageBox').last()).toContainText('26.00%')
+  await widths(page)
+  await click(page, '财务总览')
+  await expect(page.locator('.bigNet')).toHaveText(net)
+})
+
+test('card spending replaces month totals without changing assets or confirmed draft balances', async ({
+  page,
+}) => {
+  await openDemo(page)
+  const net = page.locator('.bigNet')
+  const start = await net.innerText()
+  const dialog = page.getByRole('dialog')
+  await checkPage(page, '月度对账')
+  await click(page, '日常账户 未变')
+  await click(page, 'Card Vault 未变')
+  await click(page, '暂存草稿')
+  await expect(page.locator('.draftList')).toContainText('对账草稿')
+  await checkPage(page, '专项资产')
+  const stats = page.locator('.budgetStats')
+  const totals = page.locator('.budgetTotals')
+  const budget = dialog.getByLabel('月度预算（元）')
+  const spent = dialog.getByLabel(/已消费总额（元）/)
+  await expect(stats).toContainText('本月剩余¥200.00')
+  await expect(totals).toContainText('总超支¥500.00')
+  await expect(totals).toContainText('净超支 ¥300.00')
+  await click(page, '更新本月')
+  await expect(spent).toHaveValue('800.00')
+  await budget.clear()
+  await click(page, '沿用上月预算 ¥1,000.00')
+  await expect(budget).toHaveValue('1000.00')
+  await spent.fill('1050.012')
+  await click(page, '保存本月记录')
+  await expect(dialog.getByRole('alert')).toContainText('精确到分')
+  await spent.fill('1050.01')
+  await dialog.getByLabel('备注（选填）').fill('只更新消费总额')
+  await click(page, '保存本月记录')
+  await expect(stats).toContainText('本月超支¥50.01')
+  await expect(totals).toContainText('总超支¥550.01')
+  await click(page, '补录往月')
+  await expect(spent).toHaveValue('1500.00')
+  await budget.fill('1600')
+  await click(page, '保存该月记录')
+  await expect(totals).toContainText('净节余 ¥49.99')
+  await page.locator('.budgetHistory summary').click()
+  await expect(page.locator('.budgetSum')).toContainText('消费合计 ¥2,550.01')
+  const rows = page.locator('.budgetHistory tbody tr')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('只更新消费总额')
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 860 })
+    await checkFit(page, '月度记录 ' + width)
+  }
+  await click(page, '导出预算与消费')
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+  const result = page.waitForEvent('download')
+  await click(page, '脱敏导出')
+  expect((await result).suggestedFilename()).toContain('Worthline-cards-')
+  await rows.last().getByRole('button').click()
+  page.once('dialog', (d) => d.dismiss())
+  await click(page, '删除该月')
+  await expect(dialog).toBeVisible()
+  page.once('dialog', (d) => d.accept())
+  await click(page, '删除该月')
+  await expect(rows).toHaveCount(1)
+  await expect(totals).toContainText('净超支 ¥50.01')
+  await checkPage(page, '财务总览')
+  await expect(net).toHaveText(start)
+  await expect(page.locator('nav i')).toHaveText('1')
+  await page.getByLabel('切换账本').selectOption('edu')
+  await expect(page.locator('nav i')).toHaveText('1')
+  await page.getByLabel('切换账本').selectOption('main')
+  await expect(page.locator('nav i')).toHaveText('1')
+  await checkPage(page, '月度对账')
+  await expect(page.locator('.chosenKeep')).toHaveCount(2)
+  await checkPage(page, '专项资产')
+  await click(page, '更新总值')
+  await dialog.getByLabel(/账户总估值/).fill('35200')
+  await click(page, '保存总值')
+  await expect(page.locator('.cardBalance')).toContainText('35,200.00')
+  await expect(totals).toContainText('净超支 ¥50.01')
+  await checkPage(page, '月度对账')
+  await expect(page.locator('.chosenKeep')).toHaveCount(1)
+  await expect(page.getByLabel('Card Vault 清单实数')).toHaveValue('')
+  await expect(page.locator('.monthAccounts')).toContainText('以下账户已变化')
+  await expect(page.getByRole('button', { name: '完成对账' })).toBeDisabled()
+})
+
+test('monthly checklist spans both books, saves drafts and updates only selected physical accounts', async ({
+  page,
+}) => {
+  await openDemo(page)
+  const net = page.locator('.bigNet')
+  const amount = async () => Number((await net.innerText()).replace(/[^0-9.]/g, ''))
+  const start = await amount()
+  await click(page, '月度对账')
+  const list = page.locator('.monthRows')
+  const dlg = page.getByRole('dialog')
+  const entry = (name: string) => page.getByLabel(name + ' 清单实数', { exact: true })
+  await expect(page.locator('.sectionTabs [aria-current]')).toHaveText('月度对账')
+  await expect(entry('长期钱包')).toHaveCount(1)
+  await expect(entry('教育基金组合')).toHaveCount(1)
+  await expect(entry('日常信用卡')).toHaveCount(1)
+  await expect(list).not.toContainText('球星卡预算')
+  await expect(page.getByRole('button', { name: '完成对账' })).toBeEnabled()
+  await entry('日常账户').press('Enter')
+  await expect(entry('随身现金')).toBeFocused()
+  await entry('随身现金').press('Shift+Enter')
+  await expect(entry('日常账户')).toBeFocused()
+  const paste = async (text: string) =>
+    entry('日常账户').evaluate((el, value) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', value)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    }, text)
+  await paste('123\t456')
+  await expect(page.getByRole('alert')).toContainText('单列非负数')
+  await expect(entry('日常账户')).toHaveValue('')
+  await paste('246360.25\n\n170000')
+  await expect(entry('一年期定存')).toHaveValue('170000')
+  await expect(entry('随身现金')).toHaveValue('')
+  await click(page, '一年期定存 取消选择')
+  await expect(entry('日常账户')).toHaveValue('246360.25')
+  await expect(entry('随身现金')).toHaveValue('')
+  await entry('教育基金组合').fill('80000')
+  await entry('日常信用卡').fill('-1')
+  await expect(page.getByRole('button', { name: '完成对账' })).toBeDisabled()
+  await entry('日常信用卡').fill('0')
+  await click(page, '随身现金 未变')
+  await click(page, '暂存草稿')
+  await expect(page.getByText(/已读取 .* 暂存的草稿/)).toBeVisible()
+  await checkPage(page, '财务总览')
+  expect(await amount()).toBeCloseTo(start, 2)
+  await expect(page.locator('.monthOverview')).toContainText('草稿 1 份')
+  await checkPage(page, '月度对账')
+  await expect(entry('日常账户')).toHaveValue('246360.25')
+  await expect(entry('日常信用卡')).toHaveValue('0')
+  await expect(page.locator('.monthSave')).toContainText('已填 4 项')
+  await page.locator('.monthAccounts').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'tmp/screens/monthly.png' })
+  for (const width of [320, 390, 600, 768, 981, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 850 })
+    await checkFit(page, '月度对账 ' + width)
+    if (width === 390) await page.screenshot({ path: 'tmp/screens/mobile-monthly.png' })
+  }
+  await page.getByLabel('筛选清单').selectOption('debt')
+  await expect(entry('教育基金组合')).toHaveCount(0)
+  await click(page, '完成对账')
+  await expect(dlg).toContainText('已填 4 项 · 其中 3 项在筛选范围外')
+  await expect(dlg).toContainText('清零')
+  await expect(dlg).toContainText('教育基金组合')
+  await click(page, '仅更新已填余额')
+  await expect(page.locator('.monthSave')).toContainText('已填 0 项')
+  await expect(list).toContainText('246,360.25')
+  await expect(list).toContainText('80,000.00')
+  await page.getByLabel('筛选清单').selectOption('pending')
+  await expect(entry('日常信用卡')).toHaveCount(0)
+  await click(page, '完成对账')
+  await expect(dlg).toContainText('项余额未变')
+  await expect(dlg.locator('.statementGrid > div')).toHaveCount(3)
+  await click(page, '确认并保存月报')
+  await expect(page.locator('.monthStatus')).toContainText('第 1 版')
+  await click(page, '上月')
+  await expect(list).toContainText('75,000.00')
+  await click(page, '本月')
+  await expect(list).toContainText('80,000.00')
+  await entry('随身现金').fill('20')
+  await click(page, '暂存草稿')
+  await expect(page.locator('.monthAccounts')).toContainText('暂存的草稿')
+  page.once('dialog', (d) => d.accept())
+  await click(page, '清除草稿')
+  await expect(entry('随身现金')).toHaveValue('')
+  await checkPage(page, '财务总览')
+  expect(await amount()).toBeCloseTo(start + 100.25 + 8200, 2)
+  await expect(page.locator('.monthOverview')).toContainText('已全部核对')
+  await page.getByLabel('切换账本').selectOption('edu')
+  await click(page, '账户与资产')
+  await expect(page.locator('.accountTable')).toContainText('80,000.00')
+})
+
 test('Card Vault and debts are updated by full account balance in both views', async ({ page }) => {
-  await page.goto('/')
-  await click(page, '体验演示账本')
+  await openDemo(page)
   const dialog = page.getByRole('dialog')
   const net = page.locator('.bigNet')
   const amount = async () => Number((await net.innerText()).replace(/[^0-9.]/g, ''))
@@ -281,8 +629,7 @@ test('Card Vault and debts are updated by full account balance in both views', a
 })
 
 test('change analysis by period and book stays independent through edits and voids', async ({ page }) => {
-  await page.goto('/')
-  await click(page, '体验演示账本')
+  await openDemo(page)
   const picker = page.getByLabel('切换账本')
   const dialog = page.getByRole('dialog')
   const before = await page.locator('.bigNet').innerText()
@@ -324,8 +671,7 @@ test('change analysis by period and book stays independent through edits and voi
 })
 
 test('long account names, large amounts and high-precision units fit without clipping', async ({ page }) => {
-  await page.goto('/')
-  await click(page, '体验演示账本')
+  await openDemo(page)
   await checkPage(page, '账户与资产')
   for (const [name, amount, category, unit] of [
     ['合成的跨地区储蓄账户-长期资金', '12345678901.23', '活期', 'CNY'],
@@ -345,13 +691,129 @@ test('long account names, large amounts and high-precision units fit without cli
     await expect(form).toBeHidden()
   }
   await expect(page.locator('.accountTable')).toContainText('0.025000000000000001')
-  for (const label of ['账户与资产', '财务总览', '财务盘点']) {
+  for (const label of ['账户与资产', '财务总览', '月度对账']) {
     await page.setViewportSize({ width: 1366, height: 940 })
     await checkPage(page, label)
-    if (label === '财务盘点') await expect(page.locator('.reviewTable')).toBeVisible()
+    if (label === '月度对账') await expect(page.locator('.monthRows')).toBeVisible()
     for (const width of [320, 390, 768, 981, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       await checkFit(page, '长金额 ' + label + ' ' + width)
     }
   }
+})
+
+test('contextual help is searchable on all nine pages and preserves unsaved balances', async ({ page }) => {
+  await openDemo(page)
+  const topics = Object.values(pageTitles).filter((title) => title !== '月度对账')
+  for (const title of [...topics, '月度对账']) {
+    const topic = title === '数据管理' ? '数据管理与安全' : title
+    await checkPage(page, title)
+    if (title === '月度对账') await page.getByLabel('日常账户 清单实数').fill('777.09')
+    await click(page, '使用说明')
+    const help = page.getByRole('dialog', { name: '使用说明' })
+    await expect(help.locator('details[open] summary')).toHaveText(topic)
+    await expect(help.locator('details[open] dt').first()).toBeVisible()
+    if (title === '月度对账') {
+      const search = help.getByLabel('搜索使用说明')
+      await search.fill('账库')
+      await expect(help).toContainText('主数据文件（.wlv）')
+      await search.fill('.wlb')
+      await expect(help).toContainText('主数据文件（.wlv）')
+      await expect(help).toContainText('加密备份（.wlb）')
+      await search.fill('球星卡')
+      await expect(help).toContainText('总超支只累加各月超支')
+      await search.fill('nonsense123')
+      await expect(help.getByRole('status')).toBeVisible()
+      await search.clear()
+      for (const width of [320, 390, 1024]) {
+        await page.setViewportSize({ width, height: 780 })
+        await checkFit(page, '使用说明 ' + width)
+        const last = help.locator('summary').last()
+        await last.click()
+        await expect(last).toBeInViewport()
+        await expect(search).toBeInViewport()
+        await search.fill('.wlv')
+        await expect(help.locator('dt').filter({ hasText: '主数据与备份' })).toBeInViewport()
+        await search.clear()
+        await page.screenshot({ path: 'tmp/screens/guide-' + width + '.png' })
+      }
+    }
+    await page.keyboard.press('Escape')
+    await expect(help).toBeHidden()
+  }
+  await expect(page.getByLabel('日常账户 清单实数')).toHaveValue('777.09')
+})
+test('follows system theme, persists a manual choice and preserves work on switch', async ({ page }) => {
+  // The CLI test server has no launcher. Exercise its desktop controls without stopping the server.
+  await page.route('**/api/status', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), launcher: true } })
+  })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: '退出程序' })).toBeVisible()
+  const root = page.locator('html')
+  const picker = page.getByRole('combobox', { name: '配色', exact: true })
+  await expect(picker).toHaveValue('system')
+  await expect(root).toHaveAttribute('data-theme', 'dark')
+  await screenshot(page, 'dark-welcome')
+  await picker.selectOption('light')
+  await page.reload()
+  await expect(picker).toHaveValue('light')
+  await expect(root).toHaveAttribute('data-theme', 'light')
+  await click(page, '体验演示账本')
+  await picker.selectOption('system')
+  await expect(root).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('.metricRow')).toHaveCSS('background-color', 'rgb(18, 28, 46)')
+  await screenshot(page, 'dark-overview')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(root).toHaveAttribute('data-theme', 'light')
+  await click(page, '月度对账')
+  const entry = page.getByLabel('日常账户 清单实数')
+  await entry.fill('246800.09')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(root).toHaveAttribute('data-theme', 'dark')
+  await expect(entry).toHaveValue('246800.09')
+  await click(page, '完成对账')
+  const dlg = page.getByRole('dialog')
+  await expect(dlg.locator('.statementGrid')).toBeVisible()
+  await page.screenshot({ path: 'tmp/screens/dark-confirm.png' })
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 880 })
+    await checkFit(page, '月度对账确认 ' + width)
+    expect(await dlg.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy()
+  }
+  await click(page, '确认并保存月报')
+  await expect(page.locator('.monthStatus')).toContainText('第 1 版')
+  await expect(page.locator('.monthRows')).toContainText('246,800.09')
+  await entry.fill('247000')
+  await click(page, '完成对账')
+  await expect(dlg).toContainText('本月已有月报，保存将新增版本')
+  await click(page, '确认并保存月报')
+  await expect(page.locator('.monthStatus')).toContainText('第 2 版')
+  await checkPage(page, '历史分析')
+  await expect(page.locator('.historyTable tbody tr').first()).toContainText('月报 v2')
+  const count = await page.locator('.historyTable tbody tr').count()
+  await page.getByLabel('包含旧版本').check()
+  await expect(page.locator('.historyTable tbody tr')).toHaveCount(count + 1)
+  await checkPage(page, '账户与资产')
+  await screenshot(page, 'dark-accounts')
+  await checkPage(page, '专项资产')
+  await screenshot(page, 'dark-special')
+  await checkPage(page, '月度对账')
+  await page.screenshot({ path: 'tmp/screens/dark-monthly.png' })
+  await checkPage(page, '数据管理')
+  await screenshot(page, 'dark-data')
+  const footer = page.locator('.sideBottom')
+  for (const width of [981, 1100, 1200, 1300, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+  }
+  await click(page, '锁定或退出程序')
+  await expect(dlg.getByRole('button', { name: '退出程序' })).toBeVisible()
+  await page.unrouteAll({ behavior: 'wait' })
+  const locked = page.waitForResponse('**/api/status')
+  await page.getByRole('dialog').getByText('退出演示', { exact: true }).click()
+  await locked
+  await expect(page.getByRole('button', { name: '退出程序' })).toHaveCount(0)
 })

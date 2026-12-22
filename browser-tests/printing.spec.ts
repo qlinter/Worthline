@@ -1,7 +1,7 @@
+import { click, openPage } from './navigation'
 import { test, expect, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 
-const click = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true }).click()
 const pdfText = async (page: Page) => {
   const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true })
   const python = process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python'
@@ -12,9 +12,11 @@ const pdfText = async (page: Page) => {
 
 test('multi-page statement emits only the chosen data in PDF, masked by default', async ({ page }) => {
   test.setTimeout(90000)
+  await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await click(page, '体验演示账本')
-  await click(page, '数据管理')
+  await openPage(page, '数据管理')
   await page.locator('.headActions').getByText('导入表格').click()
   const csv = [
     '账户名称,分类,单位,余额或数量',
@@ -25,12 +27,26 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
     .setInputFiles({ name: 'print.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
   await click(page, '确认导入 96 行')
   await click(page, '完成')
-  await click(page, '财务盘点')
-  await click(page, '核对未变项')
-  await click(page, '已核对，确认未变')
-  await page.getByPlaceholder(/记录变化原因/).fill('WL-note-private')
-  await click(page, '确认盘点')
-  await click(page, '确认并冻结')
+  await openPage(page, '账户与资产')
+  const search = page.getByLabel('查找账户')
+  const rows = page.locator('.accountTable tbody tr')
+  await search.fill('WLP')
+  await expect(rows).toHaveCount(15)
+  await expect(rows.first()).toContainText('WLP0000')
+  await click(page, '下一页')
+  await expect(rows.first()).toContainText('WLP0015')
+  await search.fill('WLP0095')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('WLP0095')
+  await expect(page.getByRole('button', { name: '下一页' })).toHaveCount(0)
+  await search.fill('WLP')
+  await expect(rows.first()).toContainText('WLP0000')
+
+  await openPage(page, '月度对账')
+  await click(page, '完成对账')
+  await page.getByLabel('对账备注').fill('WL-note-private')
+  await click(page, '确认并保存月报')
+  await page.locator('.monthStatus button').click()
   await expect(page.locator('.snapshot')).toBeVisible()
   const masked = await pdfText(page)
   expect(masked.length).toBeGreaterThan(1)

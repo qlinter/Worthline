@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 
+from . import card_budget
 from .common import today
 from .ledger import add_event, observe, position, valuation
 from .markets import SYMBOLS, quote, reference_time
@@ -53,14 +54,65 @@ def seed(vault):
         return (d + timedelta(days=days)).isoformat()
 
     with vault.change() as b:
-        put("bank", "日常账户", "活期", 138260, institution="日常银行")
+        put("bank", "日常账户", "活期", 138260, institution="日常银行", area="中国内地", custody="银行")
         put("cash", "随身现金", "现金", 1850)
-        put("term", "一年期定存", "定存", 180000, due=after(18), institution="储蓄银行")
-        put("usd", "美元储蓄", "活期", 8500, "USD", region="境外")
-        put("hk", "港股账户", "证券基金", 126000, "HKD", region="境外")
+        put(
+            "term",
+            "一年期定存",
+            "定存",
+            180000,
+            due=after(18),
+            institution="储蓄银行",
+            area="中国内地",
+            custody="银行",
+        )
+        put(
+            "usd",
+            "美元储蓄",
+            "活期",
+            8500,
+            "USD",
+            region="境外",
+            institution="储蓄银行",
+            area="新加坡",
+            custody="银行",
+        )
+        put(
+            "hk",
+            "港股账户",
+            "证券基金",
+            126000,
+            "HKD",
+            region="境外",
+            institution="示例证券",
+            area="中国香港",
+            custody="券商",
+        )
         put("fund", "宽基组合", "证券基金", 260000)
-        put("btc", "长期钱包", "数字资产", "0.24", "BTC", share=20, network="Bitcoin", region="其他")
-        put("eth", "交易账户", "数字资产", 2, "ETH", region="其他")
+        put(
+            "btc",
+            "长期钱包",
+            "数字资产",
+            "0.24",
+            "BTC",
+            share=20,
+            network="Bitcoin",
+            region="其他",
+            wallet="长期钱包",
+            custody="自托管钱包",
+        )
+        put(
+            "eth",
+            "交易账户",
+            "数字资产",
+            2,
+            "ETH",
+            region="其他",
+            network="Ethereum",
+            institution="示例交易所",
+            wallet="交易账户",
+            custody="交易所",
+        )
         put(
             "store",
             "咖啡店 · 权益",
@@ -68,6 +120,8 @@ def seed(vault):
             160000,
             cost=150000,
             equity=15,
+            dividends=6200,
+            dividendOn=today(),
             note="本人持有份额，按季复核",
         )
         put("collect", "Card Vault", "球星卡", 32000)
@@ -111,3 +165,5 @@ def seed(vault):
         add_event(b, dict(on=today(), type="支出", amount=2700, note="年度出行"))
         add_event(b, dict(on=today(), type="收入", amount=15800, note="本月结余"))
         plan_payment(b, dict(name="年度保费", due=after(25), amount="3800"))
+        card_budget.save(b, dict(month=ends[-1][:7], budget="1000", spent="1500"))
+        card_budget.save(b, dict(month=d.isoformat()[:7], budget="1000", spent="800"))

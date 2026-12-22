@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { watchLauncher } from './launcher'
 import {
-  Activity,
-  ArrowLeftRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  type LucideIcon,
   ArrowRight,
   BookOpen,
-  ChartNoAxesCombined,
   Check,
   CalendarDays,
   ChevronsUpDown,
@@ -27,6 +28,7 @@ import {
 import { api, remember, sessionToken, errorText } from './api'
 import type { Status, Auth, State, Page, Scope, Modal, Market, Ctx } from './types'
 import { Brand, Context, Dialog, Field, Safety, Select, scopes, useTask, Loading } from './shared'
+import { Insights } from './Insights'
 import { Overview } from './Overview'
 import {
   Accounts,
@@ -39,23 +41,56 @@ import {
   Goals,
 } from './Accounts'
 import { ActivityPage, EventEdit } from './Activity'
-import { Review, History, SnapshotDialog } from './Review'
+import { History, SnapshotDialog } from './Review'
+import { ThemePicker } from './Theme'
+import { Help } from './Help'
+import { MonthlyChecklist } from './MonthlyChecklist'
 import { Markets, Override } from './Markets'
 import { DataCenter, ImportDialog, Backup, Restore, ExportDialog, BatchDetail } from './DataCenter'
 import './style.css'
 
-const nav = [
-  ['overview', '财务总览', LayoutDashboard],
-  ['accounts', '账户与资产', WalletCards],
-  ['activity', '重大资产变动', ArrowLeftRight],
-  ['review', '财务盘点', ClipboardCheck],
-  ['history', '历史分析', ChartNoAxesCombined],
-  ['special', '专项资产', FolderHeart],
-  ['markets', '行情中心', Activity],
-  ['data', '数据管理', Database],
-] as const
+type Section = {
+  page: Page
+  label: string
+  icon: LucideIcon
+  tabs?: readonly [Page, string][]
+}
 
-function Welcome({ status, onAuth }: { status: Status; onAuth: (a: Auth) => Promise<void> }) {
+const nav: Section[] = [
+  { page: 'overview', label: '财务总览', icon: LayoutDashboard },
+  { page: 'accounts', label: '账户与资产', icon: WalletCards },
+  { page: 'special', label: '专项资产', icon: FolderHeart },
+  {
+    page: 'checklist',
+    label: '盘点与分析',
+    icon: ClipboardCheck,
+    tabs: [
+      ['checklist', '月度对账'],
+      ['insights', '资产分析'],
+      ['history', '历史分析'],
+      ['activity', '重大资产变动'],
+    ],
+  },
+  {
+    page: 'data',
+    label: '数据与行情',
+    icon: Database,
+    tabs: [
+      ['data', '数据管理'],
+      ['markets', '行情中心'],
+    ],
+  },
+]
+
+function Welcome({
+  status,
+  onAuth,
+  exit,
+}: {
+  status: Status
+  onAuth: (a: Auth) => Promise<void>
+  exit: () => Promise<void>
+}) {
   const [password, setPassword] = useState(''),
     [repeat, setRepeat] = useState(''),
     [restore, setRestore] = useState(false)
@@ -82,8 +117,8 @@ function Welcome({ status, onAuth }: { status: Status; onAuth: (a: Auth) => Prom
         <svg className="horizon" viewBox="0 0 720 590" preserveAspectRatio="xMidYMid slice" aria-hidden>
           <defs>
             <linearGradient id="tide" x1="0" y1="0" x2="0" y2="1">
-              <stop stopColor="#d0f6c8" stopOpacity=".19" />
-              <stop offset="1" stopColor="#d0f6c8" stopOpacity="0" />
+              <stop stopColor="#7dafff" stopOpacity=".19" />
+              <stop offset="1" stopColor="#7dafff" stopOpacity="0" />
             </linearGradient>
           </defs>
           <path d="M-20 328 Q85 180 232 252 T464 209 Q540 130 627 151 T748 32 V590 H-20Z" fill="url(#tide)" />
@@ -107,7 +142,7 @@ function Welcome({ status, onAuth }: { status: Status; onAuth: (a: Auth) => Prom
                 (32 + i * 14)
               }
               fill="none"
-              stroke="#b0e8ce"
+              stroke="#78acff"
               opacity={i === 0 ? 0.9 : 0.24}
               strokeWidth={i === 0 ? 2 : 1}
             />
@@ -117,15 +152,24 @@ function Welcome({ status, onAuth }: { status: Status; onAuth: (a: Auth) => Prom
             [464, 209],
             [627, 151],
           ].map(([x, y]) => (
-            <circle key={x} cx={x} cy={y} r="5.5" fill="#ddf6b4" stroke="#164c41" strokeWidth="2" />
+            <circle key={x} cx={x} cy={y} r="5.5" fill="#e1efff" stroke="#245ce4" strokeWidth="2" />
           ))}
         </svg>
+        <ThemePicker />
         <div className="introFoot">
           <ShieldCheck size={17} /> 本地加密存储 <span /> 版本 {status.version}
         </div>
       </section>
       <section className="access">
         <div className="accessInner">
+          <div className="welcomeTools">
+            <ThemePicker />
+            {status.launcher && (
+              <button className="link" disabled={task.pending} onClick={() => task.run(exit)}>
+                退出程序
+              </button>
+            )}
+          </div>
           <div className="mobileBrand">
             <Brand />
           </div>
@@ -155,6 +199,11 @@ function Welcome({ status, onAuth }: { status: Status; onAuth: (a: Auth) => Prom
                   onChange={(e) => setRepeat(e.target.value)}
                 />
               </Field>
+            )}
+            {status.storageError && (
+              <p role="alert" className="error">
+                {status.storageError}
+              </p>
             )}
             {task.alert}
             {!exists && <small>口令无法找回，请妥善保管。</small>}
@@ -200,9 +249,14 @@ function App() {
   const menuButton = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const [navOpen, setNav] = useState(false),
+    [collapsed, setCollapsed] = useState(false),
     [hide, setHide] = useState(false),
     [busy, setBusy] = useState(false)
-  const [review, setReview] = useState<{ on?: string; kind?: string; key: number }>({ key: 0 })
+  const [checkDate, setCheckDate] = useState('')
+  const [stopped, setStopped] = useState(false)
+  useEffect(() => {
+    if (status?.launcher && !stopped) return watchLauncher()
+  }, [status?.launcher, stopped])
   const sequence = useRef(0),
     timer = useRef(0),
     touch = useRef(Date.now()),
@@ -214,11 +268,27 @@ function App() {
     timer.current = window.setTimeout(() => setToast(null), err ? 7000 : 3600)
   }, [])
   function leave() {
-    return !document.documentElement.dataset.editing || window.confirm('盘点尚未保存，确定离开吗？')
+    return !document.documentElement.dataset.editing || window.confirm('还有未保存的对账内容，确定离开吗？')
   }
-  function go(p: Page, on?: string, kind?: string) {
+  async function exit() {
+    if (busy || !leave()) return
+    setBusy(true)
+    try {
+      await api('exit', { confirm: true })
+      clearSession()
+      setStopped(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  function go(p: Page, on?: string) {
     if (!leave()) return
-    if (p === 'review') setReview({ on, kind, key: Date.now() })
+    if (p !== page) setToast((current) => (current?.err ? current : null))
+    if (p === 'checklist' && state) {
+      const month = state.today.slice(0, 7)
+      const current = state.checklist.drafts.find((d) => d.startsWith(month)) || state.today
+      setCheckDate(on || (page !== 'overview' && checkDate) || current)
+    }
     show(p)
     open(null)
     setNav(false)
@@ -235,12 +305,17 @@ function App() {
     }
   }, [])
   const reload = useCallback(() => getState(scope), [scope, getState])
-  const locked = useCallback(() => {
+  const clearSession = useCallback(() => {
     ++sequence.current
     remember('')
     open(null)
     setState(null)
+    window.clearTimeout(timer.current)
+  }, [])
+  const locked = useCallback(() => {
+    clearSession()
     setHide(false)
+    setCheckDate('')
     setToast(null)
     choose('main')
     show('overview')
@@ -248,7 +323,7 @@ function App() {
     api<Status>('status')
       .then(setStatus)
       .catch((e) => setError(errorText(e)))
-  }, [])
+  }, [clearSession])
   const lock = useCallback(() => {
     void api('lock', {}).catch(() => {})
     locked()
@@ -306,7 +381,7 @@ function App() {
     async function poll() {
       const st = current.current
       if (!st || exiting || polling) return
-      if (Date.now() - touch.current >= (status?.idle || 900) * 1000) {
+      if (Date.now() - touch.current >= (st.storage?.minutes ?? 15) * 60_000) {
         lock()
         return
       }
@@ -353,7 +428,15 @@ function App() {
       events.forEach((e) => window.removeEventListener(e, touchNow))
       document.removeEventListener('visibilitychange', awake)
     }
-  }, [ready, lock, reload, status?.idle, msg])
+  }, [ready, lock, reload, msg])
+  if (stopped)
+    return (
+      <main className="fail">
+        <Brand />
+        <h2>程序已退出</h2>
+        <p>可以关闭此页。再次双击启动器即可打开。</p>
+      </main>
+    )
   if (!state) {
     if (error)
       return (
@@ -366,7 +449,7 @@ function App() {
         </div>
       )
     if (!status) return <Loading />
-    return <Welcome status={status} onAuth={auth} />
+    return <Welcome status={status} onAuth={auth} exit={exit} />
   }
   const mutate: Ctx['mutate'] = async (cmd, payload, success) => {
     if (saving.current) throw Error('上一项正在保存')
@@ -410,8 +493,7 @@ function App() {
   const ctx: Ctx = {
     scope,
     state,
-    page,
-    privateMode: hide,
+
     busy,
     refreshing,
     go,
@@ -425,17 +507,27 @@ function App() {
     lock,
   }
   const view = state.current
+  const section = nav.find((entry) => entry.page === page || entry.tabs?.some(([p]) => p === page))!
+  const draftCount = state.checklist.drafts.length
+  function navigate(target: Page) {
+    if (page === target) {
+      setNav(false)
+      window.scrollTo(0, 0)
+      return
+    }
+    go(target)
+  }
   const latest = Object.values(view.prices).filter(
     (q) => !q.stale && q.kind !== 'import' && q.kind !== 'manual',
   ).length
   const preview = state.demo && Object.values(view.prices).some((q) => q.kind === 'demo')
   return (
     <Context.Provider value={ctx}>
-      <div className={'shell ' + (navOpen ? 'expanded' : '')}>
+      <div className={'shell' + (navOpen ? ' expanded' : '') + (collapsed ? ' collapsed' : '')}>
         {navOpen && <button className="shade" aria-label="关闭导航" onClick={closeDrawer} />}
         <aside className="side" ref={sidebar} id="navigation">
           <Brand />
-          <div className="switcher">
+          <div className="switcher" title={'切换账本 · ' + scopes[scope]}>
             <span className="bookIcon">
               <BookOpen size={17} />
             </span>
@@ -447,36 +539,44 @@ function App() {
             <Select value={scope} values={scopes} onChange={(v) => changeScope(v as Scope)} name="切换账本" />
           </div>
           <nav aria-label="主导航">
-            {nav.map(([k, label, Icon], i) => (
-              <React.Fragment key={k}>
-                {(i === 0 || i === 6) && <div className="navLabel">{i === 0 ? '资产管理' : '工具'}</div>}
-                <button
-                  aria-current={k === page ? 'page' : undefined}
-                  className={k === page ? 'active' : ''}
-                  onClick={() => go(k)}
-                >
-                  <Icon size={19} />
-                  {label}
-                  {k === 'review' && state.drafts.length > 0 && <i>{state.drafts.length}</i>}
-                </button>
-              </React.Fragment>
+            {nav.map((entry) => (
+              <button
+                key={entry.page}
+                title={entry.label}
+                aria-label={entry.label}
+                aria-current={entry === section ? 'page' : undefined}
+                className={entry === section ? 'active' : ''}
+                onClick={() => navigate(entry.page)}
+              >
+                <entry.icon size={19} />
+                <span>{entry.label}</span>
+                {entry.page === 'checklist' && draftCount > 0 && (
+                  <i aria-hidden="true" title="暂存的月度对账">
+                    {draftCount}
+                  </i>
+                )}
+              </button>
             ))}
           </nav>
+          <div className="sideAppearance">
+            <ThemePicker />
+          </div>
           <div className="sideBottom">
-            <button className="secure" onClick={() => go('data')}>
+            <button className="secure" title="打开数据管理" onClick={() => navigate('data')}>
               <ShieldCheck size={18} />
               <div>
                 <strong>{state.demo ? '退出即清空' : '本地加密'}</strong>
-                <small>{'Worthline v' + state.version}</small>
+                <small>v{state.version}</small>
               </div>
             </button>
             <button
-              className="icon"
-              title={state.demo ? '退出演示' : '锁定账本'}
-              aria-label={state.demo ? '退出演示' : '锁定账本'}
+              className="icon sessionControl"
+              title={status?.launcher ? '锁定或退出程序' : state.demo ? '退出演示' : '锁定账本'}
+              aria-label={status?.launcher ? '锁定或退出程序' : state.demo ? '退出演示' : '锁定账本'}
               onClick={() => open({ type: 'lock' })}
             >
               <LockKeyhole size={17} />
+              {status?.launcher && <span>退出</span>}
             </button>
           </div>
         </aside>
@@ -493,7 +593,17 @@ function App() {
               >
                 <Menu />
               </button>
-              <span className="mobile bookTitle">{scopes[scope]}</span>
+              <button
+                className="icon desktop railToggle"
+                title={collapsed ? '展开侧栏' : '收起侧栏'}
+                aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+                aria-controls="navigation"
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsed(!collapsed)}
+              >
+                {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+              </button>
+              <span className={collapsed ? 'bookTitle' : 'mobile bookTitle'}>{scopes[scope]}</span>
               <span className="stampDate desktop" title="北京时间">
                 <CalendarDays size={15} />
                 <time dateTime={state.today}>{state.today}</time>
@@ -505,7 +615,7 @@ function App() {
               )}
             </div>
             <div className="tools">
-              <button className="marketChip" onClick={() => go('markets')}>
+              <button className="marketChip" onClick={() => navigate('markets')}>
                 <i className={'dot ' + (state.market.offline || (!latest && !refreshing) ? 'amber' : '')} />
                 {state.market.offline
                   ? '离线模式'
@@ -518,10 +628,10 @@ function App() {
                         : '手动更新'}
                 <span className="desktop coverage">{latest}/15</span>
               </button>
-              {page !== 'markets' && (
+              {page !== 'markets' && !state.market.offline && (
                 <button
                   className="icon"
-                  disabled={refreshing || state.market.offline}
+                  disabled={refreshing}
                   title="刷新行情"
                   aria-label="刷新行情"
                   onClick={() => refresh()}
@@ -530,6 +640,7 @@ function App() {
                 </button>
               )}
               <span className="toolRule" aria-hidden />
+              <Help page={page} />
               <button
                 className="icon"
                 aria-label="隐藏财务信息"
@@ -543,8 +654,12 @@ function App() {
           <div className="body">
             <div className="pageHead">
               <div className="pageTitle">
-                <h1>{nav.find((x) => x[0] === page)?.[1]}</h1>
-                {page === 'special' && <span className="scopeHint">{scopes.family}</span>}
+                <h1>{section.label}</h1>
+                {page === 'special' && (
+                  <span className="scopeHint" title="本页合并展示个人与教育基金，同一账户只计一次">
+                    {scopes.family}
+                  </span>
+                )}
               </div>
               <div className="headActions">
                 {(page === 'accounts' || (page === 'overview' && !!view.count)) && (
@@ -556,12 +671,7 @@ function App() {
                     添加账户
                   </button>
                 )}
-                {page === 'overview' && !!view.count && (
-                  <button className="btn primary" onClick={() => go('review')}>
-                    <ClipboardCheck size={16} />
-                    开始盘点
-                  </button>
-                )}
+
                 {page === 'activity' && (
                   <button className="btn primary" onClick={() => open({ type: 'event' })}>
                     <Plus size={17} />
@@ -584,12 +694,7 @@ function App() {
                     导入表格
                   </button>
                 )}
-                {page === 'history' && (
-                  <button className="btn primary" onClick={() => go('review')}>
-                    <ClipboardCheck size={16} />
-                    新增盘点
-                  </button>
-                )}
+
                 {page === 'special' && (
                   <button className="btn primary" onClick={() => open({ type: 'goals' })}>
                     <SlidersHorizontal size={16} />
@@ -598,11 +703,26 @@ function App() {
                 )}
               </div>
             </div>
+            {section.tabs && (
+              <nav className="sectionTabs" aria-label={section.label}>
+                {section.tabs.map(([target, label]) => (
+                  <button
+                    key={target}
+                    aria-current={page === target ? 'page' : undefined}
+                    onClick={() => navigate(target)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+            )}
             {state.warning && <p className="error">{state.warning}</p>}
             {page === 'overview' && <Overview />}
+            {page === 'insights' && <Insights key={scope} />}
             {page === 'accounts' && <Accounts />}
             {page === 'activity' && <ActivityPage />}
-            {page === 'review' && <Review key={scope + review.key} date={review.on} kind={review.kind} />}
+            {page === 'checklist' && <MonthlyChecklist on={checkDate} date={setCheckDate} />}
+
             {page === 'history' && <History key={scope} />}
             {page === 'special' && <Special />}
             {page === 'markets' && <Markets />}
@@ -613,7 +733,7 @@ function App() {
       {modal?.type === 'position' && <EditAccount id={modal.id} category={modal.category} />}
       {modal?.type === 'detail' && <AccountDetail id={modal.id} />}
       {modal?.type === 'balance' && <BalanceEdit id={modal.id} line={modal.line} />}
-      {modal?.type === 'event' && <EventEdit entry={modal.entry} />}
+      {modal?.type === 'event' && <EventEdit entry={modal.entry} seed={modal.seed} />}
       {modal?.type === 'plans' && <Plans />}
       {modal?.type === 'payment' && <PaymentEdit />}
       {modal?.type === 'goals' && <Goals />}
@@ -622,16 +742,43 @@ function App() {
       {modal?.type === 'import' && <ImportDialog />}
       {modal?.type === 'export' && <ExportDialog id={modal.id} />}
       {modal?.type === 'backup' && <Backup />}
-      {modal?.type === 'restore' && <Restore close={() => open(null)} onAuth={auth} />}
+      {modal?.type === 'restore' && <Restore close={() => open(null)} onAuth={auth} onVerified={reload} />}
       {modal?.type === 'batch' && <BatchDetail id={modal.id} />}
       {modal?.type === 'lock' && (
-        <Dialog title={state.demo ? '退出演示账本？' : '锁定当前账本？'}>
-          <p>{state.demo ? '将清空演示内容，正式账本不受影响。' : '请先保存盘点。再次进入需要口令。'}</p>
+        <Dialog title={status?.launcher ? '锁定或退出' : state.demo ? '退出演示账本？' : '锁定当前账本？'}>
+          <p>
+            {state.demo
+              ? '退出后清空演示内容，正式账本不受影响。'
+              : status?.launcher
+                ? '关闭最后一个账本页面会自动退出。'
+                : '再次进入需要口令。'}
+          </p>
           <div className="actions">
-            <button className="btn" onClick={() => open(null)}>
+            <button className="btn" disabled={busy} onClick={() => open(null)}>
               取消
             </button>
-            <button className="btn primary" onClick={lock}>
+            {status?.launcher && (
+              <button
+                type="button"
+                disabled={busy}
+                className="btn dangerText"
+                onClick={() =>
+                  void exit().catch((e) => {
+                    open(null)
+                    msg(errorText(e), true)
+                  })
+                }
+              >
+                退出程序
+              </button>
+            )}
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() => {
+                if (leave()) lock()
+              }}
+            >
               {state.demo ? '退出演示' : '确认锁定'}
             </button>
           </div>

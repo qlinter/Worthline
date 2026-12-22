@@ -3,6 +3,7 @@ import { api, errorText } from './api'
 import { Edit3, Radio, History } from 'lucide-react'
 import {
   Panel,
+  Loading,
   Field,
   Dialog,
   Actions,
@@ -161,16 +162,16 @@ export function Markets() {
   const { market: m, settings, current: v } = state
   const task = useTask()
   const [date, d] = useState(offset(state.today, -1))
-  const [archive, show] = useState<Record<string, Quote>>({}),
+  const [archive, show] = useState<{ date: string; prices: Record<string, Quote> }>(),
     [err, fail] = useState('')
   const [inspect, setInspect] = useState(false)
   useEffect(() => {
-    if (!date) return
+    if (!inspect || !date) return
     let current = true
     fail('')
     api<Record<string, Quote>>('prices?on=' + date)
       .then((q) => {
-        if (current) show(q)
+        if (current) show({ date, prices: q })
       })
       .catch((e) => {
         if (current) fail(errorText(e))
@@ -178,7 +179,7 @@ export function Markets() {
     return () => {
       current = false
     }
-  }, [date, state.rev, state.market.revision])
+  }, [inspect, date, state.rev, state.market.revision])
   const info = (group: string) => m.sources.find((s) => s.id === group)
   function status(group: string) {
     const record = info(group)
@@ -199,7 +200,7 @@ export function Markets() {
     <div className="stack">
       <div className="autoCard">
         <div className="row">
-          <span className="metricIcon mint">
+          <span className="metricIcon accentIcon">
             <Radio size={21} />
           </span>
           <div>
@@ -208,8 +209,9 @@ export function Markets() {
               {m.offline
                 ? '离线模式'
                 : settings.auto
-                  ? '活跃时请求间隔 · 外汇 60 秒，数字资产 45 秒'
-                  : '已暂停，可手动刷新。'}
+                  ? '活跃时每 60 秒更新外汇，每 45 秒更新数字资产'
+                  : '已暂停，可手动刷新'}
+              {state.demo && ' · 初始报价为模拟数据'}
             </small>
           </div>
         </div>
@@ -234,9 +236,6 @@ export function Markets() {
         </button>
       </div>
       {task.alert}
-      {state.demo && (
-        <small className="demoHint">演示初始报价为模拟数据。{!m.offline && '刷新可获取公开报价。'}</small>
-      )}
       {(!!v.missing.length || !!v.stale.length) && (
         <Note warn>
           {v.missing.length ? '持仓缺价 ' + v.missing.join('、') + '。' : ''}
@@ -251,15 +250,8 @@ export function Markets() {
         <Table symbols={crypto} />
         {status('coin')}
       </Panel>
-      <Panel
-        title="补取历史行情"
-        action={
-          <button className="link" onClick={() => open({ type: 'price', date })}>
-            <Edit3 size={15} />
-            按日期手填
-          </button>
-        }
-      >
+      <details className="panel priceHistory" onToggle={(e) => setInspect(e.currentTarget.open)}>
+        <summary>历史行情与补录</summary>
         <div className="row wrap">
           <input
             type="date"
@@ -268,45 +260,35 @@ export function Markets() {
             value={date}
             onChange={(e) => d(e.target.value)}
           />
-          <button className="btn" disabled={!date} onClick={() => setInspect((x) => !x)}>
-            {inspect ? '收起历史报价' : '查看本地记录'}
+          <button className="btn" disabled={!date} onClick={() => open({ type: 'price', date })}>
+            <Edit3 size={15} />
+            按日期手填
           </button>
-          <button
-            className="btn"
-            disabled={!date || m.offline || refreshing}
-            onClick={() => {
-              setInspect(true)
-              refresh(date)
-            }}
-          >
+          <button className="btn" disabled={!date || m.offline || refreshing} onClick={() => refresh(date)}>
             <History size={15} />
             补取这一天
           </button>
           <span className="small muted">{m.busy.includes('history') ? '正在请求历史报价' : m.message}</span>
         </div>
-        <p className="small muted">按北京时间取价，仅用于估算和新盘点。</p>
+
         {inspect &&
           date &&
           (err ? (
             <Note warn>{err}</Note>
+          ) : archive?.date !== date ? (
+            <Loading />
           ) : (
             <>
               <h3 className="topSpace">
-                {date} 可用行情 · {Object.keys(archive).length}/15
+                {date} 可用行情 · {Object.keys(archive.prices).length}/15
               </h3>
-              <Table symbols={[...fx, ...crypto]} prices={archive} on={date} />
+              <Table symbols={[...fx, ...crypto]} prices={archive.prices} on={date} />
             </>
           ))}
-      </Panel>
+      </details>
       <details className="panel">
         <summary>行情来源与隐私</summary>
-        <p>
-          按固定品种获取公开报价。账户、仓位、钱包地址和数量留在本机。报价用于估值，请以来源发布时间为准。
-        </p>
-        <p>
-          页面空闲时，外汇每小时、数字资产每 15
-          分钟检查一次。锁定、关机或休眠时暂停。延迟报价须注明依据，缺失可按日手填。
-        </p>
+        <p>仅查询公开报价，账户与持仓留在本机。</p>
         <p>
           {m.minute && '优先使用已配置的 Twelve Data 分钟行情。'}中国银行取现汇买卖均价除以
           100，备用来源为欧洲央行及 Frankfurter 的日参考价。
@@ -322,7 +304,7 @@ export function Markets() {
           </a>{' '}
           仅指 StraitsX 发行的代币。
         </p>
-        <p>历史外汇取当日或之前的参考价，数字资产取不超过截止时点、接近日终的报价。</p>
+
         <p>
           外汇来源{' '}
           <a href="https://www.boc.cn/sourcedb/whpj/" target="_blank" rel="noreferrer">
@@ -377,7 +359,7 @@ export function Override({ symbol, date, quote }: { symbol?: string; date?: stri
     open(null)
   }
   return (
-    <Dialog title="手动指定报价" desc="有效期内优先，已确认月报不变。">
+    <Dialog title="手动指定报价" desc="有效期内优先使用">
       <form onSubmit={task.submit(() => save())}>
         <div className="formGrid">
           <Field label="品种">

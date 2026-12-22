@@ -6,8 +6,14 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc --noEmit",
+    "format:check": "prettier --check ui browser-tests vite.config.ts playwright.config.ts",
     "build": "npm run check && vite build",
     "e2e": "playwright test"
+  },
+  "prettier": {
+    "printWidth": 110,
+    "singleQuote": true,
+    "semi": false
   },
   "dependencies": {
     "echarts": "^6.0.0",

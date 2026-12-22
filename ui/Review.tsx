@@ -1,617 +1,36 @@
 import { createPortal } from 'react-dom'
-import { useState, useEffect, useRef, ClipboardEvent } from 'react'
-import { ArrowRight, CheckCheck, ChevronRight, Download, Lock, Printer, RefreshCw } from 'lucide-react'
-import { api, errorText } from './api'
+import { useState } from 'react'
+import { ArrowRight, ChevronRight, Download, Printer } from 'lucide-react'
+import { useResource } from './useResource'
 import {
-  Field,
   Tag,
   Panel,
   Note,
   Select,
   Dialog,
-  Actions,
   Loading,
   Empty,
   Tabs,
-  useTask,
   useBook,
   qty,
-  balance,
   UnitAmount,
   cash,
   time,
   tone,
   quoted,
+  monthEnd,
+  checklistDate,
   scopes,
-  previousMonthEnd,
 } from './shared'
-import type { View, Line, Item, Delta, Report, Snapshot, Draft } from './types'
+import type { Delta, Report, Snapshot } from './types'
 import { pointsOf } from './Overview'
 import { Trend } from './Charts'
 
 import { EvidenceList } from './Evidence'
 
-type Packet = { view: View; pin: string; rev: number; base: Report | null; draft: Draft | null }
-type Items = Record<string, Item>
-type Proposal = Pick<Snapshot, 'assets' | 'debts' | 'cash' | 'net' | 'diff' | 'count' | 'version' | 'stale'>
-const modes = { unchecked: '本期未核', keep: '确认参考值', actual: '填写实数', zero: '已清零' }
-function amount(line: Line, item: Item) {
-  return item.mode === 'zero' ? '0' : item.mode === 'actual' ? item.value : line.base
-}
-const valid = (s: string) => /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s.trim()) && Number.isFinite(+s)
-function difference(value: string, expected: string) {
-  if (!valid(value) || value.length > 64) return ''
-  const scale = Math.max(value.trim().split('.')[1]?.length || 0, expected.split('.')[1]?.length || 0)
-  function integer(s: string) {
-    const [a, b = ''] = s.trim().split('.')
-    return BigInt((a || '0') + b.padEnd(scale, '0'))
-  }
-  const d = integer(value) - integer(expected)
-  if (!scale || !d) return d.toString()
-  const raw = (d < 0n ? -d : d).toString().padStart(scale + 1, '0')
-  const suffix = raw.slice(-scale).replace(/0+$/, '')
-  return (d < 0n ? '-' : '') + raw.slice(0, -scale) + (suffix ? '.' + suffix : '')
-}
-function initItems(view: View) {
-  return Object.fromEntries(
-    view.lines.filter((l) => !l.transit).map((l) => [l.id, { mode: 'unchecked', value: '' } as Item]),
-  )
-}
 function reportLabel(r: Report) {
   return r.on + ' · ' + (r.kind === 'month' ? '月报' : '时点') + ' v' + r.version
 }
-function useWindowGuard(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', guard)
-    document.documentElement.dataset.editing = 'true'
-    return () => {
-      window.removeEventListener('beforeunload', guard)
-      delete document.documentElement.dataset.editing
-    }
-  }, [dirty])
-}
-export function Review({ date, kind: initial }: { date?: string; kind?: string }) {
-  const { scope, state, open, mutate, refresh, refreshing, go, msg } = useBook()
-  const [on, setDay] = useState(date || state.today),
-    [kind, setKind] = useState(initial || 'point')
-  const [packet, load] = useState<Packet>(),
-    [items, set] = useState<Items>({}),
-    [note, write] = useState(''),
-    [reason, why] = useState(''),
-    [filter, find] = useState('')
-  const [verified, accept] = useState(false),
-    [transitOk, transit] = useState(false),
-    [dirty, mark] = useState(false)
-  const [preview, display] = useState(false),
-    [confirm, ask] = useState(false),
-    [proposal, propose] = useState<Proposal>()
-  const [paste, pasteTo] = useState<{ id: string; value: string; name: string }[]>([])
-  const task = useTask(),
-    copy = useTask(),
-    [loadingError, fail] = useState('')
-  const seq = useRef(0)
-  useWindowGuard(dirty)
-  async function fetchReview(next: string, k: string, keep = false) {
-    const req = ++seq.current
-    fail('')
-    task.fail('')
-    copy.fail('')
-    if (!keep) load(undefined)
-    if (!next) {
-      fail('请选择日期')
-      return
-    }
-    try {
-      const p = await api<Packet>('review?on=' + next + '&scope=' + scope + '&kind=' + k)
-      if (req !== seq.current) return
-      load(p)
-      find('')
-      accept(false)
-      transit(false)
-      const blank = initItems(p.view)
-      if (keep) {
-        set((prev) => Object.fromEntries(Object.entries(blank).map(([id, item]) => [id, prev[id] || item])))
-        return
-      }
-      const saved = p.draft?.kind === k ? p.draft : undefined
-      const stale = saved && saved.baseRev + 1 !== p.rev
-      if (saved)
-        for (const key of Object.keys(blank))
-          if (saved.items[key]) {
-            blank[key] =
-              stale && saved.items[key].mode === 'keep' ? { mode: 'unchecked', value: '' } : saved.items[key]
-          }
-      if (stale) msg('保存草稿后账本有变化，请复核参考值')
-      set(blank)
-      write(saved?.note || '')
-      why('')
-      mark(false)
-    } catch (e) {
-      if (req === seq.current) fail(errorText(e))
-    }
-  }
-  useEffect(() => {
-    void fetchReview(on, kind)
-  }, [])
-  function change(next: string, k: string) {
-    if (dirty && !window.confirm('本次盘点有未保存内容，确定切换日期或类型吗？')) return
-    setDay(next)
-    setKind(k)
-    mark(false)
-    void fetchReview(next, k)
-  }
-  const view = packet?.view
-  const lines = view?.lines.filter((l) => !l.transit) ?? []
-  const shown = lines.filter((l) =>
-    [l.name, l.institution, l.unit, l.category].join(' ').toLowerCase().includes(filter.toLowerCase()),
-  )
-  const pending = lines.filter(
-    (l) => items[l.id]?.mode === 'unchecked' || !valid(amount(l, items[l.id])),
-  ).length
-  const diff = lines.filter(
-    (l) => items[l.id].mode !== 'unchecked' && difference(amount(l, items[l.id]), l.base) !== '0',
-  )
-  const nonzero = (view?.lines || []).filter(
-    (l) => Number(l.transit ? l.value : amount(l, items[l.id])) !== 0,
-  )
-  const missing = new Set(nonzero.flatMap((l) => l.required.filter((s) => !view?.prices[s])))
-  const stale = [...new Set(nonzero.flatMap((l) => l.required.filter((s) => view?.prices[s]?.stale)))]
-  const estimated = (view?.lines || []).reduce((n, l) => {
-    const val = l.transit ? Number(l.value) : Number(amount(l, items[l.id])) * Number(l.portion)
-    return n + val * Number(l.fx) * Number(l.price) * l.sign
-  }, 0)
-  function patch(id: string, part: Partial<Item>) {
-    mark(true)
-    set((old) => ({ ...old, [id]: { ...old[id], ...part } }))
-  }
-  function handlePaste(e: ClipboardEvent<HTMLInputElement>, i: number) {
-    const raw = e.clipboardData.getData('text/plain').replace(/\r/g, '')
-    if (!raw.includes('\n') && !raw.includes('\t')) return
-    e.preventDefault()
-    const values = raw
-      .replace(/\n$/, '')
-      .split('\n')
-      .map((v) => v.trim())
-    if (raw.includes('\t') || values.length > shown.length - i) {
-      msg('请粘贴一列，且行数不能超过当前剩余账户', true)
-      return
-    }
-    const normalized = values.map((s) => (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s) ? s.replaceAll(',', '') : s))
-    pasteTo(
-      normalized.map((s, j) => ({
-        id: shown[i + j].id,
-        value: s,
-        name: shown[i + j].name + ' · ' + shown[i + j].unit,
-      })),
-    )
-  }
-  function applyPaste() {
-    const next = { ...items }
-    paste.forEach((p) => {
-      next[p.id] = { value: p.value, mode: p.value ? 'actual' : 'unchecked' }
-    })
-    set(next)
-    mark(true)
-    pasteTo([])
-  }
-  const payload = {
-    on,
-    scope,
-    kind,
-    items,
-    note,
-    reason,
-    transitOk,
-    staleOk: verified,
-    pin: packet?.pin,
-    rev: packet?.rev,
-    baseId: packet?.base?.id || '',
-    baseRev: packet?.rev,
-  }
-  async function save(tentative = false) {
-    await mutate('draft', { ...payload, tentative }, tentative ? '已暂结，不计入正式趋势' : '草稿已保存')
-    mark(false)
-    await fetchReview(on, kind, true)
-  }
-  async function prepare() {
-    propose(undefined)
-    ask(true)
-    await copy.run(async () => propose(await api<Proposal>('review/preview', payload)))
-  }
-  async function finish() {
-    const result = await mutate('freeze', payload, '已冻结 ' + on + ' 的盘点结果')
-    delete document.documentElement.dataset.editing
-    mark(false)
-    ask(false)
-    go('history')
-    if (result.id) open({ type: 'snapshot', id: result.id })
-  }
-  return (
-    <div className="stack">
-      <section className="panel reviewTop">
-        <div className="row wrap">
-          <Tabs
-            items={{ point: '时点盘点', month: '月末报表' }}
-            value={kind}
-            onChange={(k) => change(k === 'month' ? previousMonthEnd(state.today) : state.today, k)}
-          />
-          <input
-            aria-label="盘点日期"
-            type={kind === 'month' ? 'month' : 'date'}
-            value={kind === 'month' ? on.slice(0, 7) : on}
-            max={kind === 'month' ? state.today.slice(0, 7) : state.today}
-            onChange={(e) => {
-              const v = e.target.value
-              if (!v) {
-                change('', kind)
-                return
-              }
-              if (kind === 'month') {
-                const [y, m] = v.split('-').map(Number)
-                change(new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), kind)
-              } else change(v, kind)
-            }}
-          />
-          <button className="link" onClick={() => change(state.today, 'point')}>
-            今天
-          </button>
-          <button className="link" onClick={() => change(previousMonthEnd(state.today), 'month')}>
-            上月末
-          </button>
-          <span className="grow" />
-          <button
-            className="btn smallBtn"
-            disabled={!on || refreshing || state.market.offline}
-            onClick={() => refresh(on)}
-          >
-            <RefreshCw size={14} />
-            {on === state.today ? '请求新行情' : '补取历史行情'}
-          </button>
-          <button className="btn smallBtn" disabled={!on} onClick={() => fetchReview(on, kind, true)}>
-            重新取值
-          </button>
-        </div>
-        {state.drafts.some((d) => d.scope === scope) && (
-          <div className="row wrap draftList">
-            <small>已保存</small>
-            {state.drafts
-              .filter((d) => d.scope === scope)
-              .map((d) => (
-                <button key={d.id} className="link" onClick={() => change(d.on, d.kind)}>
-                  {d.on} · {d.state}
-                </button>
-              ))}
-          </div>
-        )}
-      </section>
-      {loadingError ? (
-        <Note warn>{loadingError}</Note>
-      ) : !packet || !view ? (
-        <Loading />
-      ) : !lines.length ? (
-        <div className="panel">
-          <Empty
-            title="该日期没有持仓"
-            desc="检查首次记录日期或添加账户。"
-            action={
-              <button className="btn" onClick={() => go('accounts')}>
-                查看账户
-              </button>
-            }
-          />
-        </div>
-      ) : (
-        <>
-          {scope === 'family' && view.pendingOwners.length > 0 && (
-            <Note warn>教育基金可能重复，请先核实归属。</Note>
-          )}
-          {packet.rev !== state.rev && <Note warn>账本已更新，请重新取值并核对本期实数。</Note>}
-          {packet.base && <Note>正在修订 {reportLabel(packet.base)}，保留原版。</Note>}
-          {!!missing.size && (
-            <Note warn>
-              缺少 {Array.from(missing).join('、')} 报价。更新后请重新取值，或{' '}
-              <button
-                className="link"
-                onClick={() => open({ type: 'price', date: on, symbol: [...missing][0] })}
-              >
-                填写报价
-              </button>
-              。
-            </Note>
-          )}
-          {refreshing && <Tag>正在更新，完成后请重新取值</Tag>}
-          <Panel
-            title={'盘点表 · ' + on}
-            action={
-              <Tag kind={pending ? 'warn' : 'ok'}>
-                {lines.length - pending} / {lines.length} 已核
-              </Tag>
-            }
-          >
-            <div className="progressBar">
-              <i style={{ width: (100 * (lines.length - pending)) / lines.length + '%' }} />
-            </div>
-            <p className="small muted reviewHint">本期实数填全额，支持整列粘贴。留空为未核，填 0 清零。</p>
-            <div className="row wrap spaced">
-              <input
-                placeholder="筛选账户、分类或单位"
-                value={filter}
-                onChange={(e) => find(e.target.value)}
-              />
-              <button
-                className="btn smallBtn"
-                onClick={() => {
-                  display(true)
-                }}
-                disabled={!shown.length}
-              >
-                <CheckCheck size={16} />
-                核对未变项
-              </button>
-            </div>
-            <div className="tableScroll reviewTable">
-              <table>
-                <thead>
-                  <tr>
-                    <th>账户 / 单位</th>
-                    <th className="num">上次实数</th>
-                    <th className="num">参考值</th>
-                    <th className="num">本期实数</th>
-                    <th>核对状态</th>
-                    <th className="num">原值差额</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((p, i) => {
-                    const item = items[p.id],
-                      n = amount(p, item),
-                      ok = valid(n)
-                    return (
-                      <tr key={p.id}>
-                        <td>
-                          <b>{p.name}</b>
-                          <small>
-                            {p.unit}
-                            {+p.portion !== 1 ? ' · 全额录入' : ''}
-                          </small>
-                        </td>
-                        <td className="num">
-                          {balance(p.actual, p.unit)}
-                          <small>
-                            <time>{p.checked}</time>
-                          </small>
-                        </td>
-                        <td className="num">{balance(p.base, p.unit)}</td>
-                        <td className="num">
-                          <input
-                            aria-label={p.name + ' 本期实数'}
-                            className={!ok ? 'invalid' : ''}
-                            inputMode="decimal"
-                            value={item.mode === 'zero' ? '0' : item.mode === 'keep' ? p.base : item.value}
-                            placeholder="未核"
-                            onFocus={(e) => e.target.select()}
-                            onPaste={(e) => handlePaste(e, i)}
-                            onChange={(e) =>
-                              patch(p.id, {
-                                value: e.target.value,
-                                mode: e.target.value ? 'actual' : 'unchecked',
-                              })
-                            }
-                          />
-                        </td>
-                        <td>
-                          <Select
-                            name={p.name + ' 核对状态'}
-                            value={item.mode}
-                            values={modes}
-                            onChange={(s) =>
-                              patch(p.id, {
-                                mode: s as Item['mode'],
-                                value: s === 'actual' ? item.value : '',
-                              })
-                            }
-                          />
-                        </td>
-                        <td className={'num ' + tone(difference(n, p.base))}>
-                          {item.mode === 'unchecked' || !ok ? '—' : balance(difference(n, p.base), p.unit)}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
-          <section className="panel stack compact">
-            <div className="panelHead">
-              <h2>确认本期</h2>
-              <span className="muted small">{diff.length} 项与参考值有差异</span>
-            </div>
-            <details>
-              <summary>查看本次使用的行情依据</summary>
-              {[...new Set(view.lines.flatMap((l) => l.required))].map((s) => {
-                const q = view.prices[s]
-                return (
-                  <div key={s} className="pair">
-                    <span>
-                      {s} · {q?.source || '缺价'}
-                    </span>
-                    <span>{q && q.price + ' ' + q.unit + ' · ' + quoted(q)}</span>
-                  </div>
-                )
-              })}
-            </details>
-            <Field label="本期说明">
-              <textarea
-                maxLength={800}
-                value={note}
-                onChange={(e) => {
-                  mark(true)
-                  write(e.target.value)
-                }}
-                placeholder="记录变化原因"
-              />
-            </Field>
-            {packet.base && (
-              <Field label="修订原因">
-                <input
-                  value={reason}
-                  onChange={(e) => {
-                    mark(true)
-                    why(e.target.value)
-                  }}
-                  placeholder="如 补录上月信用卡欠款"
-                />
-              </Field>
-            )}
-            {!!stale.length && (
-              <label className="check">
-                <input type="checkbox" checked={verified} onChange={(e) => accept(e.target.checked)} />
-                确认使用延迟报价 {stale.join('、')}，已在本期说明中记录依据
-              </label>
-            )}
-            {view.lines.some((l) => l.transit) && (
-              <label className="check">
-                <input type="checkbox" checked={transitOk} onChange={(e) => transit(e.target.checked)} />
-                已核对在途转账
-              </label>
-            )}
-            {task.alert}
-            <div className="reviewFoot">
-              <div>
-                <small>试算净资产{pending ? ' · 含未核项' : ''}</small>
-                <b>{missing.size ? '待补报价' : cash(estimated)}</b>
-              </div>
-              <div className="row wrap">
-                <button className="btn" onClick={() => task.run(() => save(false))}>
-                  保存草稿
-                </button>
-                <button className="btn" onClick={() => task.run(() => save(true))}>
-                  暂结
-                </button>
-                <button
-                  className="btn primary"
-                  disabled={
-                    !!pending ||
-                    !!missing.size ||
-                    state.rev !== packet.rev ||
-                    (scope === 'family' && !!view.pendingOwners.length)
-                  }
-                  onClick={prepare}
-                >
-                  <Lock size={15} />
-                  确认盘点
-                </button>
-              </div>
-            </div>
-          </section>
-          {confirm && (
-            <Dialog title={packet.base ? '确认生成修订版？' : '冻结本次盘点？'} close={() => ask(false)}>
-              <form onSubmit={copy.submit(finish)}>
-                <p>
-                  {scopes[scope]} · {on} · {lines.length} 项
-                </p>
-                {proposal ? (
-                  <>
-                    <div className="valueBox">
-                      <small>核算后净资产 · v{proposal.version}</small>
-                      <h2>{cash(proposal.net)}</h2>
-                      <p>
-                        资产 {cash(proposal.assets)}　负债 {cash(proposal.debts)}
-                      </p>
-                    </div>
-                    {packet.base && (
-                      <p>
-                        上一版净资产 {cash(packet.base.net)}，本次变化{' '}
-                        {cash(Number(proposal.net) - Number(packet.base.net), 2, true)}
-                      </p>
-                    )}
-                    {proposal.diff.some((r) => +r.delta !== 0) && (
-                      <details>
-                        <summary>查看实数与参考值的差异</summary>
-                        {proposal.diff
-                          .filter((r) => +r.delta !== 0)
-                          .map((r) => (
-                            <div key={r.position} className="pair">
-                              <span>{lines.find((p) => p.id === r.position)?.name}</span>
-                              <b>
-                                {qty(r.delta)} {lines.find((p) => p.id === r.position)?.unit}
-                              </b>
-                            </div>
-                          ))}
-                      </details>
-                    )}
-                    <p>确认后冻结持仓、行情和依据。更正会生成新版本。</p>
-                  </>
-                ) : copy.pending ? (
-                  <Loading />
-                ) : null}
-                {copy.alert}
-                <Actions disabled={!proposal || copy.pending} cancel={() => ask(false)} label="确认并冻结" />
-              </form>
-            </Dialog>
-          )}
-          {preview && (
-            <Dialog title="确认参考值未变" close={() => display(false)}>
-              <p>
-                对当前筛选中的 {shown.filter((l) => items[l.id].mode === 'unchecked').length}{' '}
-                个未核账户使用参考值。仅在你已经逐项对照后继续。
-              </p>
-              <div className="actions">
-                <button className="btn" onClick={() => display(false)}>
-                  取消
-                </button>
-                <button
-                  className="btn primary"
-                  onClick={() => {
-                    const next = { ...items }
-                    shown.forEach((l) => {
-                      if (next[l.id].mode === 'unchecked') next[l.id] = { mode: 'keep', value: '' }
-                    })
-                    set(next)
-                    mark(true)
-                    display(false)
-                  }}
-                >
-                  已核对，确认未变
-                </button>
-              </div>
-            </Dialog>
-          )}
-          {!!paste.length && (
-            <Dialog title="粘贴预览" close={() => pasteTo([])}>
-              <p>将覆盖 {paste.length} 行，空白标为未核。请核对顺序。</p>
-              {paste.map((p) => (
-                <div className="pair" key={p.id}>
-                  <span>{p.name}</span>
-                  <b className={p.value && !valid(p.value) ? 'negative' : ''}>{p.value || '未核'}</b>
-                </div>
-              ))}
-              <div className="actions">
-                <button className="btn" onClick={() => pasteTo([])}>
-                  取消
-                </button>
-                <button
-                  className="btn primary"
-                  disabled={paste.some((p) => !!p.value && !valid(p.value))}
-                  onClick={applyPaste}
-                >
-                  应用到盘点表
-                </button>
-              </div>
-            </Dialog>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
 const captions: Record<string, string> = {
   flow: '外部净收支与费用',
   earnings: '分红与利息',
@@ -638,12 +57,7 @@ export function Changes({ delta }: { delta: Delta }) {
           ))}
         </div>
         {+delta.rounding !== 0 && <small>显示尾差 {cash(delta.rounding)}</small>}
-        <details>
-          <summary>计算口径</summary>
-          <p>
-            价格与汇率影响按期初持有量计算。未能归因的余额变化列为待解释差额。「重大资产变动」单独分析，不参与此处计算。
-          </p>
-        </details>
+
         {!!delta.events.length && (
           <details>
             <summary>旧版关联流水 · {delta.events.length} 笔</summary>
@@ -696,19 +110,15 @@ export function History() {
     current = list.filter((s) => s.current)
   const [start, a] = useState(current[1]?.id || ''),
     [end, b] = useState(current[0]?.id || '')
-  const [delta, update] = useState<Delta>(),
-    [err, fail] = useState('')
+  const { data: delta, error: err } = useResource<Delta>(
+    start && end && start !== end ? 'compare?start=' + start + '&end=' + end : null,
+  )
   const [range, set] = useState('all'),
     [est, toggle] = useState(false),
     [versions, show] = useState(false)
   const opts = Object.fromEntries(list.map((s) => [s.id, reportLabel(s)]))
   const month = current.find((r) => r.kind === 'month')
-  const prior = (offset: number) => {
-    if (!month) return ''
-    const base = new Date(month.on.slice(0, 7) + '-01T00:00:00Z')
-    base.setUTCMonth(base.getUTCMonth() - offset)
-    return base.toISOString().slice(0, 7)
-  }
+  const prior = (offset: number) => (month ? monthEnd(month.on, offset).slice(0, 7) : '')
   const periods = month
     ? [
         ['环比', prior(1)],
@@ -716,18 +126,7 @@ export function History() {
         ['年内变化', String(Number(month.on.slice(0, 4)) - 1) + '-12'],
       ]
     : []
-  useEffect(() => {
-    let live = true
-    fail('')
-    update(undefined)
-    if (start && end && start !== end)
-      api<Delta>('compare?start=' + start + '&end=' + end)
-        .then((d) => live && update(d))
-        .catch((e) => live && fail(errorText(e)))
-    return () => {
-      live = false
-    }
-  }, [start, end])
+
   const points = pointsOf(state, +range, false, est)
   return (
     <div className="stack">
@@ -748,11 +147,10 @@ export function History() {
           </div>
         ) : (
           <Empty
-            title={points.length ? '再确认一次盘点后显示变化' : '暂无可用历史'}
-            desc="确认两次盘点后可查看趋势。"
+            title={points.length ? '下次对账后即可查看趋势' : '完成两次对账后即可查看趋势'}
             action={
-              <button className="btn" onClick={() => go('review')}>
-                去盘点
+              <button className="btn" onClick={() => go('checklist')}>
+                月度对账
               </button>
             }
           />
@@ -857,7 +255,7 @@ export function History() {
             </table>
           </div>
         ) : (
-          <p className="muted">暂结和草稿保存在财务盘点中。</p>
+          <p className="muted">暂无月报</p>
         )}
       </Panel>
     </div>
@@ -967,16 +365,10 @@ function PrintReport({ report: r, masked }: { report: Snapshot; masked: boolean 
   )
 }
 export function SnapshotDialog({ id }: { id: string }) {
-  const { open, go } = useBook()
-  const [snap, set] = useState<Snapshot>(),
-    [err, fail] = useState(''),
-    [tab, select] = useState('lines')
+  const { open, go, state } = useBook()
+  const { data: snap, error: err } = useResource<Snapshot>('snapshot/' + id)
+  const [tab, select] = useState('lines')
   const [masked, mask] = useState(true)
-  useEffect(() => {
-    api<Snapshot>('snapshot/' + id)
-      .then(set)
-      .catch((e) => fail(errorText(e)))
-  }, [id])
   return (
     <Dialog
       large
@@ -1070,9 +462,14 @@ export function SnapshotDialog({ id }: { id: string }) {
             </div>
           )}
           <div className="actions noPrint">
-            <button className="link" onClick={() => go('review', snap.on, snap.kind)}>
-              创建修订
-            </button>
+            {snap.kind === 'month' && (
+              <button
+                className="link"
+                onClick={() => go('checklist', checklistDate(snap.on.slice(0, 7), state.today))}
+              >
+                重新对账
+              </button>
+            )}
             <span className="grow" />
             <label className="check">
               <input type="checkbox" checked={masked} onChange={(e) => mask(e.target.checked)} />

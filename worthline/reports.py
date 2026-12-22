@@ -3,16 +3,29 @@
 import calendar
 from datetime import date, timedelta
 from decimal import Decimal as D
+from itertools import groupby
 
+from . import insights, targets
 from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today
-from .ledger import BOOKS, DEBT, INCOME, OUTCOME, active_events, observe, validate_balances, valuation
+from .ledger import (
+    BOOKS,
+    DEBT,
+    INCOME,
+    OUTCOME,
+    active_events,
+    observe,
+    validate_balances,
+    valuation,
+    valuations,
+)
 from .pricing import latest
 
 
 def special_assets(book, on):
     """Use the same holdings, rates and decimal arithmetic as the two overview scopes."""
-    family = valuation(book, on, "family")
-    education = valuation(book, on, "edu", prices=family["prices"])
+    views = valuations(book, on, ("family", "edu"))
+    family, education = views["family"], views["edu"]
+    education_total = None if education["missing"] else education["net"]
     cards = [p for p in family["lines"] if p["category"] == "球星卡"]
     reserved = [p for p in family["lines"] if p["use"] == "球星卡专款" and p["category"] != "球星卡"]
 
@@ -23,9 +36,10 @@ def special_assets(book, on):
 
     return {
         "education": education["lines"],
-        "educationTotal": education["net"] if not education["missing"] else None,
+        "educationTotal": education_total,
         "pending": bool(education["pendingOwners"]),
-        "stores": [p for p in family["lines"] if p["category"] == "门店权益"],
+        "plan": targets.progress(book, education_total),
+        "stores": [targets.store(p) for p in family["lines"] if p["category"] == "门店权益"],
         "cards": cards,
         "cardTotal": total(cards),
         "reserved": reserved,
@@ -71,15 +85,48 @@ def major_changes(book, scope, start="", end=""):
     }
 
 
+def period_key(scope, on, kind):
+    check(scope in BOOKS, "账本无效")
+    check(kind in ("month", "point"), "选择月报或时点")
+    if kind == "month":
+        d = date.fromisoformat(on)
+        check(
+            d.day == calendar.monthrange(d.year, d.month)[1], "月报请使用该月最后一天，月内盘点请选时点"
+        )
+        return month_key(scope, on)
+    return scope + ":point:" + on
+
+
+def month_key(scope, on):
+    # Reconciliation can precede month end. Always retain the actual date on the snapshot.
+    return scope + ":month:" + on[:7]
+
+
+def get_draft(book, scope, on, kind):
+    draft = book.get("draft", period_key(scope, on, kind))
+    if draft is None:
+        # Before month-end and point drafts were separated, both used the same date key.
+        draft = book.get("draft", scope + ":" + on)
+    return draft if draft and draft["kind"] == kind else None
+
+
+def _remove_draft(book, scope, on, kind):
+    draft = get_draft(book, scope, on, kind)
+    if draft:
+        book.remove("draft", draft["id"])
+
+
 def drafts(book, data):
     scope = data["scope"]
     on = day(data["on"])
-    check(scope in ("main", "family", "edu"), "账本无效")
+    kind = data.get("kind", "point")
+    key = period_key(scope, on, kind)
     rows = data["items"]
     check(isinstance(rows, dict) and len(rows) <= 2000, "盘点数据无效")
     state = "暂结" if data.get("tentative") else "草稿"
     note = string(data.get("note", ""), "备注", 800, True)
     check(state != "暂结" or note, "暂结请说明待核事项")
+    _remove_draft(book, scope, on, kind)
     return book.put(
         "draft",
         dict(
@@ -89,30 +136,23 @@ def drafts(book, data):
             state=state,
             note=note,
             at=stamp(),
-            baseRev=data.get("baseRev"),
-            kind=data.get("kind", "point"),
+            baseRev=book.rev,
+            kind=kind,
         ),
-        key=scope + ":" + on,
+        key=key,
     )
-
-
-def period_key(scope, on, kind):
-    return scope + ":" + kind + ":" + (on[:7] if kind == "month" else on)
 
 
 def preview(book, data, *, prices):
     """Calculate and validate the actual proposed version without advancing the ledger."""
     check(data.get("rev") == book.rev, "账本有新改动，请重新取值", 409)
-    book.db.execute("SAVEPOINT review_preview")
-    try:
+    with book.preview():
         snapshot = freeze(book, data, prices=prices)
-        return {
+        issues = insights.checks(snapshot, insights.compare_month(book, snapshot))
+        return {"checks": issues} | {
             key: snapshot[key]
             for key in ("assets", "debts", "cash", "net", "diff", "version", "count", "stale")
         }
-    finally:
-        book.db.execute("ROLLBACK TO review_preview")
-        book.db.execute("RELEASE review_preview")
 
 
 def freeze(book, data, *, prices=None):
@@ -120,12 +160,6 @@ def freeze(book, data, *, prices=None):
     on = day(data["on"])
     scope = data["scope"]
     kind = data.get("kind", "point")
-    check(kind in ("month", "point"), "选择月报或时点")
-    if kind == "month":
-        d = date.fromisoformat(on)
-        check(
-            d.day == calendar.monthrange(d.year, d.month)[1], "月报请使用该月最后一天，月内盘点请选时点"
-        )
     key = period_key(scope, on, kind)
     reports = [s for s in book.all("snapshot") if s["period"] == key]
     check(
@@ -175,17 +209,23 @@ def freeze(book, data, *, prices=None):
             )
     validate_balances(book, [on, today()])
     result = valuation(book, on, scope, prices=prices)
-    check(not result["missing"], "尚缺有效报价：" + "、".join(result["missing"]))
+
     if result["stale"]:
         check(data.get("staleOk") is True and note, "含延迟报价，请明确接受并填写依据")
     if any(D(x["delta"]) for x in diff):
         check(note, "实数与参考值不同，请填写本期说明。原因未明也可单独说明")
-    check(
-        all(not line.get("pendingOwner") for line in result["lines"]) or scope != "family",
-        "请先核对教育基金归属",
-    )
+    snap = record_snapshot(book, result, key, kind, reports, diff, note, reason)
+    _remove_draft(book, scope, on, kind)
+    return snap
+
+
+def record_snapshot(book, result, key, kind, reports, diff, note, reason):
+    """Persist one immutable scope from a server-valued set of holdings."""
+    on = result["on"]
+    check(not result["missing"], "尚缺有效报价：" + "、".join(result["missing"]))
+    check(result["scope"] != "family" or not result["pendingOwners"], "请先核对教育基金归属")
     referenced = {line["id"] for line in result["lines"]}
-    snap = book.put(
+    return book.put(
         "snapshot",
         {
             **result,
@@ -194,7 +234,7 @@ def freeze(book, data, *, prices=None):
             "version": len(reports) + 1,
             "reason": reason,
             "note": note,
-            "previous": data.get("baseId", ""),
+            "previous": reports[-1]["id"] if reports else "",
             "created": stamp(),
             "rev": book.rev + 1,
             "diff": diff,
@@ -206,8 +246,6 @@ def freeze(book, data, *, prices=None):
             "issues": list(result["stale"]),
         },
     )
-    book.remove("draft", scope + ":" + on)
-    return snap
 
 
 def catalog(book):
@@ -387,8 +425,9 @@ def liquidity(view, plans, days=30):
     low = cash
     first = None
     timeline = []
-    for d in sorted({max(r["due"], on) for r in schedule}):
-        cash += sum((D(r["cny"]) for r in schedule if max(r["due"], on) == d), ZERO)
+    # Due dates are sorted, so overdue items and today's items form one group.
+    for d, payments in groupby(schedule, key=lambda r: max(r["due"], on)):
+        cash += sum((D(r["cny"]) for r in payments), ZERO)
         timeline.append({"on": d, "cash": money(cash)})
         low = min(low, cash)
         if cash < 0 and not first:
@@ -406,11 +445,27 @@ def liquidity(view, plans, days=30):
     )
 
 
+def refresh_estimates(book, since, *, position=None, until=None):
+    """Revalue affected, previously estimated days locally. Never rewrite a confirmed statement."""
+    if since >= today():
+        return
+    dates = {e["on"] for e in book.all("estimate") if e["on"] >= since}
+    if position and dates:
+        following = min(
+            (o["on"] for o in book.all("observation") if o["position"] == position and o["on"] > since),
+            default=today(),
+        )
+        dates = {on for on in dates if on < following}
+    for on in sorted(dates):
+        if not until or on <= until:
+            record_estimate(book, on)
+
+
 def record_estimate(book, on):
     if on >= today():
         return
-    for scope in ("main", "edu", "family"):
-        v = valuation(book, on, scope)
+    for scope, v in valuations(book, on).items():
+        key = scope + ":" + on
         if (
             v["lines"]
             and not v["missing"]
@@ -428,5 +483,7 @@ def record_estimate(book, on):
                     "calculated": stamp(),
                     "backfilled": any(q.get("historical") for q in v["prices"].values()),
                 },
-                key=scope + ":" + on,
+                key=key,
             )
+        else:
+            book.remove("estimate", key)

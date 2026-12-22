@@ -15,9 +15,22 @@ from zipfile import ZipFile
 import openpyxl
 from defusedxml import ElementTree as ET
 
-from .common import ZERO, Issue, check, day, dec, num, stamp, string, uid
-from .ledger import SCOPES, observe, pos_data, position, validate_balances, valuation
+from . import current_sheet
+from .common import ZERO, Issue, check, day, dec, num, stamp, string, today, uid
+from .exports import COLS, CURRENT_SHEET, SHARE_COLUMN
+from .ledger import (
+    DEPOSIT_SOURCES,
+    LEGACY_PARTS,
+    SCOPES,
+    identity,
+    observe,
+    pos_data,
+    position,
+    validate_balances,
+    valuations,
+)
 from .pricing import imported
+from .reports import refresh_estimates
 
 MAIN = "Blance Sheet"
 EDU = "Education Fund"
@@ -31,7 +44,7 @@ IMPORT_BOOKS = {
     "教育金": "edu",
     "独立教育金": "edu",
 }
-SHARE_COLUMN = "教育基金比例"
+
 # These are the generated account titles shared by the two generations of templates.
 EDU_ITEMS = {
     "F3": "证券一",
@@ -46,21 +59,7 @@ EDU_ALIASES = {
     for item in (*EDU_ITEMS.values(), "基金")
     for before, after in (("教育金", SCOPES["edu"]), (SCOPES["edu"], "教育金"))
 }
-COLS = (
-    "账户名称",
-    "分类",
-    "单位",
-    "余额或数量",
-    "账本",
-    "机构",
-    "地区",
-    "用途",
-    SHARE_COLUMN,
-    "到期日",
-    "备注",
-    "核对日",
-    "网络",
-)
+
 LIMIT = 5 * 1024 * 1024
 
 
@@ -161,8 +160,12 @@ def default_fields(sheet, c, unit, mode):
         cat = "借款" if r == 3 else ("信用卡" if r < 7 else "应付")
     elif r == 3:
         cat = "现金"
+    elif c == "G9":
+        cat = "其他资产"
+    elif f"{sheet}!{c}" in DEPOSIT_SOURCES:
+        cat = "定存"
     elif r < 71:
-        cat = "理财" if mode == "账户净值" else "活期"
+        cat = "理财" if mode == "账户净值" or c == "G46" else "活期"
     elif r < 82:
         cat = "证券基金"
     elif r < 123:
@@ -175,7 +178,7 @@ def default_fields(sheet, c, unit, mode):
         book="edu" if sheet == EDU else "main",
         category=cat,
         unit=unit.rstrip("?"),
-        use="球星卡专款" if c == "G17" else "自由",
+        use="球星卡专款" if c == "G17" else "受限" if c == "G9" else "自由",
         region="境外" if sheet == MAIN and (23 <= r <= 70 or 77 <= r <= 122 or c == "L6") else "境内",
     )
 
@@ -200,7 +203,6 @@ def legacy(wb, archive):
                 cells[k] = num(value, signed=True)
             if (k in cells or k in raw) and k not in expected:
                 raise Issue(f"模板含未映射数值 {sheet} {coord}，请改用标准模板，避免漏项")
-    formulas = compute(template, cells, cache, raw)
     labels = {}
     for sheet in (MAIN, EDU):
         ws = wb[sheet]
@@ -208,6 +210,16 @@ def legacy(wb, archive):
             for j, v in enumerate(row, 1):
                 if isinstance(v, str) and not v.startswith("="):
                     labels[sheet, i, j] = v.strip()
+    # In the corrected sheet Bybit is an input. G102 already includes G119:G122.
+    bybit = (MAIN, "G120") in cells and labels.get((MAIN, 120, 4), "").casefold() == "bybit"
+    if bybit:
+        template = [
+            [MAIN, "G120", "录入", "USD", "账户美元估值", "独立交易所余额，仅计一次", "D07 D14"]
+            if row[:2] == [MAIN, "G120"]
+            else row
+            for row in template
+        ]
+    formulas = compute(template, cells, cache, raw)
     for sheet, c, kind, unit, mode, hint, checks in template:
         k = (sheet, c)
         v = cells.get(k)
@@ -269,11 +281,38 @@ def legacy(wb, archive):
         "quotes": quotes,
         "verified": sum(r["ok"] for r in formulas),
         "mapped": len(trace),
+        "warnings": [
+            msg
+            for condition, msg in (
+                (
+                    any(
+                        D(r["formula"].split("*")[-1]) != cells[MAIN, "G143"]
+                        for r in formulas
+                        if r["cell"] in ("G4", "G71")
+                    ),
+                    "G4 或 G71 的固定倍率与 G143 不同。请核实折算差额。",
+                ),
+                (
+                    not bybit and (cells[MAIN, "G121"] or cells[MAIN, "G122"]),
+                    "G102 重复包含 G120 及其明细。仅导入 G121、G122 一次。",
+                ),
+                (cells[MAIN, "G46"], "G46 手填合计暂按理财，核对 G47–G49 后只保留一组。"),
+                (
+                    cells[MAIN, "G61"] or cells[MAIN, "G65"] or cells[MAIN, "L6"],
+                    "G61、G65、L6 可能已折算，请核对原币单位。",
+                ),
+            )
+            if condition
+        ],
     }
 
 
 def standardized(table):
     headers = [str(c or "").strip() for c in next(table, [])]
+    check(
+        not set(headers).intersection({"账户编号", "余额记录", "原余额", "上次核对"}),
+        "请使用完整的当前账户 Excel 模板，保留原工作表和列",
+    )
     headers = [SHARE_COLUMN if h == "教育金比例" else h for h in headers]
     check(all(k in headers for k in COLS[:4]), "请使用模板，至少包含账户名称、分类、单位、余额或数量")
     check(all(headers) and len(set(headers)) == len(headers) and len(headers) <= 32, "存在重复或空白表头")
@@ -321,8 +360,12 @@ def standardized(table):
             )
         )
     check(rows, "表中没有填写余额或数量的有效行，空白行不会导入")
+    return sheet_preview("standard", rows)
+
+
+def sheet_preview(kind, rows):
     return {
-        "format": "standard",
+        "format": kind,
         "rows": rows,
         "mapped": len(rows),
         "trace": [],
@@ -350,11 +393,18 @@ def parse_file(filename, blob):
             try:
                 if set(wb.sheetnames) == {MAIN, EDU}:
                     return legacy(wb, archive)
+                current = CURRENT_SHEET in wb.sheetnames
                 check(
-                    "持仓" in wb.sheetnames or len(wb.sheetnames) == 1, "无法识别双账本模板，请使用标准表"
+                    current or "持仓" in wb.sheetnames or len(wb.sheetnames) == 1,
+                    "无法识别双账本模板，请使用标准表",
                 )
-                ws = wb["持仓"] if "持仓" in wb.sheetnames else wb.active
-                check((ws.max_row or 0) <= 2001 and (ws.max_column or 0) <= 32, "超出模板行列范围")
+                ws = (
+                    wb[CURRENT_SHEET] if current else wb["持仓"] if "持仓" in wb.sheetnames else wb.active
+                )
+                check(
+                    (ws.max_row or 0) <= (10001 if current else 2001) and (ws.max_column or 0) <= 32,
+                    "超出模板行列范围",
+                )
 
                 def values():
                     for row in ws.iter_rows(max_col=ws.max_column or 32):
@@ -363,7 +413,7 @@ def parse_file(filename, blob):
                         )
                         yield [c.value for c in row]
 
-                return standardized(iter(values()))
+                return current_sheet.parse(values()) if current else standardized(values())
             finally:
                 wb.close()
     except Issue:
@@ -372,8 +422,8 @@ def parse_file(filename, blob):
         raise Issue("无法解析文件，请检查编码、数据类型或模板完整性") from None
 
 
-def identity(p):
-    return tuple(p.get(k, "") for k in ("book", "institution", "name", "unit", "network"))
+def open_accounts(book):
+    return {identity(p): p for p in book.all("position") if not p.get("closed")}
 
 
 def match_account(existing, row):
@@ -398,8 +448,16 @@ def preview(book, filename, blob):
     if duplicate:
         return {"duplicate": duplicate["id"], "on": duplicate["on"]}
     doc = parse_file(filename, blob)
-    existing = {identity(p): p for p in book.all("position") if not p.get("closed")}
-    for row in doc["rows"]:
+    if doc["format"] == "current":
+        doc = sheet_preview("current", current_sheet.preview_rows(book, doc))
+    else:
+        mark_existing(book, doc["rows"])
+    return {**doc, "digest": digest, "id": uid(), "rev": book.rev, "filename": Path(filename).name[:180]}
+
+
+def mark_existing(book, rows):
+    existing = open_accounts(book)
+    for row in rows:
         match = match_account(existing, row)
         if match:
             hint = "已有同名同单位账户，默认跳过。勾选后追加核对记录"
@@ -409,7 +467,6 @@ def preview(book, filename, blob):
                     "勾选后向该账户追加核对，新增请先改名"
                 )
             row.update(match=match["id"], include=False, hint=hint)
-    return {**doc, "digest": digest, "id": uid(), "rev": book.rev, "filename": Path(filename).name[:180]}
 
 
 def commit(book, doc, data):
@@ -426,22 +483,25 @@ def commit(book, doc, data):
     legacy_file = doc["format"] == "legacy"
     decisions = data.get("decisions", {})
     if legacy_file:
-        check(doc["verified"] == 48, "旧表公式或缓存未通过，请先用 Excel 重算并保存")
+        check(
+            doc["verified"] == len(doc["formulas"]) and sum(r["control"] for r in doc["formulas"]) == 4,
+            "旧表公式或缓存未通过，请先用 Excel 重算并保存",
+        )
         check(
             set(decisions) == {f"D{i:02}" for i in range(1, 15)}
             and all(v in ("已核实", "不适用") for v in decisions.values())
             and note,
             "请逐项核对 14 个问题并记录依据",
         )
-        for total, parts in (("G46", ["G47", "G48", "G49"]), ("G103", ["G104", "G105"])):
+        for total, parts in LEGACY_PARTS.items():
             check(
                 not (MAIN + "!" + total in choices and any(MAIN + "!" + c in choices for c in parts)),
                 f"{total} 合计与明细不能同时计入",
             )
     batch = doc["id"]
     added, matched, seen = [], [], set()
-    existing = {identity(p): p for p in book.all("position") if not p.get("closed")}
-    observations = book.all("observation")
+    existing = open_accounts(book) if doc["format"] != "current" else {}
+    observed = {(o["position"], o["on"]) for o in book.all("observation")} if existing else set()
     dates = set()
     original_starts = {}
     for row in sorted(doc["rows"], key=lambda r: r.get("on") or on):
@@ -450,6 +510,17 @@ def commit(book, doc, data):
             continue
         changes = choices[source]
         check(isinstance(changes, dict), "请选择有效映射")
+        if doc["format"] == "current":
+            check(on == row["on"] == today(), "日期已变化，请重新预览", 409)
+            check(data.get("confirmBalances") is True, "请确认更新所选账户的余额")
+            pid = row["match"]
+            p = book.require("position", pid)
+            check(not p.get("closed") and (pid, on) not in seen, "账户已关闭或重复，请重新预览", 409)
+            seen.add((pid, on))
+            dates.add(on)
+            observe(book, p, on, row["value"], source=source, batch=batch, mode="导入")
+            matched.append(pid)
+            continue
         fields = pos_data(
             {
                 **row,
@@ -462,8 +533,9 @@ def commit(book, doc, data):
         )
         when = row.get("on") or on
         dates.add(when)
-        check((identity(fields), when) not in seen, "同一天存在重复持仓，请先合并或改名")
-        seen.add((identity(fields), when))
+        key = identity(fields)
+        check((key, when) not in seen, "同一天存在重复持仓，请先合并或改名")
+        seen.add((key, when))
         p = match_account(existing, fields)
         if p:
             check(
@@ -472,19 +544,18 @@ def commit(book, doc, data):
             )
             check(p["category"] == fields["category"], "已有同名账户的分类不同，请先区分名称")
             check(
-                not any(o["position"] == p["id"] and o["on"] == when for o in observations)
-                or changes.get("revise") is True,
+                (p["id"], when) not in observed or changes.get("revise") is True,
                 fields["name"] + " 已有同日余额，请明确选择修订或跳过",
             )
             if when < p["start"]:
                 original_starts.setdefault(p["id"], p["start"])
                 p = book.put("position", {**p, "start": when})
-                existing[identity(fields)] = p
+                existing[key] = p
             observe(book, p, when, row["value"], source=source, batch=batch, mode="导入")
             matched.append(p["id"])
         else:
             p = position(book, {**fields, "on": when, "value": row["value"]}, batch=batch, source=source)
-            existing[identity(fields)] = p
+            existing[key] = p
             added.append(p["id"])
     check(len(seen) == len(choices), "源行不匹配，请重新预览")
     if data.get("usePrices") and legacy_file:
@@ -506,8 +577,9 @@ def commit(book, doc, data):
     }
     if legacy_file:
         record["comparison"] = {}
-        for scope, c in (("main", "L127"), ("edu", "F2")):
-            current = valuation(book, on, scope)
+        cells = {"main": "L127", "edu": "F2"}
+        for scope, current in valuations(book, on, cells).items():
+            c = cells[scope]
             prior = next(f["calculated"] for f in doc["formulas"] if f["cell"] == c)
             record["comparison"][scope] = {
                 "legacy": prior,
@@ -516,6 +588,7 @@ def commit(book, doc, data):
                 "diff": None if current["missing"] else dec(D(current["net"]) - D(prior)),
             }
     book.put("import", record)
+    refresh_estimates(book, min(dates | {on}))
     return {"id": batch, "count": len(seen), "comparison": record.get("comparison")}
 
 
@@ -555,7 +628,5 @@ def undo(book, batch):
     for q in book.all("quote"):
         if q.get("origin") == batch:
             book.remove("quote", q["id"])
-    for e in book.all("estimate"):
-        if e["on"] >= min([x.get("on") or r["on"] for x in r["rows"]]):
-            book.remove("estimate", e["id"])
+    refresh_estimates(book, min([r["on"], *(x.get("on") or r["on"] for x in r["rows"])]))
     book.put("import", {**r, "undone": stamp()})

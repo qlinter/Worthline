@@ -16,7 +16,7 @@ from worthline.common import Issue
 ON = "2025-12-18"
 
 
-def synthetic(missing=False, bad=False):
+def synthetic(missing=False, bad=False, bybit=None):
     wb = Workbook()
     wb.active.title = M.MAIN
     wb.create_sheet(M.EDU)
@@ -55,6 +55,13 @@ def synthetic(missing=False, bad=False):
             ws[c] = values.get(c, 1 if kind == "报价" else 0)
             if kind == "录入":
                 ws[("I" if c[0] == "L" else "B") + c[1:]] = f"合成项目 {c}"
+    if bybit is not None:
+        wb[M.MAIN]["D120"] = "Bybit"
+        wb[M.MAIN]["G120"] = bybit
+        diff = bybit - 50
+        totals["G102"] += diff
+        for key in ("G82", "G129", "L129", "L127"):
+            totals[key] += 7 * diff
     if bad:
         wb[M.MAIN]["G4"] = "=G5+G23*G143"
     data = BytesIO()
@@ -109,6 +116,22 @@ def test_t02_t03_t04_legacy_map(book, vault):
     assert not book.all("position") and not book.all("observation") and not book.all("quote")
 
 
+@pytest.mark.parametrize("amount", [0, 47])
+def test_corrected_bybit_row_is_an_account_not_a_subtotal(book, vault, amount):
+    doc = M.preview(book, "corrected.xlsx", synthetic(bybit=amount))
+    assert doc["verified"] == len(doc["formulas"]) == 47
+    assert not any("G102" in msg for msg in doc["warnings"])
+    with vault.change():
+        result = M.commit(book, doc, decisions(doc))
+    assert result["comparison"]["main"]["diff"] == "0"
+    assert len(book.all("position")) == 99
+    assert L.valuation(book, ON)["net"] == f"{1950 + amount * 7}.00"
+    wrong = M.preview(book, "missing.xlsx", synthetic(bybit=amount, missing=True))
+    assert wrong["verified"] == 46
+    with pytest.raises(Issue), vault.change():
+        M.commit(book, wrong, decisions(wrong))
+
+
 def test_t02_missing_cache_shifted_formula(book, vault):
     doc = M.preview(book, "synthetic.xlsx", synthetic(missing=True))
     assert doc["verified"] == 47
@@ -145,8 +168,8 @@ def test_t05_csv_conflict_and_rollback(book, vault):
     assert L.valuation(book, ON)["net"] == "630.00"
 
 
-def test_template_blank_skips_and_zero(book):
-    wb = load_workbook(BytesIO(exports.blank()))
+def test_template_blank_skips_and_zero(book, legacy_sheets):
+    wb = load_workbook(BytesIO(legacy_sheets[0]))
     ws = wb["持仓"]
     ws["D2"] = "0"
     ws["D4"] = "8765.12"
@@ -161,10 +184,8 @@ def test_template_blank_skips_and_zero(book):
         M.preview(book, "unsafe.xlsx", updated.getvalue())
 
 
-def test_prepared_accounts_have_zero_personal_values_and_dates(book, vault):
-    from worthline.template import blueprint
-
-    blob = blueprint()
+def test_prepared_accounts_have_zero_personal_values_and_dates(book, vault, legacy_sheets):
+    blob = legacy_sheets[1]
     wb = load_workbook(BytesIO(blob))
     ws = wb["持仓"]
     lines = [r for r in ws.iter_rows(min_row=2) if r[0].value]

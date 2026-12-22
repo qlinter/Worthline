@@ -1,0 +1,281 @@
+"""Synthetic account portfolios, month comparisons, and non-posting analytics."""
+
+import pytest
+
+from worthline import insights as I
+from worthline import ledger as L
+from worthline import migration as M
+from worthline import pricing, reports, targets
+from worthline.common import Issue
+
+JAN, FEB = "2025-01-31", "2025-02-28"
+
+
+def add(book, name, /, category="活期", value=100, unit="CNY", **kw):
+    return L.position(book, dict(name=name, category=category, value=value, unit=unit, on=JAN) | kw)
+
+
+def inspect(book, on=FEB, scope="family"):
+    return I.overview(book, L.valuation(book, on, scope))
+
+
+def test_pension_deposits_and_total_default_classification():
+    def field(c):
+        return M.default_fields(M.MAIN, c, "CNY", "原币余额")
+
+    assert field("G9")["use"] == "受限"
+    for c in ("G27", "G29", "G34", "G43", "G45", "G52", "G57"):
+        assert field(c)["category"] == "定存"
+    assert field("G46")["category"] == "理财"
+    assert field("G17")["use"] == "球星卡专款"
+    assert field("G7")["category"] == "活期"
+
+
+def test_windows_do_not_mix_stores_credit_or_reserved_cash(book, vault):
+    with vault.change():
+        add(book, "日常", share=25)
+        add(book, "备用", use="球星卡专款")
+        add(book, "养老", use="受限")
+        add(book, "教育", book="edu")
+        add(book, "到期", "定存", due="2025-03-30", share=50)
+        add(book, "已过期", "定存", due=JAN)
+        add(book, "展期", "定存", due=FEB, renew=True)
+        add(book, "不可赎回", "理财")
+        add(book, "活钱", "理财", redeemDays="31")
+        add(book, "锁定", "理财", redeemDays="3", use="受限")
+        add(book, "应收", "应收", due="2025-05-29", certain=True)
+        add(book, "待核", "应收", due=FEB)
+        add(book, "门店", "门店权益")
+        add(book, "负债", "信用卡", due=FEB)
+    data = inspect(book)
+    assert data["available"] == {"30": "125.00", "90": "325.00"}
+    assert data["layers"]["受限或在途"] == "200.00"
+    assert data["layers"]["非流动资产"] == "100.00"
+    assert inspect(book, scope="edu")["available"]["90"] == "0.00"
+    assert next(g for g in data["groups"]["用途"] if g["name"] == "教育基金")["amount"] == "175.00"
+    assert {a["name"] for a in data["checks"] if a["kind"] == "到期"} == {
+        "已过期",
+        "展期",
+        "待核",
+        "负债",
+    }
+
+
+def test_fixed_comparison_includes_debt_and_crypto_but_never_reprices(book, vault):
+    with vault.change():
+        add(book, "存款", unit="USD")
+        add(book, "卡", "信用卡", 40, "USD")
+        add(book, "币", "数字资产", "0.002", "BTC")
+        pricing.imported(book, FEB, "BTC", 20000, "fake", "测试")
+        pricing.imported(book, FEB, "USD", 7, "fake", "测试")
+        I.configure(book, {"fx": {"USD": "5", "GBP": ""}})
+    view = L.valuation(book, FEB)
+    assert view["net"] == "700.00"
+    assert inspect(book)["fixed"] == dict(net="500.00", diff="-200.00", missing=[])
+    assert L.valuation(book, FEB) == view
+    assert I.preferences(book)["fx"] == {"USD": "5"}
+    assert inspect(book, JAN)["fixed"]["missing"] == ["BTC"]
+    assert inspect(book, JAN)["fixed"]["diff"] is None
+
+
+@pytest.mark.parametrize(
+    "data",
+    [{"limit": 101}, {"change": 0}, {"fx": {"BTC": 9}}, {"fx": {"USD": -1}}, {"fx": {"HKD": "NaN"}}],
+)
+def test_invalid_prefs(book, data):
+    with pytest.raises(Issue):
+        I.configure(book, data)
+
+
+def test_month_preview_uses_the_two_dates_and_keeps_the_missing_side_unknown(book, vault):
+    with vault.change():
+        a = add(book, "储蓄", unit="USD")
+        b = add(book, "钱包", "数字资产", 0, "BTC")
+        c = add(book, "新账户", on=FEB)
+        pricing.imported(book, JAN, "USD", 7, "fake", "测试")
+        pricing.imported(book, FEB, "USD", 6, "fake", "测试")
+        I.configure(book, {"change": "25"})
+    before = book.all("observation")
+    data = dict(rev=book.rev, on=FEB, items={a["id"]: "125", b["id"]: "0.000000000000000001"})
+    result = I.monthly(book, data)
+    rows = result["rows"]
+    assert result["previous"] == JAN
+    assert rows[a["id"]]["amount"] == "25" and rows[a["id"]]["delta"] == "50.00"
+    assert rows[a["id"]]["alert"] and rows[b["id"]]["alert"]
+    assert rows[b["id"]]["delta"] is None and rows[b["id"]]["amount"] == "0.000000000000000001"
+    assert rows[c["id"]]["before"] is None and rows[c["id"]]["delta"] is None
+    assert before == book.all("observation")
+    for bad in (dict(rev=0), dict(items={"absent": "keep"}), dict(items={a["id"]: "-2"})):
+        with pytest.raises(Issue):
+            I.monthly(book, {**data, **bad})
+
+
+def test_checks_and_tree_do_not_change_account_data(book, vault):
+    with vault.change():
+        a = add(book, "养老金")
+        add(book, "养老金", book="edu")
+        add(book, "外币 USD", institution="A")
+        add(book, "存款", "定存")
+        add(book, "测试", "数字资产", 1, "BTC")
+        add(book, "Time deposit")
+        I.save_tree(book, dict(scope="main", order=[a["id"]], expanded=["银行"], hideZero=True))
+    data = inspect(book, "2025-04-30")
+    assert {"流动性", "单位", "核对", "查重", "行情", "到期"} <= {r["kind"] for r in data["checks"]}
+    assert data["tree"]["order"] == []
+    assert inspect(book, scope="main")["tree"]["order"] == [a["id"]]
+    with pytest.raises(Issue):
+        I.save_tree(book, dict(scope="main", order=["missing"], expanded=[]))
+
+
+def test_grouping_total_and_digital_mode_guard(book, vault):
+    with vault.change():
+        add(
+            book,
+            "代币1",
+            "数字资产",
+            "0.123456789012345678",
+            "BTC",
+            wallet="甲",
+            network="A",
+            area="中国香港",
+            region="境外",
+            institution="平台",
+            custody="交易所",
+        )
+        add(book, "代币2", "数字资产", "0.000000000000000001", "BTC", wallet="乙", network="B")
+        add(book, "合计", "数字资产", 300, "USD", wallet="丙")
+        add(book, "账单", "信用卡", 1000)
+        pricing.imported(book, FEB, "BTC", 1000, "fake", "测试")
+        pricing.imported(book, FEB, "USD", 7, "fake", "测试")
+    for data in (
+        dict(wallet="甲", unit="CNY"),
+        dict(wallet="甲", unit="BTC", network="A"),
+        dict(wallet="丙", unit="ETH"),
+        dict(wallet="丙", unit="HKD"),
+    ):
+        with pytest.raises(Issue), vault.change():
+            add(book, "应拒绝", "数字资产", **data)
+    groups = inspect(book)["groups"]
+    assert len(groups["网络"]) == 3 and len(groups["保管位置"]) == 3
+    assert {b["name"] for b in groups["托管方式"]} == {"交易所", "未填方式"}
+    assert {b["name"] for b in groups["地区"]} == {"境内 · 未细分", "境外 · 中国香港"}
+    assert {r["name"]: r["quantity"] for r in groups["数字币种"]} == {
+        "BTC": "0.123456789012345679",
+        "合并估值 · USD": "300",
+    }
+
+
+def test_education_stages_fund_once_and_preserve_old_goal(book, vault):
+    with vault.change():
+        add(book, "教育基金", book="edu")
+        add(book, "拨入", share=20)
+        book.put("settings", dict(goal="250"), key="app")
+    assert reports.special_assets(book, FEB)["plan"]["gap"] == "130.00"
+    request = dict(
+        year="2030",
+        paid="110",
+        spent="5",
+        stages=[
+            dict(name="大学", year="2040", amount="150"),
+            dict(name="小学", year="2030", amount="100"),
+        ],
+    )
+    plan, goal = targets.education(request, "")
+    with vault.change():
+        book.put("education", plan, key="plan")
+        book.put("settings", dict(goal=goal), key="app")
+    result = reports.special_assets(book, FEB)["plan"]
+    assert goal == "250" and result["growth"] == "15.00"
+    assert [r["funded"] for r in result["stages"]] == ["100.00", "20.00"]
+    assert targets.progress(book, None)["gap"] is None
+    assert L.valuation(book, FEB, "family")["net"] == "200.00"
+    with pytest.raises(Issue):
+        targets.education(request, "50")
+    with pytest.raises(Issue):
+        targets.education({"year": "20300"}, "")
+
+
+def test_store_income_never_adds_cash(book, vault):
+    with vault.change():
+        p = add(book, "门店", "门店权益", value=120, cost=100, equity=20)
+        L.position(book, dict(id=p["id"], dividends="10", capitalBack="15", dividendOn=JAN))
+    row = reports.special_assets(book, FEB)["stores"][0]
+    assert (row["remaining"], row["returnAmount"], row["returnRate"]) == ("85", "45", "45")
+    assert L.valuation(book, FEB)["cash"] == "0.00"
+    assert L.valuation(book, FEB)["net"] == "120.00"
+    assert not book.all("event") and not book.all("change")
+    with pytest.raises(Issue), vault.change():
+        L.position(book, dict(id=p["id"], capitalBack=110))
+
+
+def test_legacy_institutions_are_not_section_names(book, vault):
+    with vault.change():
+        a = L.position(
+            book,
+            dict(
+                name="合成银行 · G10",
+                category="活期",
+                value=100,
+                unit="CNY",
+                on=JAN,
+                institution="银行 / Onshore",
+            ),
+            source="Blance Sheet!G10",
+        )
+        b = L.position(
+            book,
+            dict(
+                name="合成交易所 · G120",
+                category="数字资产",
+                value=10,
+                unit="USD",
+                on=JAN,
+                institution="Crypto / Exchange",
+            ),
+            source="Blance Sheet!G120",
+        )
+        add(book, "小额", "数字资产", 1, "BTC", institution="保管机构")
+        add(book, "总计", "数字资产", 1, "USD", institution="保管机构")
+    result = inspect(book)
+    assert result["institutions"][a["id"]] == "合成银行"
+    assert result["institutions"][b["id"]] == "合成交易所"
+    assert any(r["kind"] == "查重" and r["name"] == "总计" for r in result["checks"])
+
+
+def test_wallet_not_repeated_across_book_or_total_and_components(book, vault):
+    with vault.change():
+        add(book, "合成钱包", "数字资产", unit="USD")
+        add(book, "明细", "数字资产", unit="BTC", wallet="VO")
+    with pytest.raises(Issue), vault.change():
+        add(book, "合成钱包", "数字资产", unit="ETH")
+    with pytest.raises(Issue), vault.change():
+        add(book, "另一账本", "数字资产", unit="USD", wallet="vo", book="edu")
+
+
+def test_frozen_preview_rechecks_latest_proposed_amounts(book, vault):
+    with vault.change():
+        a = add(book, "同名", value="123", institution="A")
+        b = add(book, "同名", value="20", institution="B")
+    request = dict(
+        on=FEB,
+        scope="family",
+        kind="month",
+        rev=book.rev,
+        note="再核对",
+        items={a["id"]: dict(mode="keep"), b["id"]: dict(mode="actual", value="123")},
+    )
+    preview = reports.preview(book, request, prices={})
+    assert {i["kind"] for i in preview["checks"]} == {"查重", "环比"}
+    assert not book.all("snapshot") and L.valuation(book, FEB)["net"] == "143.00"
+
+
+def test_overdue_and_zero_do_not_trigger_false_liquidity(book, vault):
+    with vault.change():
+        add(book, "小数", value=".004")
+        add(book, "待收", "应收", ".004", due=FEB, certain=True)
+        add(book, "未知", "定存", 0)
+        add(book, "缺价", value=20, unit="HKD")
+        add(book, "未确认", "理财", redeemDays="")
+    result = inspect(book)
+    assert result["available"]["30"] == "0.01"
+    assert not any(m["name"] == "未知" for m in result["checks"])

@@ -10,10 +10,11 @@ import tkinter as tk
 import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 from worthline.__main__ import DEFAULT_PORT, exclusive, make_server
 from worthline.api import app_root
+from worthline.browser_pages import BrowserPages
 
 TITLE = "Worthline · 启动器"
 
@@ -53,6 +54,12 @@ def local_socket(port=DEFAULT_PORT):
 class Launcher:
     def __init__(self, server, sock, reopen):
         self.server = server
+        # Only the desktop launcher offers a browser-side exit. The CLI keeps its own lifetime.
+        server.config.app.state.exit_launcher = self.request_exit
+        server.config.app.state.pick_folder = self.pick_folder
+        self.pages = BrowserPages()
+        server.config.app.state.pages = self.pages
+        self.choosing = threading.Lock()
         self.reopen = reopen
         self.url = f"http://127.0.0.1:{sock.getsockname()[1]}"
         self.worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, name="Worthline")
@@ -68,30 +75,30 @@ class Launcher:
             icon = Path(__file__).resolve().parents[1] / "build" / "worthline.ico"
             if icon.is_file():
                 w.iconbitmap(str(icon))
-        w.protocol("WM_DELETE_WINDOW", self.stop)
+        w.protocol("WM_DELETE_WINDOW", self.hide_prompt)
 
         body = tk.Frame(w, bg="#ffffff", padx=24, pady=20)
         body.pack()
         font = "Microsoft YaHei UI"
-        tk.Label(body, text="Worthline", font=("Segoe UI", 19, "bold"), bg="white", fg="#135949").pack(
+        tk.Label(body, text="Worthline", font=("Segoe UI", 19, "bold"), bg="white", fg="#255ddd").pack(
             anchor="w"
         )
         self.status = tk.Label(
-            body, text="正在启动本机服务…", font=(font, 11, "bold"), bg="white", fg="#173d34"
+            body, text="正在启动本机服务…", font=(font, 11, "bold"), bg="white", fg="#11213d"
         )
         self.status.pack(anchor="w", pady=(12, 4))
         address = tk.Entry(
-            body, font=("Consolas", 11), fg="#135949", readonlybackground="#eff7f4", relief="flat"
+            body, font=("Consolas", 11), fg="#255ddd", readonlybackground="#eff4ff", relief="flat"
         )
         address.insert(0, self.url)
         address.configure(state="readonly")
         address.pack(fill="x", ipady=6)
         tk.Label(
             body,
-            text="关闭网页后可以重新打开。退出前请先保存草稿。\n关闭此窗口会锁定账本并停止本机服务。",
+            text="可复制上方地址打开账本。\n关闭最后一个账本页面后将自动退出。",
             justify="left",
             font=(font, 10),
-            fg="#566964",
+            fg="#51627e",
             bg="white",
         ).pack(anchor="w", pady=12)
         buttons = tk.Frame(body, bg="white")
@@ -102,34 +109,79 @@ class Launcher:
             text="打开账本",
             command=self.open_page,
             state="disabled",
-            bg="#135949",
+            bg="#255ddd",
             fg="white",
-            activebackground="#0d473a",
+            activebackground="#1647b8",
             activeforeground="white",
             **style,
         )
         self.open_button.pack(side="left", fill="x", expand=True)
         self.exit_button = tk.Button(
-            buttons, text="退出程序", command=self.stop, bg="#edf2f0", fg="#254d43", **style
+            buttons, text="退出程序", command=self.stop, bg="#eef3fa", fg="#293d61", **style
         )
         self.exit_button.pack(side="right", padx=(10, 0))
-        w.eval("tk::PlaceWindow . center")
+
+    def hide_prompt(self):
+        self.window.withdraw()
+        self.pages.prompt_closed()
 
     def open_page(self):
+        self.pages.opening()
         try:
             opened = webbrowser.open(self.url)
         except (OSError, webbrowser.Error):
             opened = False
         if opened:
             self.status.configure(text="本机服务运行中")
-            self.window.iconify()
+            self.window.withdraw()
         else:
             self.status.configure(text="请复制下方地址，在浏览器中打开")
+            self.pages.opening(automatic=False)
+            self.window.eval("tk::PlaceWindow . center")
             self.window.deiconify()
             self.window.lift()
 
-    def stop(self):
+    def pick_folder(self, start):
+        """Let the Tk main loop handle the native picker, not the HTTP worker."""
+        from worthline.common import Issue
+
+        if not self.choosing.acquire(blocking=False):
+            raise Issue("已有文件夹选择窗口打开")
+        done = threading.Event()
+        result = None
+
+        def choose():
+            nonlocal result
+            try:
+                result = filedialog.askdirectory(
+                    parent=self.window,
+                    title="Worthline · 选择文件夹",
+                    initialdir=str(start) if start.is_dir() else "",
+                    mustexist=True,
+                )
+            except (OSError, tk.TclError):
+                pass
+            finally:
+                done.set()
+
+        try:
+            self.window.after(0, choose)
+            while not done.wait(0.2):
+                if self.server.should_exit:
+                    return ""
+            if result is None:
+                raise Issue("无法打开文件夹选择窗口，请手动输入路径")
+            return str(Path(result)) if result else ""
+        finally:
+            self.choosing.release()
+
+    def request_exit(self):
+        # Uvicorn waits for the current response. Do not call Tk from the API worker.
+        self.pages.stop()
         self.server.should_exit = True
+
+    def stop(self):
+        self.request_exit()
         self.status.configure(text="正在安全退出…")
         self.open_button.configure(state="disabled")
         self.exit_button.configure(state="disabled")
@@ -146,6 +198,8 @@ class Launcher:
                 self.ready = True
                 self.open_button.configure(state="normal")
                 self.open_page()
+            elif self.pages.expired():
+                self.request_exit()
         self.window.after(200, self.poll)
 
     def run(self):
@@ -154,7 +208,7 @@ class Launcher:
             self.window.after(100, self.poll)
             self.window.mainloop()
         finally:
-            self.server.should_exit = True
+            self.request_exit()
             self.worker.join()
 
 

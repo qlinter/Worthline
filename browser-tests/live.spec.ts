@@ -2,6 +2,7 @@
  * Explicit opt-in, isolated vault. Uses only fixed public symbols.
  * Never send a user's book to a provider. WL_E2E_LIVE=1 npm run e2e.
  */
+import { openPage } from './navigation'
 import { test, expect } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import type { State, Quote } from '../ui/types'
@@ -44,7 +45,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
     'XSGD',
     'XUSD',
   ].sort()
-  await page.getByRole('button', { name: '行情中心', exact: true }).click()
+  await openPage(page, '行情中心')
   await expect
     .poll(async () => Object.keys((await state()).current.prices).length, {
       timeout: 75000,
@@ -73,6 +74,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   const d = new Date(initial.today + 'T12:00:00Z')
   d.setUTCDate(d.getUTCDate() - 2)
   const day = d.toISOString().slice(0, 10)
+  await page.locator('.priceHistory summary').click()
   await page.getByLabel('历史行情日期').fill(day)
   await page.getByRole('button', { name: '补取这一天' }).click()
   const hist = async (): Promise<Record<string, Quote>> =>

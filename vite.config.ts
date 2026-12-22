@@ -1,7 +1,30 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'worthline-guide',
+      transform(markdown, id) {
+        if (!id.endsWith('.md?guide')) return
+        // Share the first paragraph of each topic with the UI, not the full manual.
+        const summaries = new Map()
+        for (const section of markdown.replaceAll('\r\n', '\n').split(/^## /m).slice(1)) {
+          const [heading, ...topics] = section.split(/^### /m)
+          if (!topics.length) continue
+          const title = heading.split('\n')[0].trim()
+          if (summaries.has(title)) this.error('使用说明页面重复 ' + title)
+          const items = topics.map((topic) => {
+            const [name, description] = topic.trim().split(/\n\s*\n/, 2)
+            if (!name || !description) this.error('使用说明缺少标题或摘要 ' + title)
+            return { name, description }
+          })
+          summaries.set(title, items)
+        }
+        return { code: 'export default ' + JSON.stringify(Object.fromEntries(summaries)), map: null }
+      },
+    },
+  ],
   server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy: { '/api': 'http://127.0.0.1:8765' } },
   build: {
     target: 'es2022',

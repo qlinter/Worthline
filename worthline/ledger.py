@@ -7,8 +7,10 @@ from decimal import Decimal as D
 
 from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today, uid
 from .markets import COINS, SYMBOLS
-from .pricing import convert, latest, rates
+from .pricing import latest, rates, value_at
 
+DEPOSIT_SOURCES = {f"Blance Sheet!G{n}" for n in (27, 29, 34, 43, 45, 52, 57)}
+LEGACY_PARTS = {"G46": ["G47", "G48", "G49"], "G103": ["G104", "G105"]}
 CASH = ("现金", "活期")
 DEBT = ("信用卡", "借款", "应付")
 CATEGORIES = (
@@ -57,6 +59,11 @@ def portion(p, scope):
     return ONE if p["book"] == "edu" else D(p["share"]) / 100
 
 
+def identity(p):
+    """Use the same key for manual entries and spreadsheet imports."""
+    return tuple(p.get(key, "") for key in ("book", "institution", "name", "unit", "network"))
+
+
 def pos_data(data):
     cat = data["category"]
     unit = data["unit"]
@@ -80,6 +87,21 @@ def pos_data(data):
     due = day(data.get("due"), future=True) if data.get("due") else ""
     region = data.get("region", "境内")
     check(region in ("境内", "境外", "其他"), "地区无效")
+    redeem = num(data.get("redeemDays") or 0, label="赎回天数")
+    check(redeem <= 90 and redeem == int(redeem), "快速赎回天数请填 1 至 90 的整数，留空表示未确认")
+    return_capital = num(data.get("capitalBack") or 0, label="已收回本金")
+    cost = num(data.get("cost") or 0, label="成本")
+    paid = num(data.get("dividends") or 0, label="已收分红")
+    last_paid = day(data["dividendOn"]) if data.get("dividendOn") else ""
+    if cat == "门店权益":
+        check(return_capital <= cost, "已收回本金不能超过累计实缴")
+        check(not last_paid or paid, "填写分红日期前请先填写累计分红")
+    custody = string(data.get("custody", ""), "托管方式", 20, True)
+    check(
+        custody
+        in ("", "银行", "券商", "交易所", "自托管钱包", "基金平台", "支付平台", "自行持有", "其他"),
+        "托管方式无效",
+    )
     equity = num(data.get("equity") or "0", label="持股比例")
     check(equity <= 100, "持股比例不能大于 100%")
     return dict(
@@ -94,7 +116,14 @@ def pos_data(data):
         due=due,
         note=string(data.get("note", ""), "备注", 500, True),
         equity=dec(equity),
-        cost=dec(num(data.get("cost") or 0, label="成本")),
+        cost=dec(cost),
+        capitalBack=dec(return_capital),
+        dividends=dec(paid),
+        dividendOn=last_paid,
+        area=string(data.get("area", ""), "国家或地区", 40, True),
+        custody=custody,
+        redeemDays=int(redeem) if cat == "理财" else 0,
+        wallet=string(data.get("wallet", ""), "数字资产账户标识", 60, True) if cat == "数字资产" else "",
         network=string(data.get("network", ""), "网络", 100, True),
         renew=bool(data.get("renew", False)),
         certain=bool(data.get("certain", False)),
@@ -126,9 +155,20 @@ def observe(book, pos, on, value, *, note="", batch="", source="", mode="实际"
     )
 
 
+def wallet_key(fields):
+    if fields["category"] != "数字资产":
+        return None
+    alias = fields.get("wallet", "").casefold()
+    return (
+        ("alias", alias)
+        if alias
+        else ("name", fields["book"], fields["institution"].casefold(), fields["name"].casefold())
+    )
+
+
 def position(book, data, *, batch="", source=""):
-    fields = pos_data(data)
     current = book.require("position", data["id"]) if data.get("id") else None
+    fields = pos_data({**(current or {}), **data})
     start = current["start"] if current else day(data["on"])
     check(not current or not current.get("closed"), "账户已关闭")
     if current:
@@ -141,8 +181,19 @@ def position(book, data, *, batch="", source=""):
     key = current["id"] if current else uid()
     for p in book.all("position"):
         if p["id"] != key and not p.get("closed"):
+            if wallet_key(fields) and wallet_key(fields) == wallet_key(p):
+                check(
+                    fields["unit"] in COINS and p["unit"] in COINS,
+                    "该数字资产账户已登记总值或明细。同一账户只能选一种方式",
+                )
+                check(
+                    not fields["wallet"]
+                    or (fields["unit"], fields["network"].casefold())
+                    != (p["unit"], p["network"].casefold()),
+                    "同一数字资产账户已登记该网络和币种，请更新原余额",
+                )
             check(
-                any(p[k] != fields[k] for k in ("book", "name", "unit", "institution", "network")),
+                identity(p) != identity(fields),
                 f"已存在同名账户 {fields['name']}，请改名或在原账户核对",
             )
     pos = book.put(
@@ -251,6 +302,12 @@ def balances(book, on):
     return rows, events
 
 
+def editable_balances(book, on):
+    """Both the monthly worksheet and Excel edit whole, open accounts only."""
+    rows, _ = balances(book, on)
+    return ((p, o, qty) for p, o, qty in rows if not p.get("closed") and not p.get("transit"))
+
+
 def balance(book, key, on):
     for p, _, q in balances(book, on)[0]:
         if p["id"] == key:
@@ -331,10 +388,20 @@ def settle_legacy(book, data):
 
 
 def valuation(book, on, scope="main", *, prices=None):
+    return valuations(book, on, (scope,), prices=prices)[scope]
+
+
+def valuations(book, on, scopes=BOOKS, *, prices=None):
+    """Value several scopes from one dated balance calculation and one set of quotes."""
     day(on)
-    check(scope in BOOKS, "无效范围")
+    scopes = tuple(scopes)
+    check(all(scope in BOOKS for scope in scopes), "无效范围")
     prices = latest(book, on) if prices is None else prices
-    rows, events = balances(book, on)
+    rows, _ = balances(book, on)
+    return {scope: _value(rows, on, scope, prices) for scope in scopes}
+
+
+def _value(rows, on, scope, prices):
     assets = liabilities = cash = all_cash = ZERO
     lines = []
     missing = set()
@@ -350,7 +417,7 @@ def valuation(book, on, scope="main", *, prices=None):
         old = [s for s in requires if s in prices and prices[s]["stale"]] if quantity else []
         missing.update(gaps)
         stale.update(old)
-        raw = convert(quantity, unit, prices)
+        raw = value_at(quantity, price, fx)
         free = ZERO
         if raw is not None:
             if sign(p) < 0:

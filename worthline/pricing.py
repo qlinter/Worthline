@@ -84,14 +84,17 @@ def set_override(book, data):
         "有效期应在起始日期后 31 天内",
     )
     key = f"{on}:manual:{s}"
+    # Shortening or removing an override also affects dates covered by its old expiry.
+    affected_until = max(until, book.get("quote", key, {}).get("until", on))
     if data.get("remove"):
         book.remove("quote", key)
-        return
+        return affected_until
     reason = string(data.get("reason"), "手填依据", 200)
     q = markets.quote(
         s, num(data["price"], positive=True), "手动", markets.reference_time(on), "manual", reason
     )
     book.put("quote", {**q, "until": until, "on": on}, key=key)
+    return affected_until
 
 
 def rates(unit, prices):
@@ -107,11 +110,15 @@ def rates(unit, prices):
     return ONE, p, required
 
 
-def convert(qty, unit, prices):
-    p, r, _ = rates(unit, prices)
-    if p is None:
+def value_at(qty, price, fx):
+    if price is None:
         return None if qty else Decimal(0)
-    return qty * p * r
+    return qty * price * fx
+
+
+def convert(qty, unit, prices):
+    price, fx, _ = rates(unit, prices)
+    return value_at(qty, price, fx)
 
 
 def imported(book, on, symbol, value, batch, source):

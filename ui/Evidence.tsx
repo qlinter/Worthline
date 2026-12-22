@@ -85,7 +85,7 @@ export function AccountEvidence({ id, items }: { id: string; items: Evidence[] }
     <details className="evidenceList">
       <summary>对账凭证 · {items.length} 份</summary>
       <div className="stack compact">
-        <Note>凭证保存在本机，确认后留档。单份 4 MB，合计 24 MB。</Note>
+        <Note>单份 ≤ 4 MB · 合计 ≤ 24 MB</Note>
         <EvidenceList
           items={items}
           remove={async (fid) => {
