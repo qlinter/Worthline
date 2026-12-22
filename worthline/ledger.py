@@ -7,7 +7,7 @@ from decimal import Decimal as D
 
 from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today, uid
 from .markets import COINS, SYMBOLS
-from .pricing import convert, latest, rates
+from .pricing import latest, rates, value_at
 
 DEPOSIT_SOURCES = {f"Blance Sheet!G{n}" for n in (27, 29, 34, 43, 45, 52, 57)}
 LEGACY_PARTS = {"G46": ["G47", "G48", "G49"], "G103": ["G104", "G105"]}
@@ -57,6 +57,11 @@ def portion(p, scope):
     if scope == "main":
         return ONE if p["book"] == "main" else ZERO
     return ONE if p["book"] == "edu" else D(p["share"]) / 100
+
+
+def identity(p):
+    """Use the same key for manual entries and spreadsheet imports."""
+    return tuple(p.get(key, "") for key in ("book", "institution", "name", "unit", "network"))
 
 
 def pos_data(data):
@@ -188,7 +193,7 @@ def position(book, data, *, batch="", source=""):
                     "同一数字资产账户已登记该网络和币种，请更新原余额",
                 )
             check(
-                any(p[k] != fields[k] for k in ("book", "name", "unit", "institution", "network")),
+                identity(p) != identity(fields),
                 f"已存在同名账户 {fields['name']}，请改名或在原账户核对",
             )
     pos = book.put(
@@ -297,6 +302,12 @@ def balances(book, on):
     return rows, events
 
 
+def editable_balances(book, on):
+    """Both the monthly worksheet and Excel edit whole, open accounts only."""
+    rows, _ = balances(book, on)
+    return ((p, o, qty) for p, o, qty in rows if not p.get("closed") and not p.get("transit"))
+
+
 def balance(book, key, on):
     for p, _, q in balances(book, on)[0]:
         if p["id"] == key:
@@ -377,10 +388,20 @@ def settle_legacy(book, data):
 
 
 def valuation(book, on, scope="main", *, prices=None):
+    return valuations(book, on, (scope,), prices=prices)[scope]
+
+
+def valuations(book, on, scopes=BOOKS, *, prices=None):
+    """Value several scopes from one dated balance calculation and one set of quotes."""
     day(on)
-    check(scope in BOOKS, "无效范围")
+    scopes = tuple(scopes)
+    check(all(scope in BOOKS for scope in scopes), "无效范围")
     prices = latest(book, on) if prices is None else prices
-    rows, events = balances(book, on)
+    rows, _ = balances(book, on)
+    return {scope: _value(rows, on, scope, prices) for scope in scopes}
+
+
+def _value(rows, on, scope, prices):
     assets = liabilities = cash = all_cash = ZERO
     lines = []
     missing = set()
@@ -396,7 +417,7 @@ def valuation(book, on, scope="main", *, prices=None):
         old = [s for s in requires if s in prices and prices[s]["stale"]] if quantity else []
         missing.update(gaps)
         stale.update(old)
-        raw = convert(quantity, unit, prices)
+        raw = value_at(quantity, price, fx)
         free = ZERO
         if raw is not None:
             if sign(p) < 0:

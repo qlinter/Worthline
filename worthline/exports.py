@@ -10,7 +10,25 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from .ledger import CATEGORIES, SCOPES, UNITS, USES, normalize_use
-from .migration import COLS, SHARE_COLUMN
+
+# Shared by blank templates, imported holdings and valuation exports.
+SHARE_COLUMN = "教育基金比例"
+COLS = (
+    "账户名称",
+    "分类",
+    "单位",
+    "余额或数量",
+    "账本",
+    "机构",
+    "地区",
+    "用途",
+    SHARE_COLUMN,
+    "到期日",
+    "备注",
+    "核对日",
+    "网络",
+)
+CURRENT_SHEET = "当前账户"
 
 
 def clean(x):
@@ -32,7 +50,7 @@ def csv_bytes(rows):
     return out.getvalue().encode("utf-8-sig")
 
 
-def workbook(tables, *, template=False):
+def workbook(tables, *, template=None):
     wb = Workbook()
     wb.remove(wb.active)
     for name, rows in tables.items():
@@ -43,79 +61,52 @@ def workbook(tables, *, template=False):
             for cell in ws[i]:
                 cell.number_format = "@"
                 cell.font = Font(
-                    name="Microsoft YaHei", size=10, bold=i == 1, color="FFFFFF" if i == 1 else "1D4141"
+                    name="Microsoft YaHei", size=10, bold=i == 1, color="FFFFFF" if i == 1 else "172642"
                 )
                 if i == 1 or i % 2 == 0:
-                    cell.fill = PatternFill("solid", fgColor="135A50" if i == 1 else "EDF6F2")
+                    cell.fill = PatternFill("solid", fgColor="183671" if i == 1 else "F0F5FF")
                 cell.alignment = Alignment(vertical="center")
         for j in range(1, ws.max_column + 1):
             ws.column_dimensions[get_column_letter(j)].width = 26 if j == 1 else 21
         ws.freeze_panes = "B2"
         ws.auto_filter.ref = ws.dimensions
     if template:
-        ws = wb["持仓"]
-        wb["填写说明"].column_dimensions["B"].width = 104
-        ws.column_dimensions["A"].width = 34
-        ws.column_dimensions["D"].width = 26
-        ws.column_dimensions["O"].width = 56
-        ws.sheet_view.showGridLines = True
-        for r in range(2, ws.max_row + 1):
-            ws[f"D{r}"].fill = PatternFill("solid", fgColor="FFF4D8")
-        for c, choices in (
-            ("B", CATEGORIES),
-            ("C", UNITS),
-            ("E", (SCOPES["main"], SCOPES["edu"])),
-            ("G", ("境内", "境外", "其他")),
-            ("H", tuple(s for s in USES if s != "在途")),
-        ):
-            v = DataValidation(type="list", formula1='"' + ",".join(choices) + '"', allow_blank=True)
-            v.showErrorMessage = True
-            v.error = "请从列表选择"
-            ws.add_data_validation(v)
-            v.add(c + "2:" + c + "2001")
-        for c in ("A", "D", "J", "L"):
-            for i in range(2, 102):
-                ws[f"{c}{i}"].number_format = "@"
+        _format_template(wb, template)
     data = BytesIO()
     wb.save(data)
     return data.getvalue()
 
 
-def blank():
-    rows = [COLS]
+def _format_template(wb, name):
+    ws = wb[name]
+    current = name == CURRENT_SHEET
+    wb["填写说明"].column_dimensions["B"].width = 99 if current else 104
+    ws.column_dimensions["A"].width = 34
+    ws.column_dimensions["D"].width = 34 if current else 26
+    for row in ws.iter_rows(min_row=2, min_col=4, max_col=4):
+        row[0].fill = PatternFill("solid", fgColor="FFF4D8")
+        if current:
+            row[0].alignment = Alignment(horizontal="right", vertical="center")
+    if current:
+        for col in ("N", "O", "P"):
+            ws.column_dimensions[col].hidden = True
+        return
 
-    def add(name, category, unit="CNY", scope="main", use="自由"):
-        rows.append([name, category, unit, "", SCOPES[scope], "", "境内", use])
-
-    for category in ("现金", "活期", "定存", "理财", "证券基金"):
-        add(category, category)
-    for s in UNITS[1:6]:
-        add(s + " 账户", "活期", s)
-    for s in UNITS[6:]:
-        add(s + " 持仓", "数字资产", s)
-    for name in ("门店 A", "门店 B", "门店 C"):
-        add(name, "门店权益")
-    add("球星卡专款", "活期", use="球星卡专款")
-    add("Card Vault", "球星卡")
-    for cat in ("信用卡", "借款", "应收", "应付"):
-        add(cat, cat)
-    add("教育基金 · 基金", "证券基金", scope="edu")
-    add("教育基金 · BTC", "数字资产", "BTC", scope="edu")
-    return workbook(
-        {
-            "持仓": rows,
-            "填写说明": [
-                ["项目", "填写要求"],
-                ["余额或数量", "空白不导入，负债填正数"],
-                [SHARE_COLUMN, "从「个人」划给「教育基金」的比例，填 0 到 100"],
-                ["避免重复", "已在「个人」划拨的部分，请勿在「教育基金」重复填写。"],
-                ["日期", "YYYY-MM-DD，留空则采用导入页面的核对日"],
-                ["数字资产", "有数量用代币单位，仅有总估值用法币"],
-                ["机构与备注", "请勿填写密码、私钥或完整账户号码"],
-            ],
-        },
-        template=True,
-    )
+    for c, choices in (
+        ("B", CATEGORIES),
+        ("C", UNITS),
+        ("E", (SCOPES["main"], SCOPES["edu"])),
+        ("G", ("境内", "境外", "其他")),
+        ("H", tuple(s for s in USES if s != "在途")),
+    ):
+        v = DataValidation(type="list", formula1='"' + ",".join(choices) + '"', allow_blank=True)
+        v.showErrorMessage = True
+        v.error = "请从列表选择"
+        ws.add_data_validation(v)
+        v.add(c + "2:" + c + "2001")
+    for c in ("A", "D", "J", "L"):
+        for i in range(2, 102):
+            ws[f"{c}{i}"].number_format = "@"
 
 
 def card_budget_tables(summary, *, masked):

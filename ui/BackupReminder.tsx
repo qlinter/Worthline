@@ -48,19 +48,16 @@ export function BackupReminder({ compact = false }: { compact?: boolean }) {
     >
       <div className="backupDates">
         <div>
-          <small>上次生成独立备份</small>
+          <small>上次创建</small>
           <strong>{age(b.exportDays)}</strong>
           <small>{time(b.exported)}</small>
         </div>
         <div>
-          <small>上次成功验证</small>
+          <small>上次验证</small>
           <strong>{age(b.verifyDays)}</strong>
           <small>{time(b.verified)}</small>
         </div>
       </div>
-      <p className="small">
-        每 {b.interval} 天提醒。本机备份不计入。请将 .wlb 文件另存到其他设备并验证，生成记录不能确认下载成功。
-      </p>
       <div className="row wrap topSpace">
         <button className="btn primary" onClick={() => open({ type: 'backup' })}>
           <ShieldCheck size={15} />

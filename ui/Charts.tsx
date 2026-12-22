@@ -4,16 +4,17 @@ import { LineChart, PieChart } from 'echarts/charts'
 import { TooltipComponent, GridComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import { cash, shortDate } from './shared'
+import { useDark } from './Theme'
 echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
 export const palette = [
-  '#087365',
-  '#5cb9a7',
-  '#efb45c',
-  '#668ab5',
-  '#9787bb',
-  '#d28371',
-  '#94ab65',
-  '#76a8b8',
+  '#255ddd',
+  '#65b4ed',
+  '#e9ac54',
+  '#637eb7',
+  '#9a84ef',
+  '#d88185',
+  '#47b7ab',
+  '#879bb4',
 ]
 export type Slice = { name: string; value: number }
 export type Point = { date: string; value: number; current?: boolean; id?: string; estimated?: boolean }
@@ -26,6 +27,7 @@ function Draw({
   label: string
   select?: (i: number) => void
 }) {
+  const dark = useDark()
   const el = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
   const handler = useRef(select)
@@ -48,8 +50,19 @@ function Draw({
     }
   }, [])
   useEffect(() => {
-    chart.current?.setOption(option, true)
-  }, [option])
+    chart.current?.setOption(
+      {
+        ...option,
+        tooltip: {
+          ...(option.tooltip as object),
+          backgroundColor: dark ? '#182641' : '#fff',
+          borderColor: dark ? '#3c5070' : '#dee6f2',
+          textStyle: { color: dark ? '#e7efff' : '#142746' },
+        },
+      },
+      true,
+    )
+  }, [option, dark])
   return <div className="drawing" ref={el} role="img" aria-label={label} />
 }
 export function Donut({ data }: { data: Slice[] }) {
@@ -81,8 +94,9 @@ export function Donut({ data }: { data: Slice[] }) {
   )
 }
 export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Point) => void }) {
-  const fg = '#536775',
-    line = '#087e70'
+  const dark = useDark()
+  const fg = dark ? '#a7b8d4' : '#566781',
+    line = dark ? '#84adff' : '#255ddd'
   const dates = points.map((p) => p.date)
   const array: (Point | null)[] = [],
     labels: string[] = []
@@ -104,7 +118,7 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
     symbol: 'circle',
     clip: false,
     lineStyle: { width: 2.5, color: line },
-    itemStyle: { color: line, borderWidth: 1.5, borderColor: '#fff' },
+    itemStyle: { color: line, borderWidth: 1.5, borderColor: dark ? '#121c2e' : '#fff' },
   }
   const option = {
     animation: false,
@@ -122,7 +136,7 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
               (p.current ? '当前估值' : p.estimated ? '日终估算' : '已确认') +
               '\n' +
               cash(p.value)
-          : '未盘点'
+          : '未对账'
       },
     },
     xAxis: {
@@ -144,7 +158,7 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
       scale: true,
       splitNumber: 3,
       minInterval: 0.01,
-      splitLine: { lineStyle: { color: '#dde7eb', type: 'dashed' } },
+      splitLine: { lineStyle: { color: dark ? '#2b3c58' : '#dee6f2', type: 'dashed' } },
       axisLabel: {
         color: fg,
         fontSize: 12,
@@ -158,15 +172,15 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
         symbolSize: dates.length > 60 ? 3 : 7,
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(41,164,123,.24)' },
-            { offset: 1, color: 'rgba(155,218,174,0)' },
+            { offset: 0, color: 'rgba(56,119,255,.23)' },
+            { offset: 1, color: 'rgba(105,158,255,0)' },
           ]),
         },
       },
       {
         ...base,
         symbolSize: 6,
-        lineStyle: { width: 2, type: 'dashed', color: '#4da788' },
+        lineStyle: { width: 2, type: 'dashed', color: '#719bfc' },
         data: array.map((p, i) =>
           p &&
           (p.estimated ||
@@ -177,7 +191,9 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
             ? {
                 value: p.value,
                 symbolSize: p.current ? 11 : 6,
-                itemStyle: p.current ? { color: line, borderColor: '#e2f5ed', borderWidth: 3 } : undefined,
+                itemStyle: p.current
+                  ? { color: line, borderColor: dark ? '#28487f' : '#e3edff', borderWidth: 3 }
+                  : undefined,
               }
             : null,
         ),

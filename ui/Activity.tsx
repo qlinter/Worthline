@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, ArrowLeftRight, Sigma } from 'lucide-react'
-import { api, errorText } from './api'
+import { useResource } from './useResource'
 import {
   Actions,
   Dialog,
   Empty,
   Field,
   Loading,
-  Pages,
+  usePagination,
   Panel,
   Select,
   Tabs,
@@ -33,10 +33,7 @@ export function EventEdit({ entry, seed }: { entry?: Change; seed?: Omit<Change,
     ...seed,
   })
   return (
-    <Dialog
-      title={entry ? '编辑重大资产变动' : '记录重大资产变动'}
-      desc="仅供独立分析，不会改变任何账户余额、负债或财务总览。"
-    >
+    <Dialog title={entry ? '编辑重大资产变动' : '记录重大资产变动'} desc="独立记录，不改变账户余额。">
       <form
         onSubmit={task.submit(async () => {
           await mutate(
@@ -78,7 +75,7 @@ export function EventEdit({ entry, seed }: { entry?: Change; seed?: Omit<Change,
               onChange={(direction) => set({ ...form, direction: direction as Direction })}
             />
           </Field>
-          <Field label="变动金额（人民币）" wide hint="填写正数。内部调整单列，不计入增减差额。">
+          <Field label="变动金额（人民币）" wide>
             <input
               required
               autoFocus
@@ -109,7 +106,7 @@ function VoidChange({ entry, close }: { entry: Change; close: () => void }) {
   const task = useTask()
   const [reason, set] = useState('')
   return (
-    <Dialog title="作废重大资产变动" desc="作废后保留原记录，从分析中移除。账户余额不变。" close={close}>
+    <Dialog title="作废重大资产变动" desc="作废后保留记录，不参与统计。" close={close}>
       <form
         onSubmit={task.submit(async () => {
           await mutate('event_update', { id: entry.id, action: 'void', reason }, '已作废变动')
@@ -152,7 +149,7 @@ function Summary({ data }: { data: ChangeSummary }) {
         ))}
       </div>
       {!!data.groups.length && (
-        <Panel title="按类型汇总" action={<small>人民币 · 已排除作废记录</small>}>
+        <Panel title="按类型汇总" action={<small>人民币</small>}>
           <div className="changeGroups">
             {data.groups.map((g) => (
               <div key={g.type + g.direction}>
@@ -179,11 +176,11 @@ function Summary({ data }: { data: ChangeSummary }) {
 
 function ChangeList({ data }: { data: ChangeSummary }) {
   const { open } = useBook()
-  const [page, setPage] = useState(0)
+
   const [tab, setTab] = useState('active')
   const [voiding, setVoiding] = useState<Change>()
   const rows = data.rows.filter((row) => !!row.void === (tab === 'void'))
-  const index = Math.min(page, Math.max(0, Math.ceil(rows.length / 15) - 1))
+  const { items, controls, setPage } = usePagination(rows)
   return (
     <Panel
       title={'变动明细 · ' + rows.length}
@@ -212,7 +209,7 @@ function ChangeList({ data }: { data: ChangeSummary }) {
               </tr>
             </thead>
             <tbody>
-              {rows.slice(index * 15, index * 15 + 15).map((row) => (
+              {items.map((row) => (
                 <tr key={row.id}>
                   <td className="date">
                     <time>{row.on}</time>
@@ -248,12 +245,9 @@ function ChangeList({ data }: { data: ChangeSummary }) {
           </table>
         </div>
       ) : (
-        <Empty
-          title={tab === 'void' ? '这段时间没有作废记录' : '这段时间没有重大资产变动'}
-          desc={tab === 'active' && '可按需记录大额收入、支出和投资调整。日常只需在「账户与资产」更新余额。'}
-        />
+        <Empty title={tab === 'void' ? '这段时间没有作废记录' : '这段时间没有重大资产变动'} />
       )}
-      <Pages n={rows.length} index={index} change={setPage} />
+      {controls}
       {voiding && <VoidChange entry={voiding} close={() => setVoiding(undefined)} />}
     </Panel>
   )
@@ -262,7 +256,7 @@ function ChangeList({ data }: { data: ChangeSummary }) {
 export function ActivityPage() {
   const { state, scope } = useBook()
   const [range, setRange] = useState('all')
-  const [result, setResult] = useState<{ key: string; data?: ChangeSummary; error?: string }>()
+
   const start =
     range === 'month'
       ? state.today.slice(0, 8) + '01'
@@ -270,27 +264,14 @@ export function ActivityPage() {
         ? state.today.slice(0, 4) + '-01-01'
         : ''
   const query = new URLSearchParams({ scope, start, end: state.today }).toString()
-  const key = query + ':' + state.rev
-  useEffect(() => {
-    let active = true
-    api<ChangeSummary>('changes?' + query)
-      .then((data) => {
-        if (active) setResult({ key, data })
-      })
-      .catch((e) => {
-        if (active) setResult({ key, error: errorText(e) })
-      })
-    return () => {
-      active = false
-    }
-  }, [key, query])
+  const result = useResource<ChangeSummary>('changes?' + query, state.rev)
   return (
     <div className="stack">
       <div className="changeIntro">
-        <small>仅统计已记录的变动，内部调整单列。账户余额与总览保持不变。</small>
+        <small>独立统计 · 不影响账户余额</small>
         <Tabs items={{ all: '全部', year: '本年', month: '本月' }} value={range} onChange={setRange} />
       </div>
-      {result?.key !== key ? (
+      {!result.data && !result.error ? (
         <Loading />
       ) : result.data ? (
         <>

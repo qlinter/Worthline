@@ -54,10 +54,7 @@ export function CashSummary() {
           <strong>{ratio === null ? '—' : fmt(ratio, 1) + '%'}</strong>
         </div>
       </div>
-      <small>
-        {v.scope === 'edu' ? '教育基金不计入自由现金。' : '可用金额含确认可收回的资金，未扣未来支出。'}
-        {!!v.missing.length && '缺价项未计入。'}
-      </small>
+      {!!v.missing.length && <small className="negative">缺价项未计入</small>}
     </section>
   )
 }
@@ -67,11 +64,7 @@ function Settings({ close }: { close: () => void }) {
   const [p, set] = useState(state.analysis.prefs)
   const task = useTask()
   return (
-    <Dialog
-      title="汇率与提醒设置"
-      close={close}
-      desc="每 1 单位外币可兑换的人民币金额。留空沿用当前有效报价，固定汇率只用于对照。"
-    >
+    <Dialog title="汇率与提醒设置" close={close} desc="每单位外币折合人民币 · 仅供对照">
       <form
         onSubmit={task.submit(async () => {
           await mutate('analysis', p, '对照汇率与检查阈值已保存')
@@ -142,7 +135,7 @@ function Valuation({ settings }: { settings: () => void }) {
               ...Object.fromEntries(
                 reports.map((r) => [
                   r.id,
-                  '冻结 · ' + r.on + ' ' + (r.kind === 'month' ? '月末' : '时点') + ' v' + r.version,
+                  r.on + ' · ' + (r.kind === 'month' ? '月报' : '时点') + ' v' + r.version,
                 ]),
               ),
             }}
@@ -158,7 +151,7 @@ function Valuation({ settings }: { settings: () => void }) {
             {mode === 'fixed'
               ? '固定汇率净资产'
               : snap
-                ? '已冻结净资产'
+                ? '报表净资产'
                 : v.missing.length
                   ? '已覆盖净资产'
                   : '实时净资产'}
@@ -191,25 +184,21 @@ function Valuation({ settings }: { settings: () => void }) {
         )}
         {snap && (
           <button className="link" onClick={() => open({ type: 'snapshot', id: snap.id })}>
-            查看冻结报表
+            查看报表
           </button>
         )}
       </div>
-      <p className="small">
-        {mode === 'fixed'
-          ? configured
-            ? '已固定 ' +
+      {mode === 'fixed' && (
+        <p className="small">
+          {configured
+            ? '固定汇率 · ' +
               Object.entries(prefs.fx)
                 .map(([k, v]) => k + ' ' + v)
                 .join(' · ') +
-              '。其他币种沿用当前报价。' +
-              (fixed.missing.length ? ' 缺少 ' + fixed.missing.join('、') + ' 报价。' : '')
-            : '请在「汇率与提醒设置」填写对照汇率。'
-          : snap
-            ? '冻结金额取自确认报表。'
-            : '优先使用有效的手动报价，缺少实时报价时可沿用缓存。'}
-        {mode !== 'live' && ' 对照金额不改变下方分析和账本。'}
-      </p>
+              (fixed.missing.length ? ' · 缺价 ' + fixed.missing.join('、') : '')
+            : '请先设置对照汇率'}
+        </p>
+      )}
     </Panel>
   )
 }
@@ -256,10 +245,7 @@ function Distribution({ digital = false }: { digital?: boolean }) {
           {flagged.map((x) => x.name).join('、')} 达到 {prefs.limit}% 的集中度提醒线。
         </Note>
       )}
-      <p className="small">
-        {digital ? '合并估值不推算代币数量。' : '占比按已计价资产计算，不含负债。'}
-        {dim === '用途' && '划拨份额单列，展开显示账本内的账户值。'}
-      </p>
+
       {!rows.length && <Empty title={digital ? '暂无数字资产' : '暂无资产'} />}
       {rows.map((r) => (
         <details className="bucket" key={dim + r.name}>
@@ -342,13 +328,6 @@ export function Checks() {
           {all ? '收起检查结果' : '查看全部 ' + rows.length + ' 项'}
         </button>
       )}
-      <details className="calculation">
-        <summary>检查规则</summary>
-        <p className="small">
-          原币余额或数量环比达到 {state.analysis.prefs.change}%、从零转正或连续 45
-          天未核对等情况会提示，不自动改账。
-        </p>
-      </details>
     </Panel>
   )
 }

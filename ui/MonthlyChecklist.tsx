@@ -3,7 +3,7 @@ import { MonthComparison } from './MonthComparison'
 import { Check, ClipboardCheck, Save } from 'lucide-react'
 import { api, errorText } from './api'
 import {
-  Actions,
+  cash,
   Dialog,
   Empty,
   Loading,
@@ -11,8 +11,9 @@ import {
   Panel,
   Tag,
   UnitAmount,
-  monthEnd,
+  checklistDate,
   previousMonthEnd,
+  qty,
   scopes,
   time,
   useBook,
@@ -50,16 +51,12 @@ function accountLabel(r: Account) {
     .join(' · ')
 }
 
-function endOfMonth(month: string, today: string) {
-  return month === today.slice(0, 7) ? today : monthEnd(month)
-}
-
 const valid = (v: string) => v === 'keep' || /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(v)
 const same = (a: Entries, b: Entries) =>
   Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([id, v]) => b[id] === v)
 
 export function MonthlyChecklist({ on, date }: { on: string; date: (next: string) => void }) {
-  const { state, go, mutate, busy, msg } = useBook()
+  const { state, go, mutate, busy, msg, open, scope } = useBook()
   const { today, checklist } = state
 
   const [packet, load] = useState<Packet>()
@@ -74,7 +71,6 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
   const dirty = !!packet && !same(packet.items, items)
   useWindowGuard(dirty)
   const month = on.slice(0, 7)
-  const last = endOfMonth(month, today)
   const stale = packet && state.rev !== packet.rev
   const locked = busy || task.pending
   const rows = packet?.rows || []
@@ -93,8 +89,8 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   )
-  const untouched = shown.filter((r) => !r.done && !items[r.id])
-  const kept = shown.filter((r) => items[r.id] === 'keep')
+  const reports = state.reports.filter((r) => r.kind === 'month' && r.current && r.on.startsWith(month))
+  const latest = reports.find((r) => r.scope === scope) ?? reports[0]
 
   useEffect(() => {
     if (packet && !dirty && packet.rev !== state.rev && !locked && !preview) reset(on)
@@ -127,7 +123,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
     bump((n) => n + 1)
   }
   function switchDate(next: string) {
-    if (locked || (dirty && !window.confirm('尚有修改未保存，放弃修改并重新打开清单吗？'))) return
+    if (locked || (dirty && !window.confirm('有未保存的对账内容，放弃修改并重新加载吗？'))) return
     reset(next)
   }
   function edit(id: string, value: string) {
@@ -161,20 +157,15 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
     task.fail('')
     msg('已填入 ' + values.filter(Boolean).length + ' 项，空白行已跳过，请核对后保存')
   }
-  function save(action: 'checklist' | 'checklist_draft' | 'checklist_discard') {
+  function save(action: 'checklist_draft' | 'checklist_discard') {
     if (!packet || locked || stale) return
     if (
       action === 'checklist_discard' &&
-      !window.confirm('清除 ' + on + ' 的清单草稿和页面填写内容？已保存的余额不会改变。')
+      !window.confirm('清除 ' + on + ' 的对账草稿和页面填写内容？已保存的余额不会改变。')
     )
       return
     void task.run(async () => {
-      const message =
-        action === 'checklist'
-          ? '已核对 ' + selected.length + ' 个账户，未填写项保持原值'
-          : action === 'checklist_draft'
-            ? '已暂存清单，账户余额未变'
-            : '已清除清单草稿'
+      const message = action === 'checklist_draft' ? '对账草稿已保存，余额未变' : '已清除对账草稿'
       await mutate(action, { on, items, rev: packet.rev }, message)
       reset(on)
     })
@@ -184,52 +175,51 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
     <div className="stack monthlyPage">
       <section className="panel stack compact">
         <div className="row wrap spaced">
-          <h2>月度资产核对清单</h2>
+          <div>
+            <h2>截至 {on}</h2>
+          </div>
           <div className="row wrap monthSelect">
             <input
               type="month"
-              aria-label="核对月份"
+              aria-label="对账月份"
               min="1900-01"
               max={today.slice(0, 7)}
               value={month}
               onChange={(e) => {
                 const m = e.target.value
-                if (m && e.target.validity.valid) switchDate(endOfMonth(m, today))
+                if (m && e.target.validity.valid) switchDate(checklistDate(m, today))
               }}
             />
-            <select aria-label="核对日" value={on} onChange={(e) => switchDate(e.target.value)}>
-              {Array.from({ length: Number(last.slice(-2)) }, (_, i) => (
-                <option key={i} value={month + '-' + String(i + 1).padStart(2, '0')}>
-                  {i + 1} 日
-                </option>
-              ))}
-            </select>
             <button className="link" onClick={() => switchDate(today)}>
-              今天
+              本月
             </button>
             <button className="link" onClick={() => switchDate(previousMonthEnd(today))}>
-              上月末
+              上月
             </button>
           </div>
         </div>
         <div>
           <div className="row wrap spaced monthStatus">
-            <span>截至 {on} · 含个人与教育基金</span>
+            {latest ? (
+              <button className="link" onClick={() => open({ type: 'snapshot', id: latest.id })}>
+                {scopes[latest.scope]}月报 · {latest.on} · 第 {latest.version} 版
+              </button>
+            ) : (
+              <span>尚未生成月报</span>
+            )}
             {packet && (
               <b className="positive">
-                {month === today.slice(0, 7) ? '本月' : month + ' '}已核对 {done} / {rows.length} · 待核{' '}
-                {rows.length - done}
+                已核对 {done} / {rows.length}
               </b>
             )}
           </div>
           <div className="progressBar">
             <i style={{ width: (rows.length ? (done / rows.length) * 100 : 0) + '%' }} />
           </div>
-          <p className="small">按原币或数量填账户全额，负债填正数。划拨账户只填一次。</p>
         </div>
         {!!checklist.drafts.length && (
           <div className="row wrap draftList">
-            <small>暂存清单</small>
+            <small>对账草稿</small>
             {checklist.drafts.map((d) => (
               <button className="link" key={d} onClick={() => switchDate(d)}>
                 {d}
@@ -237,6 +227,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
             ))}
           </div>
         )}
+        <LegacyDrafts />
       </section>
       {error ? (
         <Note warn>
@@ -263,11 +254,11 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
             )
           }
         >
-          {packet.saved && <small>已读取 {time(packet.saved)} 暂存的清单</small>}
+          {packet.saved && <small>已读取 {time(packet.saved)} 暂存的草稿</small>}
           {!!packet.conflicts.length && (
             <Note warn>
               <div>
-                以下账户的参考值或资料已变化，原草稿金额未带入，请重新核对。
+                以下账户已变化。请核对后重新暂存或清除草稿。
                 {packet.conflicts.map((r, i) => (
                   <div key={i}>
                     {r.name} · {r.value} {r.unit}
@@ -287,7 +278,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
           {!rows.length ? (
             <Empty
               title="该日没有可核对的账户"
-              desc="清单不含已关闭账户和旧版在途款。请选择其他日期或先添加账户。"
+              desc="请选择其他月份或先添加账户。"
               action={
                 <button className="btn" onClick={() => go('accounts')}>
                   账户与资产
@@ -312,43 +303,11 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                   <option value="debt">负债</option>
                 </select>
                 <span className="grow" />
-                {!!kept.length && (
-                  <button
-                    className="link"
-                    disabled={locked}
-                    onClick={() => {
-                      const next = { ...items }
-                      kept.forEach((r) => {
-                        delete next[r.id]
-                      })
-                      set(next)
-                      task.fail('')
-                    }}
-                  >
-                    取消当前未变项（{kept.length}）
-                  </button>
-                )}
-                <button
-                  className="btn smallBtn"
-                  disabled={locked || !untouched.length}
-                  onClick={() => {
-                    const next = { ...items }
-                    untouched.forEach((r) => {
-                      next[r.id] = 'keep'
-                    })
-                    set(next)
-                    task.fail('')
-                  }}
-                >
-                  其余待核项未变（{untouched.length}）
-                </button>
-              </div>
-              <div className="row wrap spaced monthHints">
-                <small>留空跳过，填 0 清零。可粘贴一列，回车换行。批量操作仅限筛选结果。</small>
                 <button className="link" aria-expanded={compare} onClick={() => showCompare(!compare)}>
-                  {compare ? '收起环比分析' : '查看月度环比'}
+                  {compare ? '收起环比' : '查看月度环比'}
                 </button>
               </div>
+
               {compare && packet && !stale && (
                 <MonthComparison
                   on={on}
@@ -364,8 +323,8 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                 <div className="monthLine monthHead">
                   <span>账户与归属</span>
                   <span>参考余额 · 上次核对</span>
-                  <span>本次实数</span>
-                  <span>核对方式</span>
+                  <span title="填写全额，负债填正数。留空沿用原值，填 0 清零。">本次余额</span>
+                  <span>操作</span>
                 </div>
                 {shown.map((r, i) => {
                   const value = items[r.id]
@@ -428,10 +387,8 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                 )}
                 <div className="row wrap spaced">
                   <div>
-                    <b>本次选择 {selected.length} 项</b>
-                    <small>
-                      共 {rows.length} 项，未选 {rows.length - selected.length} 项保持原值
-                    </small>
+                    <b>已填 {selected.length} 项</b>
+                    <small>其余 {rows.length - selected.length} 项沿用参考余额</small>
                   </div>
                   <div className="row wrap">
                     <button
@@ -440,18 +397,18 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                       onClick={() => save('checklist_draft')}
                     >
                       <Save size={15} />
-                      暂存清单
+                      暂存草稿
                     </button>
                     <button
                       className="btn primary"
-                      disabled={!selected.length || !!invalid.length || stale || locked}
+                      disabled={!!invalid.length || stale || locked || !!packet.conflicts.length}
                       onClick={() => {
                         task.fail('')
                         confirm(true)
                       }}
                     >
                       <ClipboardCheck size={16} />
-                      核对并更新
+                      完成对账
                     </button>
                   </div>
                 </div>
@@ -460,20 +417,168 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
           )}
         </Panel>
       )}
-      {preview && (
-        <Dialog
-          title="确认更新账户余额"
-          desc={on + ' · ' + selected.length + ' 项，包含筛选隐藏的已选账户。'}
+      {preview && packet && (
+        <MonthlyConfirmation
+          packet={packet}
+          hiddenCount={selected.length - shown.filter((r) => items[r.id]).length}
+          items={items}
           close={() => confirm(false)}
-        >
-          <form
-            className="stack compact"
-            onSubmit={(e) => {
-              e.preventDefault()
-              save('checklist')
-            }}
-          >
-            <Note>同日以本次实数为准。不会覆盖之后日期的余额，不会生成或修改冻结报表。</Note>
+          finish={() => reset(on)}
+        />
+      )}
+    </div>
+  )
+}
+
+type Proposal = {
+  pin: string
+  totals: {
+    scope: 'main' | 'edu' | 'family'
+    net: string | null
+    assets: string | null
+    debts: string | null
+    version: number
+  }[]
+  missing: string[]
+  stale: string[]
+  pending: number
+  transit: string[]
+  closed: string[]
+  checks: { name: string; reason: string; kind: string }[]
+}
+
+function MonthlyConfirmation({
+  packet,
+  hiddenCount,
+  items,
+  close,
+  finish,
+}: {
+  packet: Packet
+  hiddenCount: number
+  items: Entries
+  close: () => void
+  finish: () => void
+}) {
+  const { state, mutate, busy } = useBook()
+  const { rows, on, rev } = packet
+  const [report, setReport] = useState<Proposal>()
+  const [error, setError] = useState('')
+  const [staleOk, accept] = useState(false)
+  const [transitOk, include] = useState(false)
+  const [note, write] = useState('')
+  const task = useTask()
+  const stale = state.rev !== rev
+  const selected = rows.filter((r) => items[r.id])
+  const rest = rows.filter((r) => !items[r.id])
+  const blocked = stale || busy || task.pending
+  const canReport =
+    report &&
+    !report.missing.length &&
+    (!report.stale.length || staleOk) &&
+    (!report.transit.length || transitOk)
+  useEffect(() => {
+    let live = true
+    api<Proposal>('monthly-preview', { on, items, rev })
+      .then((p) => {
+        if (live) setReport(p)
+      })
+      .catch((e) => {
+        if (live) setError(errorText(e))
+      })
+    return () => {
+      live = false
+    }
+  }, [on, items, rev])
+
+  function save(full: boolean) {
+    if (blocked || (full && !canReport)) return
+    void task.run(async () => {
+      if (full) {
+        await mutate(
+          'reconcile',
+          {
+            on,
+            items,
+            rev,
+            pin: report!.pin,
+            confirm: true,
+            note,
+            acceptedStale: staleOk ? report!.stale : [],
+            transitOk,
+          },
+          on.slice(0, 7) + ' 月报已保存' + (report!.pending ? '，合并报表待核实归属' : ''),
+        )
+      } else {
+        await mutate('checklist', { on, items, rev }, '仅更新 ' + selected.length + ' 项余额，月报未变')
+      }
+      finish()
+    })
+  }
+  return (
+    <Dialog
+      title="确认月度对账"
+      desc={on + ' · ' + rows.length + ' 个账户'}
+      close={() => {
+        if (!task.pending) close()
+      }}
+      large
+    >
+      <div className="stack compact settlement">
+        {error ? (
+          <Note warn>{error}</Note>
+        ) : !report ? (
+          <Loading />
+        ) : (
+          <>
+            {!!report.missing.length && (
+              <Note warn>缺少 {report.missing.join('、')} 报价，暂不能保存月报。可先更新所填余额。</Note>
+            )}
+            {!!report.pending && <Note warn>教育基金有 {report.pending} 项归属待核，暂不生成合并月报。</Note>}
+            <div className="statementGrid">
+              {report.totals.map((t) => (
+                <div key={t.scope}>
+                  <span>{scopes[t.scope]}净资产</span>
+                  <strong>{cash(t.net)}</strong>
+                  <small>
+                    资产 {cash(t.assets)} · 负债 {cash(t.debts)}
+                  </small>
+                </div>
+              ))}
+            </div>
+            {report.totals.some((t) => t.version > 1) && <Note>本月已有月报，保存将新增版本。</Note>}
+            {!!report.closed.length && (
+              <small>已关闭的 {report.closed.length} 个账户按对账日历史余额计入。</small>
+            )}
+            {!!report.transit.length && (
+              <label className="check">
+                <input type="checkbox" checked={transitOk} onChange={(e) => include(e.target.checked)} />
+                已核实在途款 · {report.transit.join('、')}
+              </label>
+            )}
+            {!!report.stale.length && (
+              <label className="check">
+                <input type="checkbox" checked={staleOk} onChange={(e) => accept(e.target.checked)} />
+                同意使用延迟报价 · {report.stale.join('、')}
+              </label>
+            )}
+            {!!report.checks.length && (
+              <details className="reviewChecks">
+                <summary>请留意 {report.checks.length} 项数据提示</summary>
+                {report.checks.map((c, i) => (
+                  <p key={i}>
+                    {c.name} · {c.reason}
+                  </p>
+                ))}
+              </details>
+            )}
+          </>
+        )}
+        {!!selected.length && (
+          <>
+            <b>
+              已填 {selected.length} 项{hiddenCount > 0 && ' · 其中 ' + hiddenCount + ' 项在筛选范围外'}
+            </b>
             <div className="monthPreview">
               {selected.map((r) => (
                 <div key={r.id} className="pair">
@@ -486,18 +591,94 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                     <small className={items[r.id] !== 'keep' && Number(items[r.id]) === 0 ? 'negative' : ''}>
                       {items[r.id] === 'keep'
                         ? '确认未变'
-                        : (Number(items[r.id]) === 0 ? '清零 · ' : '') + '原值 ' + r.base}
+                        : (Number(items[r.id]) === 0 ? '清零 · ' : '') + '原值 ' + qty(r.base)}
                     </small>
                   </div>
                 </div>
               ))}
             </div>
-            {stale && <Note warn>账本已有更新，请重新读取清单。</Note>}
-            {task.alert}
-            <Actions label="确认更新余额" disabled={locked || stale} cancel={() => confirm(false)} />
-          </form>
-        </Dialog>
-      )}
-    </div>
+          </>
+        )}
+        {!!rest.length && (
+          <details>
+            <summary>保存月报将一并确认其余 {rest.length} 项余额未变</summary>
+            <div className="monthPreview">
+              {rest.map((r) => (
+                <div key={r.id} className="pair">
+                  <span>
+                    {r.name}
+                    <small>
+                      {accountLabel(r)} · {r.checked}
+                    </small>
+                  </span>
+                  <UnitAmount value={r.base} unit={r.unit} />
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+        {report && !report.missing.length && (
+          <input
+            maxLength={600}
+            aria-label="对账备注"
+            placeholder="备注（选填）"
+            value={note}
+            onChange={(e) => write(e.target.value)}
+          />
+        )}
+        {stale && <Note warn>账本已更新，请重新读取。</Note>}
+        {task.alert}
+        <div className="actions">
+          {selected.length > 0 && (
+            <button type="button" className="link" disabled={blocked} onClick={() => save(false)}>
+              仅更新已填余额
+            </button>
+          )}
+          <span className="grow" />
+          <button className="btn" disabled={busy || task.pending} onClick={close}>
+            返回修改
+          </button>
+          <button className="btn primary" disabled={blocked || !canReport} onClick={() => save(true)}>
+            确认并保存月报
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
+function LegacyDrafts() {
+  const { state } = useBook()
+  if (!state.drafts.length) return null
+  return (
+    <details className="legacyDrafts">
+      <summary>旧版草稿 · {state.drafts.length} 份</summary>
+      {state.drafts.map((d) => (
+        <details key={d.id}>
+          <summary>
+            {d.on} · {scopes[d.scope]} · {d.kind === 'month' ? '月报' : '时点'} · {d.state}
+          </summary>
+          {d.note && <p>{d.note}</p>}
+          {Object.entries(d.items)
+            .filter(([, v]) => v.mode !== 'unchecked')
+            .map(([id, v]) => {
+              const p = state.positions.find((p) => p.id === id)
+              return (
+                <div className="pair" key={id}>
+                  <span>
+                    {p?.name || '历史账户'}
+                    <small>{v.note}</small>
+                  </span>
+                  <b>
+                    {v.mode === 'keep'
+                      ? '当时标记未变'
+                      : (v.mode === 'zero' ? '0' : v.value) + ' ' + (p?.unit || '')}
+                  </b>
+                </div>
+              )
+            })}
+        </details>
+      ))}
+    </details>
   )
 }

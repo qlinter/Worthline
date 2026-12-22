@@ -19,6 +19,7 @@ from . import (
     backup_status,
     card_budget,
     checklist,
+    current_sheet,
     evidence,
     exports,
     insights,
@@ -29,7 +30,7 @@ from . import (
     targets,
 )
 from .common import Issue, check, day, dec, num, today
-from .runtime import IDLE, Runtime, settings
+from .runtime import Runtime, settings
 from .store import MAX_SIZE
 
 
@@ -75,6 +76,9 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         openapi_url=None,
     )
     app.state.runtime = runtime
+    app.state.exit_launcher = None
+    app.state.pick_folder = None
+    app.state.pages = None
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     if dev:
         hosts.add("127.0.0.1:5173")
@@ -147,9 +151,11 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             runtime.expire()
             return {
                 "version": VERSION,
-                "exists": runtime.path.is_file(),
+                "exists": bool(runtime.storage_error or runtime.has_book),
+                "storageError": runtime.storage_error,
+                "launcher": app.state.exit_launcher is not None,
                 "today": today(),
-                "idle": IDLE,
+                "idle": runtime.idle_limit,
                 "offline": runtime.offline,
                 "unlocked": bool(runtime.token and token(request) == runtime.token),
             }
@@ -158,6 +164,23 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def auth(data: dict):
         with runtime.lock:
             return runtime.auth(data)
+
+    @app.get("/api/window")
+    async def watch_window(request: Request):
+        check(app.state.pages is not None, "仅限桌面启动器", 404)
+        return await app.state.pages.watch(request)
+
+    @app.post("/api/exit")
+    def exit_launcher(request: Request, data: dict):
+        with runtime.lock:
+            check(app.state.exit_launcher is not None, "请在启动器中使用此功能", 404)
+            check(data.get("confirm") is True, "请确认退出")
+            runtime.expire()
+            if runtime.token:
+                check(token(request) == runtime.token, "账本仍在使用，请先解锁或在原窗口退出", 409)
+            runtime.end()
+            app.state.exit_launcher()
+            return {"ok": True}
 
     @app.post("/api/lock")
     def lock(request: Request):
@@ -177,7 +200,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     @app.get("/api/state")
     def state(request: Request, scope: str = "main"):
         with session(request) as (v, b):
-            current = ledger.valuation(b, today(), scope)
+            on = today()
+            current = ledger.valuation(b, on, scope)
             plans = b.all("plan")
             history = reports.catalog(b)
             base = next((s for s in history if s["scope"] == scope and s["current"]), None)
@@ -185,12 +209,12 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             if base and not current["missing"] and not (scope == "family" and current["pendingOwners"]):
                 delta = reports.compare(
                     b.require("snapshot", base["id"]),
-                    {**current, "events": ledger.active_events(b, today())},
+                    {**current, "events": ledger.active_events(b, on)},
                 )
             return {
                 "version": VERSION,
                 "demo": not v.root,
-                "today": today(),
+                "today": on,
                 "rev": b.rev,
                 "current": current,
                 "analysis": insights.overview(b, current),
@@ -210,7 +234,14 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "liquidity": [reports.liquidity(current, plans, n) for n in (30, 90)],
                 "backups": v.backups()[:60],
                 "backupStatus": backup_status.status(b, current["on"]),
-                "folder": str(v.root or ""),
+                "folder": str(v.path.parent) if v.root else "",
+                "storage": {
+                    **runtime.storage.state(),
+                    "canBrowse": app.state.pick_folder is not None,
+                    "canOpen": hasattr(os, "startfile"),
+                }
+                if v.root
+                else None,
                 "warning": v.warning,
                 "audit": b.all("audit")[-30:][::-1],
                 "imports": [
@@ -236,6 +267,15 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def monthly_checklist(request: Request, on: str):
         with session(request) as (_, b):
             return checklist.packet(b, on)
+
+    @app.post("/api/monthly-preview")
+    def monthly_preview(request: Request, data: dict):
+        with session(request) as (_, b):
+            on = day(data["on"])
+            key = checklist.proposal_key(data)
+            prices = pricing.latest(b, on)
+            result = checklist.preview(b, data, prices)
+            return {**result, "pin": runtime.pin(prices, on, key)}
 
     @app.post("/api/monthly-analysis")
     def monthly_analysis(request: Request, data: dict):
@@ -318,7 +358,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "position": "维护账户",
                 "close": "关闭账户",
                 "balance": "更新账户余额",
-                "checklist": "月度清单批量核对余额",
+                "reconcile": "月度对账并保存月报",
+                "checklist": "月度对账更新余额",
                 "checklist_draft": "暂存月度核对清单",
                 "checklist_discard": "清除月度清单草稿",
                 "card_budget": "保存球星卡月度预算和消费",
@@ -342,7 +383,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 action,
                 rev=data["rev"],
                 before="import" if command in ("commit", "undo") else "",
-                after="report" if command == "freeze" else "",
+                after="report" if command in ("freeze", "reconcile") else "",
             ):
                 if command == "position":
                     p = ledger.position(b, data)
@@ -352,6 +393,9 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 elif command == "balance":
                     result = ledger.record_balance(b, data)
                     reports.refresh_estimates(b, result["on"], position=result["position"])
+                elif command == "reconcile":
+                    prices = runtime.pinned({**data, "scope": checklist.proposal_key(data)})
+                    result = checklist.reconcile(b, data, prices)
                 elif command in ("checklist", "checklist_draft"):
                     result = checklist.save(b, data, draft=command == "checklist_draft")
                 elif command == "checklist_discard":
@@ -414,6 +458,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "position",
                 "balance",
                 "checklist",
+                "reconcile",
                 "commit",
                 "undo",
                 "freeze",
@@ -449,19 +494,11 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
 
         return await run_in_threadpool(parse)
 
-    @app.get("/api/blueprint")
-    def blueprint(request: Request):
-        from .template import blueprint as generate
-
-        with session(request):
-            pass
-        return payload(generate(), "Worthline-accounts.xlsx")
-
+    @app.get("/api/blueprint", include_in_schema=False)
     @app.get("/api/template")
     def template(request: Request):
-        with session(request):
-            pass
-        return payload(exports.blank(), "Worthline-template.xlsx")
+        with session(request) as (_, book):
+            return payload(current_sheet.generate(book), "Worthline-accounts-" + today() + ".xlsx")
 
     @app.post("/api/card-budget/export")
     def export_card_budget(request: Request, data: dict):
@@ -487,6 +524,31 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 return payload(exports.csv_bytes(tables["持仓"]), name + ".csv", "text/csv")
             return payload(exports.workbook(tables), name + ".xlsx")
 
+    @app.post("/api/storage")
+    def storage(request: Request, data: dict):
+        with session(request):
+            return runtime.configure(data)
+
+    @app.post("/api/storage/folder")
+    def storage_folder(request: Request, data: dict):
+        target = data.get("target")
+        check(target in ("backup", "ledger"), "请选择有效的位置")
+        with session(request) as (v, _):
+            check(v.root, "演示账本不访问本机目录")
+            start = v.backup_dir if target == "backup" else v.path.parent
+            if data.get("action") == "open":
+                check(
+                    hasattr(os, "startfile") and start.is_dir() and start.resolve() == start.absolute(),
+                    "目录不可用，请检查存储设备",
+                )
+                os.startfile(str(start), "explore")
+                return {"ok": True}
+            check(data.get("action") == "pick" and app.state.pick_folder, "请直接填写本机文件夹路径")
+        # A desktop dialog may remain open. Keep auto-lock and other requests responsive.
+        result = app.state.pick_folder(start)
+        with session(request):
+            return {"folder": result}
+
     @app.post("/api/backup")
     def backup(request: Request, data: dict):
         with session(request) as (v, b):
@@ -497,9 +559,16 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 return {"ok": True}
             name = data.get("name")
             if name:
-                check(name in v.backups(), "备份不存在")
-                return payload((v.root / "backups" / name).read_bytes(), name)
-            blob = backup_status.export(v, data.get("password") or None)
+                return payload(v.backup_bytes(name), name)
+            password = data.get("password") or None
+            if "toFolder" in data:
+                check(
+                    v.backup_tag and data["toFolder"] == str(v.backup_dir),
+                    "备份位置已更改，请刷新后重试",
+                    409,
+                )
+                return {"name": backup_status.export(v, password, to_folder=True)}
+            blob = backup_status.export(v, password)
             return payload(blob, "Worthline-" + today() + ".wlb")
 
     @app.post("/api/restore")
@@ -509,8 +578,9 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
 
         def handle():
             with runtime.lock:
+                check(not runtime.storage_error, runtime.storage_error)
                 active = None
-                if runtime.path.exists():
+                if runtime.has_book:
                     active = runtime.require(token(request))
                     check(active.root, "请先解锁正式账本")
                 prefix, sep, blob = raw.partition(b"\n")

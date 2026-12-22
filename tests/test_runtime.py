@@ -41,6 +41,35 @@ def put(http):
     return http.post("/api/mutate/position", json=data)
 
 
+def test_browser_exit_is_launcher_only_and_respects_current_session(http):
+    calls = []
+    assert not http.get("/api/status").json()["launcher"]
+    assert http.post("/api/exit", json={"confirm": True}).status_code == 404
+    http.app.state.exit_launcher = lambda: calls.append("exit")
+    assert http.get("/api/status").json()["launcher"]
+    create(http)
+    assert http.post("/api/exit", json={}).status_code == 422
+    assert (
+        http.post("/api/exit", json={"confirm": True}, headers={"authorization": ""}).status_code == 409
+    )
+    assert (
+        http.post(
+            "/api/exit", json={"confirm": True}, headers={"origin": "https://wrong.test"}
+        ).status_code
+        == 403
+    )
+    assert not calls
+    assert http.post("/api/exit", json={"confirm": True}).status_code == 200
+    assert http.app.state.runtime.vault is None and calls == ["exit"]
+
+
+def test_browser_exit_from_locked_welcome(http):
+    calls = []
+    http.app.state.exit_launcher = lambda: calls.append("exit")
+    assert http.post("/api/exit", json={"confirm": True}).status_code == 200
+    assert calls == ["exit"]
+
+
 def test_t21_local_headers_auth_and_idle(http, tmp_path):
     assert http.get("/api/state").status_code == 401
     assert http.get("/api/status", headers={"Host": "other:8765"}).status_code == 403
@@ -363,3 +392,33 @@ def test_t08_t12_task_scheduler_and_isolation(tmp_path, monkeypatch):
         assert not rt.vault.ledger.all("sync")
     finally:
         rt.shutdown()
+
+
+def test_monthly_confirmation_binds_preview_to_values_revision_and_day(http, tmp_path):
+    create(http)
+    pid = put(http).json()["id"]
+    data = {"on": today(), "rev": 1, "items": {pid: "123.125"}}
+    path = tmp_path / "worthline.wlv"
+    before = path.read_bytes()
+    preview = http.post("/api/monthly-preview", json=data).json()
+    assert {s["net"] for s in preview["totals"]} == {"123.13"}
+    changed = {**data, "pin": preview["pin"]}
+    url = "/api/mutate/reconcile"
+    assert http.post(url, json=changed).status_code == 422
+    changed["confirm"] = True
+    for override in ({"items": {}}, {"items": {pid: "99"}}, {"rev": 0}, {"on": "2025-01-01"}):
+        assert http.post(url, json={**changed, **override}).status_code == 409
+    assert path.read_bytes() == before
+    assert http.get("/api/state").json()["reports"] == []
+    result = http.post(url, json=changed).json()
+    assert result["count"] == 1 and set(result["reports"]) == {"main", "family"}
+    assert result["rev"] == 2 and path.read_bytes() != before
+    assert len(list((tmp_path / "backups").glob("*-report.wlb"))) == 1
+    assert http.post(url, json=changed).status_code == 409
+    assert http.post("/api/monthly-preview", json=data).status_code == 409
+    entries = http.get("/api/position/" + pid).json()["history"]
+    assert len(entries) == 2
+    repeat = {"on": today(), "rev": 2, "items": {}}
+    pin = http.post("/api/monthly-preview", json=repeat).json()["pin"]
+    assert http.post(url, json={**repeat, "pin": pin, "confirm": True}).status_code == 200
+    assert http.get("/api/position/" + pid).json()["history"] == entries

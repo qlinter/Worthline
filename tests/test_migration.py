@@ -168,8 +168,8 @@ def test_t05_csv_conflict_and_rollback(book, vault):
     assert L.valuation(book, ON)["net"] == "630.00"
 
 
-def test_template_blank_skips_and_zero(book):
-    wb = load_workbook(BytesIO(exports.blank()))
+def test_template_blank_skips_and_zero(book, legacy_sheets):
+    wb = load_workbook(BytesIO(legacy_sheets[0]))
     ws = wb["持仓"]
     ws["D2"] = "0"
     ws["D4"] = "8765.12"
@@ -184,10 +184,8 @@ def test_template_blank_skips_and_zero(book):
         M.preview(book, "unsafe.xlsx", updated.getvalue())
 
 
-def test_prepared_accounts_have_zero_personal_values_and_dates(book, vault):
-    from worthline.template import blueprint
-
-    blob = blueprint()
+def test_prepared_accounts_have_zero_personal_values_and_dates(book, vault, legacy_sheets):
+    blob = legacy_sheets[1]
     wb = load_workbook(BytesIO(blob))
     ws = wb["持仓"]
     lines = [r for r in ws.iter_rows(min_row=2) if r[0].value]

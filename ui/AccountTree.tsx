@@ -168,7 +168,7 @@ export function AccountTree({ list }: { list: Line[] }) {
           记住视图
         </button>
       </div>
-      <p className="small">按筛选结果汇总 · 对比 {previousMonthEnd(state.today)} · 点击金额更新完整余额</p>
+      <p className="small">对比 {previousMonthEnd(state.today)}</p>
       {task.alert}
       {rows.length ? level(rows, 0) : <p>当前筛选范围内没有可显示的账户。</p>}
     </div>

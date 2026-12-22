@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Download, FileSpreadsheet, ChevronRight } from 'lucide-react'
 import { BackupReminder } from './BackupReminder'
+import { StoragePanel } from './StoragePanel'
 import {
   useBook,
-  Panel,
   Loading,
   Note,
   Tag,
@@ -11,7 +11,6 @@ import {
   Dialog,
   Field,
   Select,
-  Tabs,
   time,
   cash,
   qty,
@@ -19,7 +18,8 @@ import {
   scopes,
   useTask,
 } from './shared'
-import { api, errorText, download } from './api'
+import { api, download } from './api'
+import { useResource } from './useResource'
 import type { Auth, Summary, Report } from './types'
 
 const decisions = [
@@ -46,6 +46,8 @@ type InputRow = {
   category: string
   use: string
   value: string
+  prior?: string
+  network?: string
   on?: string
   institution: string
   hint?: string
@@ -86,102 +88,56 @@ type Preview = {
   }[]
 }
 
+function AccountTemplate({ compact = false }: { compact?: boolean }) {
+  const { state } = useBook()
+  const available = state.checklist.count
+  const task = useTask()
+  const title = available ? '下载当前账户模板' : '下载空白模板'
+  return (
+    <>
+      <button
+        className={compact ? 'panel dataTile' : 'btn'}
+        aria-label={title}
+        disabled={task.pending}
+        onClick={() => {
+          if (available && !window.confirm('文件包含全部在用账户的名称和未脱敏余额。请妥善保管，确认下载？'))
+            return
+          void task.run(() => download('template'))
+        }}
+      >
+        {compact ? (
+          <span className="metricIcon accentIcon">
+            <FileSpreadsheet />
+          </span>
+        ) : (
+          <Download size={16} />
+        )}
+        {title}
+        {compact && available > 0 && <small>{available} 个账户</small>}
+        {compact && <ChevronRight />}
+      </button>
+      {task.alert}
+    </>
+  )
+}
+
 export function DataCenter() {
-  const { open, state, msg, reload } = useBook(),
-    task = useTask()
+  const { open, state } = useBook()
   return (
     <div className="stack dataPage">
-      {!state.demo && <BackupReminder />}
       <div className="dataCards">
-        <section className="panel dataTile">
-          <span className="metricIcon mint">
-            <FileSpreadsheet size={20} />
+        <AccountTemplate compact />
+        <button className="panel dataTile" aria-label="导出当前估值" onClick={() => open({ type: 'export' })}>
+          <span className="metricIcon accentIcon">
+            <Download />
           </span>
-          <h3>导入模板</h3>
-          <div className="row wrap">
-            <button
-              className="link"
-              disabled={task.pending}
-              onClick={() => task.run(() => download('blueprint'))}
-            >
-              下载原科目模板
-            </button>
-            <button
-              className="link"
-              disabled={task.pending}
-              onClick={() => task.run(() => download('template'))}
-            >
-              下载精简模板
-            </button>
-          </div>
-        </section>
-        <section className="panel dataTile">
-          <span className="metricIcon mint">
-            <Download size={20} />
-          </span>
-          <h3>导出数据</h3>
-          <div className="row wrap">
-            <button className="link" onClick={() => open({ type: 'export' })}>
-              导出当前估值
-            </button>
-            <small>Excel 或 CSV · 默认脱敏</small>
-          </div>
-        </section>
+          导出当前估值
+          <small>Excel / CSV</small>
+          <ChevronRight />
+        </button>
       </div>
-      {task.alert}
-      <Panel title="本地账库" action={<Tag kind="ok">{state.demo ? '内存演示' : '已解锁 · 本机加密'}</Tag>}>
-        <div className="row wrap spaced localBackup">
-          {state.demo ? (
-            <small>退出后清空演示数据</small>
-          ) : (
-            <>
-              <div className="grow">
-                <small>最近本机备份</small>
-                <b>{state.backups[0] || '尚无备份'}</b>
-              </div>
-              <button
-                className="btn"
-                disabled={task.pending}
-                onClick={() =>
-                  task.run(async () => {
-                    await api('backup', { local: true })
-                    await reload()
-                    msg('本机备份已创建')
-                  })
-                }
-              >
-                立即本机备份
-              </button>
-            </>
-          )}
-        </div>
-        <details>
-          <summary>账库存储与锁定</summary>
-          <div className="kv wideKv">
-            <span>存储位置</span>
-            <b>{state.demo ? '不保存到磁盘' : state.folder}</b>
-            <span>应用版本</span>
-            <b>Worthline v{state.version}</b>
-            <span>空闲锁定</span>
-            <b>15 分钟</b>
-          </div>
-        </details>
-        {!state.demo && (
-          <details>
-            <summary>最近的备份文件 · {state.backups.length}</summary>
-            <div className="scrollList">
-              {state.backups.map((name) => (
-                <div className="pair" key={name}>
-                  <span>{name}</span>
-                  <button className="link" onClick={() => task.run(() => download('backup', { name }))}>
-                    另存
-                  </button>
-                </div>
-              ))}
-            </div>
-          </details>
-        )}
-      </Panel>
+      <StoragePanel />
+      {!state.demo && <BackupReminder />}
       <details className="panel importLog">
         <summary>导入记录 · {state.imports.length}</summary>
         {state.imports.length ? (
@@ -226,23 +182,28 @@ export function DataCenter() {
 
 export function Backup() {
   const task = useTask(),
-    { open, msg, reload } = useBook()
+    { open, msg, reload, state } = useBook()
+  const folder =
+    state.storage && state.storage.backup !== state.storage.defaultBackup ? state.storage.backup : ''
+  const [destination, saveTo] = useState(folder)
   const [independent, set] = useState(true),
     [password, p] = useState(''),
     [confirm, c] = useState('')
   return (
-    <Dialog
-      title="导出加密备份"
-      desc="含账户、球星卡预算与消费、历史版本、行情、重大资产变动、旧版流水、凭证和导入记录。"
-    >
+    <Dialog title="导出加密备份">
       <form
         className="stack compact"
         onSubmit={task.submit(async () => {
           if (independent && (password.length < 8 || password !== confirm))
             throw Error('口令至少 8 位，且两次需一致')
-          await download('backup', { password: independent ? password : '' })
+          const passwordForCopy = independent ? password : ''
+          if (destination) {
+            await api('backup', { password: passwordForCopy, toFolder: destination })
+          } else {
+            await download('backup', { password: passwordForCopy })
+          }
           open(null)
-          msg('已生成加密备份，请确认下载完成后验证该文件')
+          msg(destination ? '独立备份已保存，请验证文件' : '已生成加密备份，请确认下载完成后验证该文件')
           await reload()
         })}
       >
@@ -276,8 +237,21 @@ export function Backup() {
         ) : (
           <Note>此副本使用当前解锁口令。</Note>
         )}
+        {folder && (
+          <div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={!!destination}
+                onChange={(e) => saveTo(e.target.checked ? folder : '')}
+              />
+              保存到自动备份位置
+            </label>
+            <small className="storagePath">{destination || '将通过浏览器下载'}</small>
+          </div>
+        )}
         {task.alert}
-        <Actions label="导出 .wlb" disabled={task.pending} />
+        <Actions label={destination ? '保存独立备份' : '导出 .wlb'} disabled={task.pending} />
       </form>
     </Dialog>
   )
@@ -309,11 +283,7 @@ export function Restore({
     task.fail('')
   }
   return (
-    <Dialog
-      title="验证或恢复备份"
-      desc="仅验证会核对文件并更新匹配的提醒，不会替换账库或更改财务数据。"
-      close={close}
-    >
+    <Dialog title="验证或恢复备份" desc="仅验证不会替换主数据。" close={close}>
       <form
         className="stack compact"
         onSubmit={task.submit(async () => {
@@ -370,10 +340,10 @@ export function Restore({
             {result.matched && (
               <p className="small">
                 {result.matched === 'latest'
-                  ? '已验证本账库最新的独立备份。'
+                  ? '最新独立备份已验证。'
                   : result.matched === 'earlier'
-                    ? '已验证本账库较早的独立备份，最新副本的验证状态保持不变。'
-                    : '文件可读，但未匹配本账库的独立导出记录，提醒时间未更新。'}
+                    ? '已验证较早的副本，最新备份状态不变。'
+                    : '文件可读，未匹配当前账本的独立备份记录。'}
               </p>
             )}
             {result.reports.map((r) => (
@@ -386,9 +356,7 @@ export function Restore({
             ))}
             {restoring && (
               <>
-                <Note warn>
-                  恢复将替换当前账库，并采用备份口令作为新的解锁口令。若已有账库，替换前会先在本机备份。
-                </Note>
+                <Note warn>恢复会替换主数据，解锁口令将改为备份口令。已有数据会先在本机备份。</Note>
                 <Field label="输入「恢复」继续">
                   <input value={confirm} onChange={(e) => c(e.target.value)} autoComplete="off" />
                 </Field>
@@ -400,7 +368,7 @@ export function Restore({
         {result && !restoring ? (
           <div className="actions">
             <button type="button" className="link" onClick={() => beginRestore(true)}>
-              继续恢复账库
+              继续恢复主数据
             </button>
             <button type="button" className="btn primary" onClick={close}>
               完成验证
@@ -418,44 +386,7 @@ export function Restore({
   )
 }
 
-export function ExportDialog({ id }: { id?: string }) {
-  const { scope, open, msg } = useBook(),
-    task = useTask()
-  const [format, set] = useState('xlsx'),
-    [full, show] = useState(false)
-  return (
-    <Dialog
-      title={id ? '导出确认版本' : '导出当前估值'}
-      desc={
-        id
-          ? 'Excel 仅含确认时的数据，CSV 仅含持仓。'
-          : 'Excel 单列所选账本的有效重大资产变动和已有旧版流水。CSV 仅含持仓。'
-      }
-    >
-      <form
-        className="stack"
-        onSubmit={task.submit(async () => {
-          await download('export', { format, full, scope, snapshot: id })
-          open(null)
-          msg('文件已生成')
-        })}
-      >
-        <Tabs items={{ xlsx: 'Excel 工作簿', csv: 'CSV 持仓表' }} value={format} onChange={set} />
-        <label className="check">
-          <input type="checkbox" checked={full} onChange={(e) => show(e.target.checked)} />
-          导出完整金额、账户名称和备注
-        </label>
-        {full ? (
-          <Note warn>导出文件为明文，请保存在安全的位置。</Note>
-        ) : (
-          <Note>默认隐藏账户、机构名称、金额、数量及备注，保留类别和日期。</Note>
-        )}
-        {task.alert}
-        <Actions label={full ? '确认完整导出' : '脱敏导出'} disabled={task.pending} />
-      </form>
-    </Dialog>
-  )
-}
+export { ExportDialog } from './ExportDialog'
 
 function LegacyInfo({ doc }: { doc: Preview }) {
   return (
@@ -552,20 +483,23 @@ export function ImportDialog() {
   }
   async function save() {
     if (!doc) return
+    const current = doc.format === 'current'
     const choices = Object.fromEntries(
       rows
         .filter((r) => r.include)
         .map((r) => [
           r.source,
-          {
-            unit: r.unit,
-            category: r.category,
-            name: r.name,
-            revise: r.revise,
-            book: r.book,
-            use: r.use,
-            share: r.share,
-          },
+          current
+            ? {}
+            : {
+                unit: r.unit,
+                category: r.category,
+                name: r.name,
+                revise: r.revise,
+                book: r.book,
+                use: r.use,
+                share: r.share,
+              },
         ]),
     )
     const r = await mutate('commit', {
@@ -576,12 +510,13 @@ export function ImportDialog() {
       note,
       decisions: choice,
       usePrices: prices,
+      confirmBalances: current,
     })
     msg('已导入 ' + r.count + ' 行')
     open({ type: 'batch', id: r.id! })
   }
   return (
-    <Dialog title={doc ? '核对导入内容' : '导入表格'} large={!!doc} desc="本机预览，确认后写入。">
+    <Dialog title={doc ? '核对导入内容' : '导入表格'} large={!!doc}>
       {!doc ? (
         <div className="stack">
           <div className="filePick">
@@ -600,17 +535,60 @@ export function ImportDialog() {
               }}
             />
           </div>
-          <Note>余额留空跳过，填 0 会保留。</Note>
-          <button className="btn primary" onClick={() => task.run(() => download('blueprint'))}>
-            <Download size={16} />
-            原科目空白模板 · 98 项
-          </button>
-          <button className="btn" onClick={() => task.run(() => download('template'))}>
-            <Download size={16} />
-            下载精简版 Excel 模板
-          </button>
+
+          <AccountTemplate />
           {task.pending && <Loading />}
           {task.alert}
+        </div>
+      ) : doc.format === 'current' ? (
+        <div className="stack compact">
+          <p>{rows.length ? state.today + ' · 仅更新勾选项，同日余额将被替换。' : '余额无变化'}</p>
+          {!!rows.length && (
+            <div className="scrollList">
+              {rows.map((r, i) => (
+                <label className="sheetEdit" key={r.source}>
+                  <input
+                    type="checkbox"
+                    aria-label={'更新 ' + r.name}
+                    checked={r.include}
+                    onChange={(e) => patch(i, { include: e.target.checked })}
+                  />
+                  <span>
+                    <b>{r.name}</b>
+                    <small>
+                      {[scopes[r.book as 'main' | 'edu'], r.institution, r.network, r.category]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
+                  </span>
+                  <span>
+                    <small>
+                      原余额 {qty(r.prior)} {r.unit}
+                    </small>
+                    <b className={r.value === '0' ? 'negative' : ''}>
+                      {qty(r.value)} {r.unit}
+                      {r.value === '0' ? ' · 清零' : ''}
+                    </b>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+          {task.alert}
+          <div className="actions">
+            <button className="btn" disabled={task.pending} onClick={() => open(null)}>
+              {rows.length ? '取消' : '关闭窗口'}
+            </button>
+            {!!rows.length && (
+              <button
+                className="btn primary"
+                disabled={task.pending || !count}
+                onClick={() => task.run(save)}
+              >
+                确认更新 {count} 个余额
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="stack compact">
@@ -641,7 +619,7 @@ export function ImportDialog() {
             <button className="link" onClick={() => update(doc.rows)}>
               还原推荐选择
             </button>
-            <span className="small muted">勾选已有账户时请确认是否修订同日实数。</span>
+            <span className="small muted">同日余额需确认修订</span>
           </div>
           <div className="tableScroll importRows">
             <table>
@@ -787,19 +765,18 @@ export function ImportDialog() {
 export function BatchDetail({ id }: { id: string }) {
   const { open, mutate } = useBook(),
     task = useTask()
-  const [doc, set] = useState<
+  const { data: doc, error } = useResource<
     Preview & Summary & { note: string; choices: Record<string, unknown>; decisions: Record<string, string> }
-  >()
+  >('batch/' + id)
   const [ask, confirm] = useState(false)
-  useEffect(() => {
-    api<typeof doc>('batch/' + id)
-      .then(set)
-      .catch((e) => task.fail(errorText(e)))
-  }, [id])
   return (
     <Dialog large title="导入批次" desc={doc?.filename}>
       {!doc ? (
-        task.alert || <Loading />
+        error ? (
+          <Note warn>{error}</Note>
+        ) : (
+          <Loading />
+        )
       ) : (
         <div className="stack compact">
           <div className="row wrap">
@@ -822,7 +799,7 @@ export function BatchDetail({ id }: { id: string }) {
                   </b>
                 </div>
               ))}
-              <small>导入后的金额包含当日已有账户。差额须结合排除项、汇率和归属核对。</small>
+              <small>导入后金额含已有账户。</small>
             </>
           )}
           <details>
@@ -843,7 +820,7 @@ export function BatchDetail({ id }: { id: string }) {
             </div>
           </details>
           {ask && (
-            <Note warn>撤回将移除此批次新增的持仓、核对和原报价。已有后续引用的批次请通过盘点修订。</Note>
+            <Note warn>撤回将移除此批次新增的持仓、核对和原报价。已有后续引用的批次请在月度对账中更正。</Note>
           )}
           {task.alert}
           <div className="actions">

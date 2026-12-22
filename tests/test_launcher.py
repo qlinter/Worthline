@@ -37,6 +37,7 @@ def test_busy_port_stays_local_and_is_released():
 
 def test_no_browser_until_ready_and_reopen_on_demand():
     ui = Mock(ready=False)
+    ui.pages.expired.return_value = False
     ui.worker.is_alive.return_value = True
     ui.server.should_exit = ui.server.started = False
     ui.reopen.return_value = False
@@ -49,7 +50,7 @@ def test_no_browser_until_ready_and_reopen_on_demand():
     ui.reopen.return_value = True
     launcher.Launcher.poll(ui)
     assert ui.open_page.call_count == 2
-    launcher.Launcher.stop(ui)
+    launcher.Launcher.request_exit(ui)
     assert ui.server.should_exit
     launcher.Launcher.poll(ui)
     assert ui.open_page.call_count == 2
@@ -68,7 +69,33 @@ def test_browser_failure_keeps_the_address_visible(monkeypatch):
     ui.window.iconify.assert_not_called()
     launcher.Launcher.open_page(ui)
     browser.assert_called_with(ui.url)
-    ui.window.iconify.assert_called_once()
+    ui.window.iconify.assert_not_called()
+    ui.window.withdraw.assert_called_once()
+
+
+def test_startup_and_close_never_minimize_to_taskbar(tmp_path, monkeypatch):
+    import tkinter as tk
+
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(launcher.webbrowser, "open", browser)
+    with launcher.local_socket(0) as sock:
+        server = Mock(should_exit=False)
+        try:
+            gui = launcher.Launcher(server, sock, lambda: False)
+        except tk.TclError as exc:
+            pytest.skip(str(exc))
+        try:
+            gui.window.update()
+            assert gui.window.state() == "withdrawn"
+            gui.open_page()
+            gui.window.update()
+            assert gui.window.state() == "withdrawn"
+            gui.window.eval(gui.window.protocol("WM_DELETE_WINDOW"))
+            assert not server.should_exit
+            server.config.app.state.exit_launcher()
+            assert server.should_exit
+        finally:
+            gui.window.destroy()
 
 
 def test_existing_cli_lock_does_not_create_a_second_server(tmp_path, monkeypatch):
@@ -82,3 +109,24 @@ def test_existing_cli_lock_does_not_create_a_second_server(tmp_path, monkeypatch
     message.assert_called_once()
     build.assert_not_called()
     assert not (tmp_path / "worthline.wlv").exists()
+
+
+def test_folder_picker_cancel_error_and_repeat(tmp_path, monkeypatch):
+    from threading import Lock
+
+    from worthline.common import Issue
+
+    ui = Mock()
+    ui.choosing = Lock()
+    ui.window.after.side_effect = lambda delay, callback: callback()
+    picker = Mock(side_effect=[str(tmp_path), "", launcher.tk.TclError(), str(tmp_path)])
+    monkeypatch.setattr(launcher.filedialog, "askdirectory", picker)
+    pick = launcher.Launcher.pick_folder
+    with ui.choosing, pytest.raises(Issue, match="已有文件夹"):
+        pick(ui, tmp_path)
+    assert pick(ui, tmp_path) == str(tmp_path)
+    assert picker.call_args.kwargs["initialdir"] == str(tmp_path)
+    assert pick(ui, tmp_path) == ""
+    with pytest.raises(Issue, match="手动输入"):
+        pick(ui, tmp_path)
+    assert pick(ui, tmp_path) == str(tmp_path)

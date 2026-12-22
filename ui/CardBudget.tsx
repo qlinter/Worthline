@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Download, PencilLine } from 'lucide-react'
-import { download } from './api'
+import { ExportDialog } from './ExportDialog'
 import {
   Actions,
   Dialog,
   Field,
   Note,
-  Pages,
+  usePagination,
   Panel,
   cash,
   fmt,
@@ -39,12 +39,11 @@ export type CardBudgetSummary = {
 }
 
 const monthName = (month: string) => month.slice(0, 4) + ' 年 ' + Number(month.slice(5)) + ' 月'
-const pageSize = 12
 
 export function CardBudget({ data }: { data: CardBudgetSummary }) {
   const [editing, edit] = useState<{ data: CardBudgetSummary; month: string }>()
   const [exporting, showExport] = useState(false)
-  const [page, setPage] = useState(0)
+
   const { month, rows, complete, totalOver, totalSurplus, net } = data
   const current = rows.find((r) => r.month === month)
   const pending = rows.length - complete
@@ -53,7 +52,7 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
       ? (+current.spent / +current.budget) * 100
       : null
   const over = Number(current?.over) > 0
-  const index = Math.min(page, Math.max(0, Math.ceil(rows.length / pageSize) - 1))
+  const { items, controls } = usePagination(rows, 12)
 
   return (
     <Panel
@@ -66,7 +65,7 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
         </button>
       }
     >
-      <p className="small muted">{monthName(month)} · 独立统计，不计入资产或负债</p>
+      <p className="small muted">{monthName(month)} · 不计入资产或负债</p>
       <div className="budgetStats">
         <div>
           <small>本月月度预算</small>
@@ -93,7 +92,7 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
           <small className={over ? 'negative' : ''}>预算已用 {fmt(ratio, 1)}%</small>
         </div>
       ) : current?.over != null ? (
-        <p className="small muted budgetUsage">预算为零，实际消费全额计入超支。</p>
+        <p className="small muted budgetUsage">零预算 · 全额超支</p>
       ) : null}
       <div className="budgetTotals" title="总超支按各月超支相加，净额已抵扣节余">
         <div className="budgetRule">
@@ -119,10 +118,7 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
         </div>
       </div>
       <div className="row wrap budgetLinks">
-        <button
-          className="link"
-          onClick={() => edit({ data, month: previousMonthEnd(month + '-01').slice(0, 7) })}
-        >
+        <button className="link" onClick={() => edit({ data, month: previousMonthEnd(month).slice(0, 7) })}>
           补录往月
         </button>
         {!!rows.length && (
@@ -160,7 +156,7 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.slice(index * pageSize, (index + 1) * pageSize).map((r) => (
+                {items.map((r) => (
                   <tr key={r.month}>
                     <td>
                       {r.month}
@@ -192,12 +188,12 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
                 ))}
               </tbody>
             </table>
-            <Pages n={rows.length} index={index} size={pageSize} change={setPage} />
+            {controls}
           </div>
         </details>
       )}
       {editing && <BudgetEditor {...editing} close={() => edit(undefined)} />}
-      {exporting && <BudgetExport close={() => showExport(false)} />}
+      {exporting && <ExportDialog budget close={() => showExport(false)} />}
     </Panel>
   )
 }
@@ -214,7 +210,7 @@ function BudgetEditor({
   const { state, mutate } = useBook()
   const task = useTask()
   const current = initial === data.month
-  const last = previousMonthEnd(data.month + '-01').slice(0, 7)
+  const last = previousMonthEnd(data.month).slice(0, 7)
   const lastBudget = data.rows.find((r) => r.month === last)?.budget
   function values(month: string) {
     const r = data.rows.find((x) => x.month === month)
@@ -248,7 +244,7 @@ function BudgetEditor({
   return (
     <Dialog
       title={current ? monthName(initial) + ' · 球星卡预算与消费' : '往月预算与消费'}
-      desc="按人民币填写整月累计数。再次保存会替换该月原数。"
+      desc={row ? '保存后将替换该月记录。' : undefined}
       close={close}
     >
       <form
@@ -264,7 +260,7 @@ function BudgetEditor({
       >
         <div className="formGrid">
           {!current && (
-            <Field label="记录月份" wide hint="选中已有记录的月份，会带出该月原数。">
+            <Field label="记录月份" wide>
               <input
                 type="month"
                 required
@@ -286,7 +282,7 @@ function BudgetEditor({
           <Field label={current ? '本月已消费总额（元）' : '已消费总额（元）'}>
             <input
               inputMode="decimal"
-              placeholder="无需逐笔记录"
+              placeholder="未消费填 0"
               value={form.spent}
               onChange={(e) => set({ ...form, spent: e.target.value })}
             />
@@ -306,7 +302,7 @@ function BudgetEditor({
             </button>
           </div>
         )}
-        <Note>没有消费请填 0。任一金额留空，该月就暂不计入超支与节余。</Note>
+        {(!form.budget.trim() || !form.spent.trim()) && <small>未填完整的月份不参与累计</small>}
         {row && <small>上次更新 {time(row.updated)}</small>}
         {stale && <Note warn>账本已有更新，请关闭后重新打开核对。</Note>}
         {task.alert}
@@ -326,36 +322,6 @@ function BudgetEditor({
             </button>
           )}
         </Actions>
-      </form>
-    </Dialog>
-  )
-}
-
-function BudgetExport({ close }: { close: () => void }) {
-  const { msg } = useBook()
-  const task = useTask()
-  const [full, setFull] = useState(false)
-  return (
-    <Dialog
-      title="导出球星卡预算与消费"
-      desc="Excel 仅含月度记录和累计统计，默认隐藏金额与备注。"
-      close={close}
-    >
-      <form
-        className="stack"
-        onSubmit={task.submit(async () => {
-          await download('card-budget/export', { full })
-          close()
-          msg('预算与消费文件已生成')
-        })}
-      >
-        <label className="check">
-          <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
-          导出完整金额和备注
-        </label>
-        {full && <Note warn>导出文件为明文，请保存在安全的位置。</Note>}
-        {task.alert}
-        <Actions label={full ? '确认完整导出' : '脱敏导出'} disabled={task.pending} cancel={close} />
       </form>
     </Dialog>
   )

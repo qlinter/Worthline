@@ -84,6 +84,54 @@ def review(b, on, scope="main", **extra):
     return {"on": on, "scope": scope, "items": items, "kind": "month", **extra}
 
 
+def test_scopes_share_one_balance_read_per_valuation(book, monkeypatch):
+    account = create(book, "储蓄", 1000, share="20")
+    create(book, "教育专户", 80, book="edu")
+    create(book, "信用卡", 30, category="信用卡")
+    reads = []
+    balances = L.balances
+
+    def counted(book, on):
+        reads.append(on)
+        return balances(book, on)
+
+    monkeypatch.setattr(L, "balances", counted)
+    views = L.valuations(book, JAN)
+    assert reads == [JAN]
+    assert {scope: v["net"] for scope, v in views.items()} == {
+        "main": "970.00",
+        "edu": "280.00",
+        "family": "1050.00",
+    }
+    assert views["family"]["cash"] == "800.00"
+    L.record_balance(book, dict(id=account["id"], value=500, on=FEB))
+    assert L.valuations(book, FEB)["family"]["net"] == "550.00"
+
+
+def test_previews_restore_only_their_own_writes(book, vault):
+    with vault.change():
+        create(book, "保留", 30)
+        with book.preview():
+            create(book, "外层试算", 20)
+            with pytest.raises(Issue), book.preview():
+                create(book, "内层试算", 10)
+                raise Issue("取消")
+            assert L.valuation(book, JAN)["net"] == "50.00"
+    assert L.valuation(book, JAN)["net"] == "30.00"
+
+
+def test_liquidity_groups_overdue_and_same_day_items(book):
+    create(book, "现金", 100)
+    plans = [
+        dict(name="此前", amount="120", due=T0, income=False, done=False),
+        dict(name="今天", amount="30", due=JAN, income=True, done=False),
+        dict(name="下月", amount="20", due=FEB, income=False, done=False),
+    ]
+    view = R.liquidity(L.valuation(book, JAN), plans)
+    assert view["timeline"] == [{"on": JAN, "cash": "10.00"}, {"on": FEB, "cash": "-10.00"}]
+    assert view["first"] == FEB and view["gap"] == "10.00"
+
+
 def test_t01_frozen(vault, book):
     with vault.change():
         a = create(book, "美元", "1000", "USD")

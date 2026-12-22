@@ -82,11 +82,7 @@ export function MonthComparison({
           </b>
         </div>
       </div>
-      <small>
-        以上按全部在用账户统计。下方跟随筛选，原币变化达到 {result.threshold}%
-        或从零转正会提示。按两日可用报价折算，余额可能沿用更早记录。负债按未偿金额对比。
-        {dirty ? '请先暂存或更新后再记录变动。' : ''}
-      </small>
+      {dirty && <small>记录变动前请先暂存或更新余额。</small>}
       {shown.length > 12 && (
         <button className="link" onClick={() => expand(!full)}>
           {full ? '只看前 12 项' : '展开全部 ' + shown.length + ' 项对比'}

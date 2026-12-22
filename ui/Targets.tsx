@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { api, errorText } from './api'
+import { useState } from 'react'
+import { useResource } from './useResource'
 import { Field, Actions, Dialog, Note, Loading, cash, fmt, UnitAmount, useTask, useBook } from './shared'
 import type { Line } from './types'
 
@@ -16,127 +16,110 @@ export type Plan = {
 export type StoreLine = Line & { remaining: string; returnAmount: string | null; returnRate: string | null }
 
 export function Goals() {
-  const { state, mutate, open } = useBook()
-  const [plan, set] = useState<Plan>()
-  const [goal, total] = useState(state.settings.goal)
-  const [error, fail] = useState('')
-  const task = useTask()
-  useEffect(() => {
-    let active = true
-    api<{ plan: Plan }>('special')
-      .then(({ plan }) => {
-        if (active) {
-          set(plan)
-          if (plan.auto) total('')
-        }
-      })
-      .catch((e) => {
-        if (active) fail(errorText(e))
-      })
-    return () => {
-      active = false
-    }
-  }, [])
+  const { data, error } = useResource<{ plan: Plan }>('special')
   return (
-    <Dialog large title="设置教育基金目标" desc="金额均为人民币。只用于目标分析，不会新增资产或扣减余额。">
-      {error ? (
-        <Note warn>{error}</Note>
-      ) : !plan ? (
-        <Loading />
-      ) : (
-        <form
-          className="stack"
-          onSubmit={task.submit(async () => {
-            await mutate('settings', { goal, education: plan }, '教育基金目标已保存')
-            open(null)
-          })}
+    <Dialog large title="设置教育基金目标" desc="单位 · 人民币">
+      {error ? <Note warn>{error}</Note> : data ? <GoalForm initial={data.plan} /> : <Loading />}
+    </Dialog>
+  )
+}
+
+function GoalForm({ initial }: { initial: Plan }) {
+  const { state, mutate, open } = useBook()
+  const [plan, set] = useState(initial)
+  const [goal, total] = useState(initial.auto ? '' : state.settings.goal)
+  const task = useTask()
+  return (
+    <form
+      className="stack"
+      onSubmit={task.submit(async () => {
+        await mutate('settings', { goal, education: plan }, '教育基金目标已保存')
+        open(null)
+      })}
+    >
+      <div className="formGrid">
+        <Field label="教育基金目标" hint="留空自动合计子目标">
+          <input value={goal} inputMode="decimal" onChange={(e) => total(e.target.value)} />
+        </Field>
+        <Field label="预计使用年份">
+          <input
+            value={plan.year}
+            placeholder="如 2040"
+            inputMode="numeric"
+            maxLength={4}
+            onChange={(e) => set({ ...plan, year: e.target.value })}
+          />
+        </Field>
+        <Field label="累计实际投入">
+          <input
+            value={plan.paid}
+            inputMode="decimal"
+            onChange={(e) => set({ ...plan, paid: e.target.value })}
+          />
+        </Field>
+        <Field label="累计已使用">
+          <input
+            value={plan.spent}
+            inputMode="decimal"
+            onChange={(e) => set({ ...plan, spent: e.target.value })}
+          />
+        </Field>
+      </div>
+      <div className="row spaced wrap">
+        <h3>子女或阶段目标</h3>
+        <button
+          type="button"
+          className="link"
+          onClick={() => set({ ...plan, stages: [...plan.stages, { name: '', year: '', amount: '' }] })}
         >
-          <div className="formGrid">
-            <Field label="教育基金目标" hint="留空自动合计各子目标，均为空则取消目标">
-              <input value={goal} inputMode="decimal" onChange={(e) => total(e.target.value)} />
-            </Field>
-            <Field label="预计使用年份">
+          添加子目标
+        </button>
+      </div>
+      {plan.stages.map((s, i) => {
+        function edit(change: Partial<Stage>) {
+          if (plan) set({ ...plan, stages: plan.stages.map((r, j) => (i === j ? { ...r, ...change } : r)) })
+        }
+        return (
+          <div className="eduStage" key={i}>
+            <Field label="子目标名称">
               <input
-                value={plan.year}
-                placeholder="如 2040"
+                required
+                maxLength={60}
+                value={s.name}
+                placeholder="如 大学学费"
+                onChange={(e) => edit({ name: e.target.value })}
+              />
+            </Field>
+            <Field label="使用年份">
+              <input
                 inputMode="numeric"
                 maxLength={4}
-                onChange={(e) => set({ ...plan, year: e.target.value })}
+                value={s.year}
+                onChange={(e) => edit({ year: e.target.value })}
               />
             </Field>
-            <Field label="累计实际投入" hint="不含投资收益，未知可留空">
+            <Field label="目标金额">
               <input
-                value={plan.paid}
+                required
                 inputMode="decimal"
-                onChange={(e) => set({ ...plan, paid: e.target.value })}
+                value={s.amount}
+                onChange={(e) => edit({ amount: e.target.value })}
               />
             </Field>
-            <Field label="累计已使用" hint="已从基金支取的累计金额">
-              <input
-                value={plan.spent}
-                inputMode="decimal"
-                onChange={(e) => set({ ...plan, spent: e.target.value })}
-              />
-            </Field>
-          </div>
-          <div className="row spaced wrap">
-            <h3>子女或阶段目标</h3>
             <button
+              className="link dangerText"
               type="button"
-              className="link"
-              onClick={() => set({ ...plan, stages: [...plan.stages, { name: '', year: '', amount: '' }] })}
+              onClick={() => set({ ...plan, stages: plan.stages.filter((_, j) => i !== j) })}
             >
-              添加子目标
+              移除
             </button>
           </div>
-          {plan.stages.map((s, i) => {
-            function edit(change: Partial<Stage>) {
-              if (plan)
-                set({ ...plan, stages: plan.stages.map((r, j) => (i === j ? { ...r, ...change } : r)) })
-            }
-            return (
-              <div className="eduStage" key={i}>
-                <Field label="子目标名称">
-                  <input
-                    required
-                    maxLength={60}
-                    value={s.name}
-                    placeholder="如 大学学费"
-                    onChange={(e) => edit({ name: e.target.value })}
-                  />
-                </Field>
-                <Field label="使用年份">
-                  <input
-                    inputMode="numeric"
-                    maxLength={4}
-                    value={s.year}
-                    onChange={(e) => edit({ year: e.target.value })}
-                  />
-                </Field>
-                <Field label="目标金额">
-                  <input
-                    required
-                    inputMode="decimal"
-                    value={s.amount}
-                    onChange={(e) => edit({ amount: e.target.value })}
-                  />
-                </Field>
-                <button
-                  className="link dangerText"
-                  type="button"
-                  onClick={() => set({ ...plan, stages: plan.stages.filter((_, j) => i !== j) })}
-                >
-                  移除
-                </button>
-              </div>
-            )
-          })}
-          <small>子目标按年份从早到晚试算，同年按列表顺序，未填年份排在最后。每笔现值只分配一次。</small>
-          {task.alert}
-          <Actions label="保存设置" disabled={task.pending} />
-        </form>
-      )}
-    </Dialog>
+        )
+      })}
+
+      {task.alert}
+      <Actions label="保存设置" disabled={task.pending} />
+    </form>
   )
 }
 
@@ -225,13 +208,6 @@ export function StoreReturns({ rows }: { rows: StoreLine[] }) {
           {(p.basis || p.note) && <small>估值依据 · {p.basis || p.note}</small>}
         </div>
       ))}
-      <details className="calculation">
-        <summary>经营回报怎么算？</summary>
-        <p className="small">
-          累计回报 = 本人权益 + 分红 + 收回本金 −
-          累计投入。回报率按原币计算，未年化。未填投入或投入为零时不计算回报率。分红和返本不自动增加现金。
-        </p>
-      </details>
     </div>
   )
 }

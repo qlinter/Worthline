@@ -178,16 +178,7 @@ function Net() {
         {points.length > 1 ? (
           <Trend points={points} onSelect={(p) => p.id && open({ type: 'snapshot', id: p.id })} />
         ) : (
-          <Empty
-            title={base ? '等待下次盘点' : '还没有确认记录'}
-            action={
-              !base && (
-                <button className="link" onClick={() => go('review')}>
-                  去盘点
-                </button>
-              )
-            }
-          />
+          <Empty title={base ? '下次对账后即可查看趋势' : '完成月度对账后即可查看趋势'} />
         )}
       </div>
       <div className="netFoot">
@@ -279,7 +270,7 @@ export function Arrival({ short = false }: { short?: boolean }) {
       action={<Tabs value={n} items={{ 30: '30 天', 90: '90 天' }} onChange={set} />}
     >
       {state.current.missing.length > 0 && <p className="small negative">有持仓缺价，资金安排仅供参考。</p>}
-      {state.current.scope === 'edu' && <p className="small muted">教育基金全额计入专项。</p>}
+
       <div className="cashStrip">
         <div>
           <small>区间最低余额</small>
@@ -407,14 +398,14 @@ export function Overview() {
                   {checklist.count === checklist.checked
                     ? '已全部核对'
                     : '待核 ' + (checklist.count - checklist.checked) + ' 项'}
-                  {!!checklist.drafts.length && ' · 暂存 ' + checklist.drafts.length + ' 份'}
+                  {!!checklist.drafts.length && ' · 草稿 ' + checklist.drafts.length + ' 份'}
                 </small>
               </div>
               <div className="meter" aria-hidden="true">
                 <i style={{ width: (100 * checklist.checked) / checklist.count + '%' }} />
               </div>
-              <button className="link" onClick={() => go('checklist')}>
-                月度核对清单
+              <button className="btn primary smallBtn" onClick={() => go('checklist')}>
+                月度对账
               </button>
             </div>
           )}
@@ -454,7 +445,7 @@ export function Overview() {
                 <Secret>¥ —</Secret>
               </div>
               <h2>{scope === 'edu' ? '记录第一笔教育基金' : '添加第一笔余额'}</h2>
-              <p>填写原币余额或持币数量。</p>
+
               <div className="row wrap">
                 <button className="btn primary" onClick={() => open({ type: 'position' })}>
                   <Plus size={16} />
@@ -473,20 +464,20 @@ export function Overview() {
                     <g key={i} transform={'translate(0 ' + (i * 26 - 42) + ')'}>
                       <path
                         d="M-122 -3 Q-131 -9 -119 -15 L-12 -70 Q0 -76 12 -70 L120 -15 Q131 -9 120 -3 L12 53 Q0 59 -12 53Z"
-                        fill={['#f8fffb', '#b9dac8', '#72b19e'][i]}
-                        stroke="#3d8978"
+                        fill={['#f7faff', '#bed6ff', '#7099ee'][i]}
+                        stroke="#4070c7"
                         strokeWidth="1.5"
                       />
                     </g>
                   ))}
                   <path
                     d="M-74 -40 -42 -34 -19 -56 16 -46 52 -76M36 -74 52 -76 51 -66"
-                    stroke="#187a64"
+                    stroke="#2459d3"
                     strokeWidth="4"
                     strokeLinejoin="round"
                     strokeLinecap="round"
                   />
-                  <ellipse cx="-72" cy="-41" rx="9" ry="5" fill="#167862" />
+                  <ellipse cx="-72" cy="-41" rx="9" ry="5" fill="#2459d3" />
                 </g>
               </svg>
             </div>

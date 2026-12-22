@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import tempfile
 from contextlib import contextmanager
@@ -36,7 +37,7 @@ def derive(secret: str, salt: bytes) -> bytes:
 def seal(image: bytes, key: bytes, salt: bytes) -> bytes:
     nonce = os.urandom(12)
     header = MAGIC + salt + nonce
-    check(len(image) + len(header) + 16 <= MAX_SIZE, "账库已达大小上限，请先导出备份")
+    check(len(image) + len(header) + 16 <= MAX_SIZE, "账本已达大小上限，请先导出备份")
     return header + AESGCM(key).encrypt(nonce, image, header)
 
 
@@ -49,7 +50,7 @@ def unseal(blob: bytes, password: str):
     try:
         image = AESGCM(key).decrypt(nonce, blob[n + 28 :], blob[: n + 28])
     except InvalidTag:
-        raise Issue("口令不正确或文件已损坏，未更改账库") from None
+        raise Issue("口令不正确或文件已损坏，未更改账本") from None
     return image, key, salt
 
 
@@ -116,6 +117,16 @@ class Ledger:
     def audit(self, action, target=""):
         self.put("audit", {"time": stamp(), "action": action, "target": target, "rev": self.rev + 1})
 
+    @contextmanager
+    def preview(self):
+        """Run the real write path, then discard only its changes, even on failure."""
+        self.db.execute("SAVEPOINT preview")
+        try:
+            yield
+        finally:
+            self.db.execute("ROLLBACK TO preview")
+            self.db.execute("RELEASE preview")
+
     def counts(self):
         return dict(self.db.execute("SELECT kind,count(*) FROM records GROUP BY kind"))
 
@@ -123,6 +134,9 @@ class Ledger:
 class Vault:
     def __init__(self, root: Path | None, db: sqlite3.Connection, key: bytes, salt: bytes):
         self.root, self.key, self.salt = root, key, salt
+        self.location = None
+        self.backup_folder = None
+        self.backup_tag = ""
         self.ledger = Ledger(db)
         self.warning = ""
         self.last_daily = ""
@@ -130,12 +144,12 @@ class Vault:
 
     @property
     def path(self):
-        return self.root / "worthline.wlv" if self.root else None
+        return self.location or (self.root / "worthline.wlv" if self.root else None)
 
     @classmethod
     def create(cls, root: Path | None, password=""):
         if root:
-            check(not (root / "worthline.wlv").exists(), "已有账库，请直接解锁", 409)
+            check(not (root / "worthline.wlv").exists(), "已有账本，请直接解锁", 409)
         salt = os.urandom(16)
         key = derive(password, salt) if root else os.urandom(32)
         db = connect()
@@ -156,12 +170,12 @@ class Vault:
         db = connect()
         try:
             db.deserialize(image)
-            check(db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA, "不支持此账库版本")
-            check(db.execute("PRAGMA integrity_check").fetchone() == ("ok",), "账库一致性检查失败")
+            check(db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA, "不支持此账本版本")
+            check(db.execute("PRAGMA integrity_check").fetchone() == ("ok",), "账本一致性检查失败")
             check(
                 {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 == {"records", "revision"},
-                "账库内容异常",
+                "账本内容异常",
             )
             check(db.execute("SELECT count(*) FROM revision").fetchone()[0] == 1, "版本信息异常")
             check(
@@ -174,7 +188,7 @@ class Vault:
             raise
         except (sqlite3.DatabaseError, KeyError, TypeError, ValueError):
             db.close()
-            raise Issue("备份未通过校验，原账库未改变") from None
+            raise Issue("备份未通过校验，原账本未改变") from None
         return cls(root, db, key, salt)
 
     def close(self):
@@ -188,32 +202,78 @@ class Vault:
 
     def persist(self):
         if self.path:
+            if self.location:
+                check(
+                    self.path.is_file() and self.path.resolve() == self.path.absolute(),
+                    "主数据文件不可用，请检查存储设备后重试",
+                    507,
+                )
             atomic_write(self.path, self.bytes())
+
+    @property
+    def backup_dir(self):
+        return self.backup_folder or self.root / "backups"
 
     def backups(self):
         if not self.root:
             return []
-        return sorted(
-            [p.name for p in (self.root / "backups").glob("*.wlb") if p.is_file()], reverse=True
+        folder = self.backup_dir
+        tag = self.backup_tag
+        pattern = re.compile(
+            r"\d{4}-\d\d-\d\d-(?:\d{6}-[a-f0-9]{6}-)?"
+            + tag
+            + r"(?:daily|manual|independent|report|before-restore|before-move|import|undo)\.wlb"
         )
+        try:
+            if not folder.is_dir() or folder.resolve() != folder.absolute():
+                return []
+            files = [
+                (p.stat().st_mtime_ns, p.name)
+                for p in folder.glob("*.wlb")
+                if pattern.fullmatch(p.name) and p.is_file() and not p.is_symlink()
+            ]
+            return [name for _, name in sorted(files, reverse=True)]
+        except OSError:
+            return []
 
-    def backup(self, reason):
+    def backup_bytes(self, name):
+        check(isinstance(name, str) and name in self.backups(), "备份不存在")
+        path = self.backup_dir / name
+        check(path.resolve() == path.absolute() and path.stat().st_size <= MAX_SIZE, "备份路径或文件异常")
+        return path.read_bytes()
+
+    def backup(self, reason, *, blob=None):
         if not self.root:
             return
-        folder = self.root / "backups"
+        folder = self.backup_dir
+        if self.backup_tag:
+            check(folder.is_dir(), "备份位置不可用，请检查存储设备")
+        check(folder.resolve() == folder.absolute(), "请选择实际文件夹")
+        tag = self.backup_tag
         if reason == "daily":
             if self.last_daily == today() and self.last_daily_rev == self.ledger.rev:
                 return
-            name = today() + "-daily.wlb"
+            name = today() + "-" + tag + "daily.wlb"
             if self.last_daily_rev >= 0 or not (folder / name).exists():
                 atomic_write(folder / name, self.bytes())
             self.last_daily = today()
             self.last_daily_rev = self.ledger.rev
-            for p in sorted(folder.glob("????-??-??-daily.wlb"), reverse=True)[30:]:
+            daily = [
+                p
+                for p in folder.glob("????-??-??-" + tag + "daily.wlb")
+                if re.fullmatch(r"\d{4}-\d\d-\d\d-" + tag + r"daily\.wlb", p.name)
+                and not p.is_symlink()
+                and p.is_file()
+            ]
+            for p in sorted(daily, reverse=True)[30:]:
                 p.unlink(missing_ok=True)
         else:
-            name = datetime.now().strftime("%Y-%m-%d-%H%M%S-") + uid()[:6] + "-" + reason + ".wlb"
-            atomic_write(folder / name, self.bytes())
+            name = datetime.now().strftime("%Y-%m-%d-%H%M%S-") + uid()[:6] + "-" + tag + reason + ".wlb"
+            data = self.bytes() if blob is None else blob
+            atomic_write(folder / name, data)
+            if blob is not None or reason == "manual":
+                check((folder / name).read_bytes() == data, "备份写入校验失败，请检查存储设备", 507)
+            return name
 
     @contextmanager
     def change(self, action="", *, rev=None, before="", after="", background=False):

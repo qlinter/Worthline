@@ -32,14 +32,16 @@ def status(book, on):
     }
 
 
-def export(vault, password):
+def export(vault, password, *, to_folder=False):
     # The exported image contains its own timestamp. Only the active book knows the
     # final file digest. Taking a local copy of that book cannot verify this export.
     with vault.change(background=True) as book:
         row = book.put(KIND, {"exported": stamp(), "verified": ""})
         blob = vault.bytes(password)
+        if to_folder:
+            name = vault.backup("independent", blob=blob)
         book.put(KIND, {**row, "digest": sha256(blob).hexdigest()})
-    return blob
+    return name if to_folder else blob
 
 
 def verify(vault, blob):

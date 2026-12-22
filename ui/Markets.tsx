@@ -200,7 +200,7 @@ export function Markets() {
     <div className="stack">
       <div className="autoCard">
         <div className="row">
-          <span className="metricIcon mint">
+          <span className="metricIcon accentIcon">
             <Radio size={21} />
           </span>
           <div>
@@ -270,7 +270,7 @@ export function Markets() {
           </button>
           <span className="small muted">{m.busy.includes('history') ? '正在请求历史报价' : m.message}</span>
         </div>
-        <p className="small muted">按北京时间取价，已确认报表不变。</p>
+
         {inspect &&
           date &&
           (err ? (
@@ -288,13 +288,7 @@ export function Markets() {
       </details>
       <details className="panel">
         <summary>行情来源与隐私</summary>
-        <p>
-          按固定品种获取公开报价。账户、仓位、钱包地址和数量留在本机。报价用于估值，请以来源发布时间为准。
-        </p>
-        <p>
-          页面空闲时，外汇每小时、数字资产每 15
-          分钟检查一次。锁定、关机或休眠时暂停。延迟报价须注明依据，缺失可按日手填。
-        </p>
+        <p>仅查询公开报价，账户与持仓留在本机。</p>
         <p>
           {m.minute && '优先使用已配置的 Twelve Data 分钟行情。'}中国银行取现汇买卖均价除以
           100，备用来源为欧洲央行及 Frankfurter 的日参考价。
@@ -310,7 +304,7 @@ export function Markets() {
           </a>{' '}
           仅指 StraitsX 发行的代币。
         </p>
-        <p>历史外汇取当日或之前的参考价，数字资产取不超过截止时点、接近日终的报价。</p>
+
         <p>
           外汇来源{' '}
           <a href="https://www.boc.cn/sourcedb/whpj/" target="_blank" rel="noreferrer">
@@ -365,7 +359,7 @@ export function Override({ symbol, date, quote }: { symbol?: string; date?: stri
     open(null)
   }
   return (
-    <Dialog title="手动指定报价" desc="有效期内优先，已确认月报不变。">
+    <Dialog title="手动指定报价" desc="有效期内优先使用">
       <form onSubmit={task.submit(() => save())}>
         <div className="formGrid">
           <Field label="品种">

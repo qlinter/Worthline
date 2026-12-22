@@ -1,7 +1,15 @@
 import { expect, type Page } from '@playwright/test'
 
+export const btn = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true })
+export const click = (page: Page, label: string) => btn(page, label).click()
+
+export async function openDemo(page: Page) {
+  await page.goto('/')
+  await click(page, '体验演示账本')
+}
+
 const groups: Record<string, string[]> = {
-  盘点与分析: ['月度清单', '财务盘点', '资产分析', '历史分析', '重大资产变动'],
+  盘点与分析: ['月度对账', '资产分析', '历史分析', '重大资产变动'],
   数据与行情: ['数据管理', '行情中心'],
 }
 

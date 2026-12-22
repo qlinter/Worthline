@@ -110,11 +110,15 @@ def rates(unit, prices):
     return ONE, p, required
 
 
-def convert(qty, unit, prices):
-    p, r, _ = rates(unit, prices)
-    if p is None:
+def value_at(qty, price, fx):
+    if price is None:
         return None if qty else Decimal(0)
-    return qty * p * r
+    return qty * price * fx
+
+
+def convert(qty, unit, prices):
+    price, fx, _ = rates(unit, prices)
+    return value_at(qty, price, fx)
 
 
 def imported(book, on, symbol, value, batch, source):

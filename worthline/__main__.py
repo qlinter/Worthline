@@ -35,7 +35,7 @@ def exclusive(root):
 
                 fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise SystemExit("此账库已有实例运行，请使用已打开的窗口。") from None
+            raise SystemExit("此账本已有实例运行，请使用已打开的窗口。") from None
         yield
 
 

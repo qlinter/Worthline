@@ -1,0 +1,144 @@
+"""Round-trip full native balances without turning snapshots into new holdings."""
+
+from .common import check, dec, num, today
+from .exports import COLS, CURRENT_SHEET, SHARE_COLUMN, clean, workbook
+from .ledger import SCOPES, editable_balances, normalize_use
+
+COLUMNS = (
+    *COLS[:6],
+    "网络",
+    "上次核对",
+    "地区",
+    "用途",
+    SHARE_COLUMN,
+    "到期日",
+    "托管方式",
+    "账户编号",
+    "余额记录",
+    "原余额",
+)
+
+
+def active(book):
+    return {
+        p["id"]: (normalize_use(p), observation, dec(value))
+        for p, observation, value in editable_balances(book, today())
+    }
+
+
+def cells(p, observation, amount):
+    return [
+        p["name"],
+        p["category"],
+        p["unit"],
+        amount,
+        SCOPES[p["book"]],
+        p["institution"],
+        p.get("network", ""),
+        observation["on"],
+        p["region"],
+        p["use"],
+        p["share"],
+        p.get("due", ""),
+        p.get("custody", ""),
+        p["id"],
+        observation["id"],
+        amount,
+    ]
+
+
+def generate(book):
+    accounts = active(book)
+    if not accounts:
+        return workbook(
+            {
+                "持仓": [COLS],
+                "填写说明": [
+                    ["项目", "如何填写"],
+                    [
+                        "新增账户",
+                        "填写账户名称、分类、单位、余额或数量。请从下拉菜单选择分类、单位和账本。",
+                    ],
+                    ["金额", "填写原币全额或持有数量。负债填正数，留空跳过，0 表示零余额。"],
+                    [SHARE_COLUMN, "在个人账户中填写 0 到 100 的划拨比例，不重复填写教育基金持仓。"],
+                    ["核对日", "格式 YYYY-MM-DD，留空使用导入时选择的日期。"],
+                ],
+            },
+            template="持仓",
+        )
+    return workbook(
+        {
+            CURRENT_SHEET: [COLUMNS, *(cells(*row) for row in accounts.values())],
+            "填写说明": [
+                ["项目", "如何使用"],
+                ["生成日期", today()],
+                [
+                    "更新余额",
+                    "只修改黄色 D 列，以原币全额或数量填写。负债填正数，0 清零，空白和未变行跳过。",
+                ],
+                [
+                    "范围",
+                    "个人和教育基金在用账户，含负债和专项资产。划拨账户只出现一次，不含预算、在途款和合计。",
+                ],
+                [
+                    "回填",
+                    "在「数据与行情」导入本文件，核对变化后按导入当天更新。新增或改名请在「账户与资产」操作。",
+                ],
+                ["隐私", "本文件含真实账户名称和余额，请妥善保管。恢复完整账本请用加密备份。"],
+            ],
+        },
+        template=CURRENT_SHEET,
+    )
+
+
+def parse(table):
+    check(tuple(next(table, [])) == COLUMNS, "当前账户模板的列已更改，请重新下载后只修改 D 列")
+    edits = []
+    seen = set()
+    for n, raw in enumerate(table, 2):
+        row = [str(x).strip() if x is not None else "" for x in raw]
+        if not any(row):
+            continue
+        check(len(row) == len(COLUMNS), f"第 {n} 行缺少账户信息，请重新下载模板")
+        if not row[3]:
+            continue
+        pid = row[-3]
+        check(pid and pid not in seen, f"第 {n} 行账户编号缺失或重复，新增账户请在账户页面操作")
+        seen.add(pid)
+        amount = dec(num(row[3], label=f"第 {n} 行余额"))
+        check(row[-1] and row[-2], f"第 {n} 行缺少原始记录，请重新下载模板")
+        if amount != row[-1]:
+            edits.append((n, row, amount))
+    return {"format": "current", "edits": edits}
+
+
+def preview_rows(book, doc):
+    accounts = active(book)
+    rows = []
+    for n, raw, amount in doc["edits"]:
+        pid = raw[-3]
+        check(pid in accounts, f"第 {n} 行账户已关闭或不属于此账本，请重新下载模板", 409)
+        p, observation, prior = accounts[pid]
+        expected = [clean(value) for value in cells(p, observation, prior)]
+        check(
+            raw[:3] + raw[4:] == expected[:3] + expected[4:],
+            f"第 {n} 行的账户资料或参考余额已变，请重新下载模板，只修改 D 列",
+            409,
+        )
+        rows.append(
+            {
+                "name": p["name"],
+                "unit": p["unit"],
+                "category": p["category"],
+                "book": p["book"],
+                "institution": p["institution"],
+                "network": p.get("network", ""),
+                "match": pid,
+                "value": amount,
+                "prior": prior,
+                "include": True,
+                "source": f"{CURRENT_SHEET}!{n}",
+                "on": today(),
+            }
+        )
+    return rows

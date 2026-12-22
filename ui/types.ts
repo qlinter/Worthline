@@ -1,15 +1,6 @@
 export type Scope = 'main' | 'edu' | 'family'
 export type Page =
-  | 'overview'
-  | 'accounts'
-  | 'checklist'
-  | 'review'
-  | 'activity'
-  | 'special'
-  | 'history'
-  | 'markets'
-  | 'data'
-  | 'insights'
+  'overview' | 'accounts' | 'checklist' | 'activity' | 'special' | 'history' | 'markets' | 'data' | 'insights'
 export type Modal =
   | { type: 'position'; id?: string; category?: string }
   | { type: 'detail'; id: string }
@@ -297,12 +288,25 @@ export type State = {
   plans: Plan[]
   liquidity: Liquidity[]
   folder: string
+  storage: {
+    ledger: string
+    backup: string
+    filename: string
+    defaultLedger: string
+    defaultBackup: string
+    minutes: number
+    choices: number[]
+    canBrowse: boolean
+    canOpen: boolean
+  } | null
   backups: string[]
   imports: Summary[]
   warning: string
   audit: { action: string; time: string; id: string; rev: number }[]
 }
 export type Status = {
+  launcher: boolean
+  storageError?: string
   exists: boolean
   unlocked: boolean
   version: string
@@ -315,11 +319,10 @@ export type Data = Record<string, unknown>
 export type Ctx = {
   state: State
   scope: Scope
-  page: Page
-  privateMode: boolean
+
   busy: boolean
   refreshing: boolean
-  go: (page: Page, date?: string, kind?: string) => void
+  go: (page: Page, date?: string) => void
   setScope: (s: Scope) => void
   open: (modal: Modal | null) => void
   msg: (s: string, err?: boolean) => void
