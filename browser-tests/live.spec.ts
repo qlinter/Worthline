@@ -16,7 +16,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await page.goto('/')
   const pw = 'Synthetic-test-pass-81'
   const username = 'live-test'
-  await page.getByLabel('账户名').fill(username)
+  await page.getByLabel('用户名').fill(username)
   await page.getByPlaceholder('至少 8 个字符').fill(pw)
   await page.getByPlaceholder('再输入一次').fill(pw)
   await page.getByRole('button', { name: '创建并进入' }).click()
@@ -109,7 +109,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await expect(page.getByRole('switch')).not.toBeChecked()
   await page.getByRole('button', { name: '锁定账本' }).click()
   await page.getByRole('button', { name: '确认锁定' }).click()
-  await page.getByLabel('账户名', { exact: true }).fill(username)
+  await page.getByLabel('用户名', { exact: true }).fill(username)
   await page.getByPlaceholder('请输入密码').fill(pw)
   await page.getByRole('button', { name: '解锁账本' }).click()
   await expect(page.locator('.quickPrices')).toBeVisible()

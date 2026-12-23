@@ -106,25 +106,25 @@ export function Welcome({
             <Brand />
           </div>
           <div className="accessTitle">
-            <h2>{upgrade ? '设置登录账户' : adding ? '新建账户' : exists ? '解锁账本' : '创建账本'}</h2>
+            <h2>{upgrade ? '设置用户名' : exists ? '解锁账本' : '新建用户'}</h2>
             {status.canAddAccount && (
               <button className="link" disabled={task.pending} onClick={toggleCreate}>
                 {!adding && <Plus size={15} />}
-                {adding ? '返回登录' : '新建账户'}
+                {adding ? '返回登录' : '新建用户'}
               </button>
             )}
           </div>
           {upgrade && <p className="accountUpgrade">首次升级会自动备份，原密码不变。</p>}
           {exists && !upgrade && !status.canAddAccount && !status.storageError && (
-            <p className="accountUpgrade">首次使用多账户，请先登录原账本。</p>
+            <p className="accountUpgrade">首次使用多用户，请先登录原账本。</p>
           )}
-          {adding && <p className="accountUpgrade">新账户拥有独立的账本和备份。</p>}
+          {adding && <p className="accountUpgrade">每位用户的账本和备份相互独立。</p>}
           <form
             key={adding ? 'new' : 'main'}
             onSubmit={task.submit(() => auth(upgrade ? 'bind' : exists ? 'unlock' : 'create'))}
           >
             <LoginName
-              label={upgrade ? '新账户名' : '账户名'}
+              label={upgrade ? '新用户名' : '用户名'}
               value={username}
               onChange={setUsername}
               autoFocus
@@ -165,7 +165,7 @@ export function Welcome({
               </p>
             )}
             {task.alert}
-            {(!exists || upgrade) && <small>账户名区分大小写。账户名和密码无法在线找回。</small>}
+            {(!exists || upgrade) && <small>用户名区分大小写，请妥善保管。登录信息无法在线找回。</small>}
             <button className="btn primary big" disabled={task.pending || !!status.storageError}>
               {upgrade ? '绑定并解锁' : exists ? '解锁账本' : '创建并进入'}
               <ArrowRight size={17} />

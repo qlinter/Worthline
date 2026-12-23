@@ -54,7 +54,7 @@ def test_backup_choice_is_real_isolated_and_used_after_restart(tmp_path):
         assert "manual" in name
         payload = http.post("/api/backup", json={"name": name}).content
         assert payload == (shared / name).read_bytes()
-        with pytest.raises(Issue, match="账户名或密码"):
+        with pytest.raises(Issue, match="用户名或密码"):
             store.Vault.load(None, payload, "incorrect-key", USER)
         backup = store.Vault.load(None, payload, PW, USER)
         assert len(backup.ledger.all("position")) == 1
@@ -226,7 +226,7 @@ def test_manual_backup_writes_only_to_current_folder_and_requires_verification(t
         assert name.endswith("-manual.wlb")
         data = (target / name).read_bytes()
         assert data == http.post("/api/backup", json=dict(name=name)).content
-        with pytest.raises(Issue, match="账户名或密码"):
+        with pytest.raises(Issue, match="用户名或密码"):
             store.Vault.load(None, data, PW, USER)
         status = http.get("/api/state").json()["backupStatus"]
         assert status["exported"] and not status["latestVerified"]

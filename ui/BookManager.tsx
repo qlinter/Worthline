@@ -3,27 +3,36 @@ import { Plus } from 'lucide-react'
 import { Actions, Dialog, Field, Note, Tag, useBook, useTask } from './shared'
 import type { Book } from './types'
 
-export function BookManager() {
-  const { state, scope, mutate } = useBook()
+type CreateBook = { added: (id: string) => void; cancel: () => void }
+
+export function BookManager({ create }: { create?: CreateBook }) {
+  const { state, scope, mutate, go } = useBook()
   const { books, owners, bookNames, members } = state
   const task = useTask()
-  const [edit, set] = useState<{ id: string; name: string; included: boolean; rev: number }>()
+  const [edit, set] = useState<{ id: string; name: string; included: boolean; rev: number } | undefined>(
+    create ? { id: '', name: '', included: true, rev: state.rev } : undefined,
+  )
   const [confirm, ask] = useState(false)
   const current = books.find((row) => row.id === edit?.id)
   const combined = current?.id === 'family'
-  const removed = books.filter((b) => b.removed)
   function start(row?: Book) {
     task.fail('')
     ask(false)
     set({ id: row?.id || '', name: row?.name || '', included: row?.included ?? true, rev: state.rev })
   }
   function close() {
+    if (create) return create.cancel()
     set(undefined)
     task.fail('')
   }
   async function save() {
     if (!edit) return
-    await mutate('book', { ...edit, remove: confirm }, confirm ? '账本已删除，历史月报已保留' : '账本已保存')
+    const result = await mutate(
+      'book',
+      { ...edit, remove: confirm },
+      confirm ? '账本已删除，历史月报已保留' : '账本已保存',
+    )
+    if (create && result.id) create.added(result.id)
     close()
   }
   const blocked =
@@ -54,22 +63,19 @@ export function BookManager() {
               : b.accounts + ' 个账户 · ' + (b.included ? '参与合并' : '不参与合并')}
           </small>
         </div>
-        {b.removed ? (
+        <div className="bookActions">
           <button
             type="button"
             className="link"
-            disabled={task.pending}
-            onClick={() =>
-              task.run(() => mutate('book', { id: b.id, restore: true }, '账本已恢复').then(() => {}))
-            }
+            aria-label={'查看' + b.name + '的账户'}
+            onClick={() => go('accounts', b.id)}
           >
-            恢复
+            查看账户
           </button>
-        ) : (
           <button type="button" className="link" aria-label={'编辑账本 ' + b.name} onClick={() => start(b)}>
             编辑
           </button>
-        )}
+        </div>
       </div>
     )
   }
@@ -100,7 +106,7 @@ export function BookManager() {
               参与合并
             </label>
           )}
-          {confirm && <Note warn>{blocked || '删除后保留历史月报，可以在已删除账本中恢复。'}</Note>}
+          {confirm && <Note warn>{blocked || '删除后无法撤销，已确认的月报会保留。'}</Note>}
           {task.alert}
           <Actions
             label={confirm ? '确认删除' : '保存账本'}
@@ -116,15 +122,15 @@ export function BookManager() {
           </Actions>
         </form>
       ) : (
-        <div className="stack compact">
-          <div>{books.filter((b) => !b.removed && b.id !== 'family').map(row)}</div>
-          <div className="stageBox">{books.filter((b) => b.id === 'family').map(row)}</div>
-          {!!removed.length && (
-            <details>
-              <summary>已删除账本 · {removed.length}</summary>
-              {removed.map(row)}
-            </details>
-          )}
+        <div className="stack compact bookList">
+          <div>
+            <h3>账户归属</h3>
+            {books.filter((b) => b.id !== 'family').map(row)}
+          </div>
+          <div className="stageBox">
+            <h3>合并视图</h3>
+            {books.filter((b) => b.id === 'family').map(row)}
+          </div>
           {task.alert}
           <button className="btn primary" onClick={() => start()}>
             <Plus />

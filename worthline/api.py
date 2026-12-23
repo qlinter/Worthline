@@ -301,7 +301,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             data = reports.special_assets(b, on)
             data["rev"] = b.rev
             for section in data["sections"]:
-                if section["kind"] == "budget" and not section["removed"]:
+                if section["kind"] == "budget":
                     section["budget"] = card_budget.summary(b, on, section["id"])
             return data
 
@@ -532,12 +532,12 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     if active:
                         check(
                             candidate.username is not None,
-                            "旧版备份没有账户名，请先切换账户，再从登录页恢复到新账户",
+                            "旧版备份没有用户名，请先切换用户，再从登录页恢复到新用户",
                             409,
                         )
                         check(
                             candidate.username == active.username,
-                            "这份备份属于其他账户。请先切换账户，再验证或恢复。",
+                            "这份备份属于其他用户。请先切换用户，再验证或恢复。",
                             409,
                         )
                     if meta.get("confirm") == "恢复":

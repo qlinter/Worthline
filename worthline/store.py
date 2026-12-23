@@ -53,13 +53,13 @@ def period_start(moment, frequency):
 
 
 def login_name(value: str) -> str:
-    check(isinstance(value, str) and value, "请输入账户名")
+    check(isinstance(value, str) and value, "请输入用户名")
     name = unicodedata.normalize("NFC", value)
     check(
         1 <= len(name) <= 32
         and any(c.isalnum() for c in name)
         and all(c.isalnum() or c in "._-@" for c in name),
-        "账户名限 1–32 个字符，可用中英文、数字及 . _ - @，至少包含一个字母、汉字或数字",
+        "用户名限 1–32 个字符，可用中英文、数字及 . _ - @，至少包含一个字母、汉字或数字",
     )
     return name
 
@@ -96,7 +96,7 @@ def unseal(blob: bytes, password: str, username: str | None):
     try:
         image = AESGCM(key).decrypt(nonce, blob[n + 28 :], blob[: n + 28])
     except InvalidTag:
-        raise Issue("账户名或密码不正确，或文件已损坏") from None
+        raise Issue("用户名或密码不正确，或文件已损坏") from None
     return image, key, salt, name
 
 
@@ -278,7 +278,7 @@ class Vault:
 
     def bind_login(self, username, password):
         """Run only on an independently opened, password-verified legacy candidate."""
-        check(self.username is None, "此账本已有登录账户", 409)
+        check(self.username is None, "此账本已有登录用户", 409)
         self.set_copy_login(username, password)
 
     def set_copy_login(self, username, password):
@@ -298,7 +298,7 @@ class Vault:
         self.username = None
 
     def bytes(self, password=None, *, image=None):
-        check(self.username is not None, "请先为旧账本设置登录账户")
+        check(self.username is not None, "请先为旧账本设置用户名")
         if password is not None:
             validate_new_password(password)
         salt = self.salt if password is None else os.urandom(16)

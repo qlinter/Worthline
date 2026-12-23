@@ -50,9 +50,12 @@ function Draw({
     }
   }, [])
   useEffect(() => {
+    if (!el.current) return
+    const style = getComputedStyle(el.current)
     chart.current?.setOption(
       {
         ...option,
+        textStyle: { fontFamily: style.fontFamily },
         tooltip: {
           ...(option.tooltip as object),
           backgroundColor: dark ? '#182641' : '#fff',
@@ -122,7 +125,6 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
   }
   const option = {
     animation: false,
-    textStyle: { fontFamily: '"Segoe UI", "Microsoft YaHei UI", sans-serif' },
     grid: { left: 3, right: 21, bottom: 4, top: 12, containLabel: true },
     tooltip: {
       trigger: 'axis',

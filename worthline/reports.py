@@ -37,8 +37,6 @@ def special_assets(book, on):
     for section in specials.catalog(book).values():
         section["categories"] = [k for k in section["categories"] if k in options]
         sections.append(section)
-        if section["removed"]:
-            continue
         matches = [p for p in lines if option_key(p, "category") in section["categories"]]
         total = None
         if section["categories"] and all(p["cny"] is not None for p in matches):
@@ -372,7 +370,7 @@ def plan_payment(book, data):
     owners = books.names(book, owners=True)
     if data.get("id"):
         existing = book.require("plan", data["id"])
-        check(existing.get("book", "main") in owners, "请先恢复计划所属账本")
+        check(existing.get("book", "main") in owners, "所属账本已删除，无法重新启用这笔计划")
         return book.put("plan", {**existing, "done": bool(data["done"])})
     owner = data.get("book", "main")
     check(isinstance(owner, str) and owner in owners, "请选择收支计划所属账本")

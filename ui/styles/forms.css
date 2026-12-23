@@ -11,7 +11,7 @@ table {
   border-collapse: separate;
   border-spacing: 0;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--type-control);
 }
 th,
 td {
@@ -39,7 +39,7 @@ th:first-child {
 th:last-child {
   border-radius: 0 7px 7px 0;
 }
-tbody tr:last-child td {
+tbody:last-child tr:last-child td {
   border-bottom: 0;
 }
 tr.click {
@@ -66,8 +66,10 @@ time,
 }
 td.date {
   color: var(--muted);
+  font-size: var(--type-caption);
 }
 td small {
+  font-size: var(--type-small);
   margin-top: 3px;
 }
 .actionCell,
@@ -98,9 +100,9 @@ td:last-child:has(> .lucide) {
 .accountTable td:first-child {
   width: 22%;
 }
-.accountTable td:nth-child(4),
-.historyTable td:nth-child(3) {
-  font-size: 14px;
+.accountTable td.status .tag.ok {
+  color: var(--sub);
+  background: var(--panel-active);
 }
 .activityTable td:last-child > .row {
   justify-content: flex-end;
@@ -144,9 +146,6 @@ td:last-child:has(> .lucide) {
 .marketTable th:nth-child(3) {
   padding-left: clamp(16px, 2.6vw, 42px);
 }
-.marketTable td b {
-  font-size: 14px;
-}
 .marketTable td .textBtn {
   font-weight: 400;
 }
@@ -161,9 +160,6 @@ td:last-child:has(> .lucide) {
 }
 .marketTable .quotePath {
   overflow-wrap: anywhere;
-}
-.accountTable .textBtn {
-  font-size: 14px;
 }
 .formGrid {
   align-items: start;
@@ -445,8 +441,8 @@ td:last-child:has(> .lucide) {
   min-width: 0;
 }
 .field > span {
-  min-height: 20px;
-  font-weight: 550;
+  min-height: 1.6em;
+  font-weight: 600;
 }
 .field > input,
 .field > select,
@@ -457,7 +453,7 @@ td:last-child:has(> .lucide) {
 .decisionList {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 17px;
+  gap: 16px;
 }
 .decisionList {
   font-size: 13px;
@@ -765,7 +761,7 @@ dialog {
   padding: 0;
   border: 0;
   width: min(550px, calc(100% - 34px));
-  border-radius: 15px;
+  border-radius: 16px;
   max-width: 100%;
   max-height: 90dvh;
   box-shadow: 0 20px 70px #0d1c3a35;
@@ -791,7 +787,7 @@ body:has(dialog[open]) {
   justify-content: space-between;
   gap: 15px;
   border-bottom: 1px solid var(--border);
-  padding: 22px 25px 17px;
+  padding: 18px 24px;
   flex-shrink: 0;
 }
 .dialogHeader h2 {
@@ -807,7 +803,7 @@ body:has(dialog[open]) {
   margin: -4px -5px 0 0;
 }
 .dialogBody {
-  padding: 21px 25px 23px;
+  padding: 20px 24px 24px;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -817,8 +813,8 @@ body:has(dialog[open]) {
 .actions {
   justify-content: flex-end;
   border-top: 1px solid var(--border);
-  margin-top: 22px;
-  padding-top: 18px;
+  margin-top: 20px;
+  padding-top: 16px;
 }
 .stack > .actions {
   margin-top: 4px;
@@ -868,12 +864,38 @@ details.panel {
   padding-block: 16px;
 }
 details.panel > summary {
-  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  font-size: var(--type-body);
   color: var(--ink);
   font-weight: 600;
+  list-style: none;
 }
-details.panel > summary::marker {
+details.panel > summary::-webkit-details-marker {
+  display: none;
+}
+details.panel > summary::after,
+:where(.bucket summary .row:first-child b)::before {
+  content: '';
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 5px 3px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+details.panel > summary:is(:hover, :focus-visible),
+.bucket summary:is(:hover, :focus-visible) b {
   color: var(--accent);
+}
+details.panel[open] > summary::after {
+  transform: rotate(225deg);
+  margin-bottom: 0;
 }
 details.panel[open] > summary {
   padding-bottom: 12px;
@@ -883,7 +905,7 @@ summary {
   cursor: pointer;
   font-size: 13px;
   color: var(--accent);
-  font-weight: 550;
+  font-weight: 500;
 }
 details[open] > summary {
   margin-bottom: 12px;

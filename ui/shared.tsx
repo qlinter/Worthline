@@ -155,7 +155,7 @@ export function Field({
 export function LoginName({
   value,
   onChange,
-  label = '账户名',
+  label = '用户名',
   disabled = false,
   autoFocus = false,
   backup = false,
@@ -182,7 +182,7 @@ export function LoginName({
         disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={backup ? '仅旧版备份可留空' : '请输入账户名'}
+        placeholder={backup ? '仅旧版备份可留空' : '请输入用户名'}
       />
     </Field>
   )

@@ -104,9 +104,22 @@ def test_books_guard_owners_and_do_not_change_existing_names(book, vault):
             account(book, "失效", **payload)
     with pytest.raises(Issue, match="保留"):
         books.manage(book, dict(id=key, remove=True))
+    for bad in (
+        dict(id="edu", restore=True),
+        dict(id="edu", name="重命名"),
+        dict(id="main", remove=True),
+    ):
+        with pytest.raises(Issue), vault.change():
+            books.manage(book, bad)
     with vault.change():
-        books.manage(book, dict(id="edu", restore=True))
-        account(book, "划拨", share=30, book=key)
+        new = books.manage(book, dict(name="教育基金"))["id"]
+    assert new != "edu" and books.names(book)[new] == "教育基金"
+    assert {r["id"] for r in books.state(book)["books"]} == {key, new, "family"}
+
+
+def test_active_allocation_prevents_owner_deletion(book, vault):
+    with vault.change():
+        account(book, "划拨", share=30)
     with pytest.raises(Issue, match="划拨"):
         books.manage(book, dict(id="edu", remove=True))
 
@@ -159,9 +172,7 @@ def test_category_filters_follow_keys_and_category_consolidation(book, vault):
     assert sections(book)[other]["total"] == net == "295.00"
     with vault.change():
         ledger.manage_category(book, dict(key=k, name="长线"))
-        configure(book, id=other, remove=True)
         ledger.manage_category(book, dict(key=k, remove=True, count=2, target="证券基金"))
-        configure(book, id=other, restore=True)
     for name in ("education", other):
         assert sections(book)[name]["categories"] == ["证券基金"]
         assert sections(book)[name]["total"] == net
@@ -171,7 +182,7 @@ def test_category_filters_follow_keys_and_category_consolidation(book, vault):
     assert ledger.valuation(book, END, "family")["net"] == net
 
 
-def test_special_labels_budgets_and_goals_survive_removal_and_backup(book, vault):
+def test_special_labels_budgets_and_goals_survive_backup(book, vault):
     with vault.change():
         key = configure(
             book,
@@ -188,11 +199,6 @@ def test_special_labels_budgets_and_goals_survive_removal_and_backup(book, vault
         other = configure(book, name="储备", kind="goal", categories=["活期"])
         commands.save_settings(book, dict(section=other, goal="300"))
         commands.save_settings(book, dict(goal="400"))
-        configure(book, id=key, remove=True)
-    with pytest.raises(Issue):
-        card_budget.save(book, dict(section=key, month="2024-02", budget="120"))
-    with vault.change():
-        configure(book, id=key, restore=True)
     restored = Vault.load(None, vault.bytes("test-password-123"), "test-password-123", vault.username)
     try:
         copy = restored.ledger
@@ -206,6 +212,39 @@ def test_special_labels_budgets_and_goals_survive_removal_and_backup(book, vault
         card_budget.remove(copy, dict(section=key, month="2024-02", confirm=True))
         assert card_budget.summary(copy, END, key)["rows"] == []
         assert len(card_budget.summary(copy, END)["rows"]) == 1
+    finally:
+        restored.close()
+
+
+def test_deleted_sections_stay_hidden_after_reopening_and_reusing_names(book, vault):
+    with vault.change():
+        account(book, "收藏", "球星卡", 300)
+        commands.save_settings(book, dict(goal="400"))
+        card_budget.save(book, dict(month="2024-02", budget="40", spent="110"))
+        custom = configure(book, name="旅行", categories=["活期"])
+        for key in [*specials.PRESETS, custom]:
+            configure(book, id=key, remove=True)
+    restored = Vault.load(None, vault.bytes("test-password-123"), "test-password-123", vault.username)
+    try:
+        copy = restored.ledger
+        assert not sections(copy) and not specials.links(copy)
+        for key in [*specials.PRESETS, custom]:
+            for change in [dict(restore=True), dict(name="改名"), dict(remove=True)]:
+                with pytest.raises(Issue):
+                    configure(copy, id=key, **change)
+        with pytest.raises(Issue):
+            card_budget.save(copy, dict(month="2024-02", budget="120"))
+        with pytest.raises(Issue):
+            commands.save_settings(copy, dict(goal="100"))
+        with pytest.raises(Issue):
+            ledger.manage_category(copy, dict(key="现金", name="零钱", specials=["cards"]))
+        new = configure(copy, name="球星卡", kind="budget")
+        goal = configure(copy, name="教育基金", kind="goal")
+        assert new != "cards" and goal != "education" and configure(copy, name="旅行") != custom
+        assert sections(copy)[new]["categories"] == []
+        assert card_budget.summary(copy, END, new)["rows"] == []
+        assert sections(copy)[goal]["plan"]["goal"] != "400"
+        assert ledger.valuation(copy, END, "family")["net"] == "300.00"
     finally:
         restored.close()
 
@@ -260,7 +299,14 @@ def test_per_login_state_and_month_end_guards(tmp_path):
 
         key = post("book", dict(name="新建")).json()["id"]
         assert post("book", dict(id="main", remove=True)).is_success
-        assert http.get("/api/state").json()["current"]["scope"] == "edu"
+        state = http.get("/api/state").json()
+        assert state["current"]["scope"] == "edu"
+        assert "main" not in {row["id"] for row in state["books"]}
+        assert post("book", dict(id="main", restore=True)).status_code == 422
+        assert post("special", dict(id="education", remove=True)).is_success
+        assert post("special", dict(id="education", restore=True)).status_code == 422
+        assert "education" not in {r["id"] for r in http.get("/api/special").json()["sections"]}
+        assert "education" not in {r["id"] for r in http.get("/api/state").json()["specialLinks"]}
         assert post(
             "position", dict(on=START, name="资金", category="活期", unit="CNY", book=key, value="100")
         ).is_success
@@ -282,10 +328,10 @@ def test_edit_links_from_categories_without_overwriting_unrelated_membership(boo
         account(book, "收藏", "球星卡", 300)
         configure(book, id="education", remove=True)
         ledger.manage_category(book, dict(key=key, name="出行", specials=["stores"]))
-        configure(book, id="education", restore=True)
     result = sections(book)
     assert result["cards"]["total"] == "300.00"
-    assert result["stores"]["total"] == result["education"]["total"] == "100.00"
+    assert result["stores"]["total"] == "100.00"
+    assert "education" not in result
     assert ledger.valuation(book, END, "family")["net"] == "400.00"
     with pytest.raises(Issue), vault.change():
         ledger.manage_category(book, dict(key=key, name="出行", specials=["不存在"]))
@@ -293,7 +339,7 @@ def test_edit_links_from_categories_without_overwriting_unrelated_membership(boo
         ledger.manage_category(book, dict(key="借款", name="短贷", specials=["education"]))
     with vault.change():
         ledger.manage_category(book, dict(key=key, name="出行", specials=[]))
-    assert sections(book)["education"]["categories"] == []
+    assert "education" not in sections(book)
     assert sections(book)["stores"]["categories"] == ["门店权益"]
 
 
@@ -316,7 +362,7 @@ def test_plans_follow_their_owner_and_legacy_plans_stay_in_main(book, vault):
     with vault.change():
         reports.plan_payment(book, dict(id=p["id"], done=True))
         books.manage(book, dict(id=key, remove=True))
-    with pytest.raises(Issue, match="恢复"), vault.change():
+    with pytest.raises(Issue, match="已删除"), vault.change():
         reports.plan_payment(book, dict(id=p["id"], done=False))
 
 
@@ -338,5 +384,7 @@ def test_renaming_or_removing_allocation_owner_preserves_separate_goal(book, vau
     assert "教育基金" not in ledger.account_options(book)["useOptions"]
     assert "教育基金" not in ledger.account_options(book)["ruleNames"]["use"]
     with vault.change():
-        books.manage(book, dict(id="edu", restore=True))
-    assert ledger.account_options(book)["useOptions"]["教育基金"]["name"] == "进修"
+        replacement = books.manage(book, dict(name="进修"))["id"]
+    assert replacement != "edu"
+    assert "教育基金" not in ledger.account_options(book)["useOptions"]
+    assert sections(book)["education"]["name"] == "教育基金"

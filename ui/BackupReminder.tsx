@@ -8,7 +8,7 @@ export function backupLabel(name: string) {
   const types: Record<string, string> = {
     'before-restore': '恢复前',
     'before-move': '迁移前',
-    'before-account': '绑定账户前',
+    'before-account': '绑定用户前',
     folder: '更改位置',
     manual: '手动备份',
     export: '手动备份',

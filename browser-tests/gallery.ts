@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 
 import { pageTitles } from '../ui/types'
 export { pageTitles }
-const titles: Record<string, string> = { ...pageTitles, welcome: '创建账本' }
+const titles: Record<string, string> = { ...pageTitles, welcome: '新建用户' }
 
 // Only the isolated, offline release test can create the preview. Never use a personal vault.
 export function demoGallery() {
@@ -16,7 +16,7 @@ export function demoGallery() {
     const key = name.replace(/^mobile-/, '')
     if (!titles[key]) return
     const safe =
-      key === 'welcome' ? page.getByRole('heading', { name: '创建账本' }) : page.locator('.demoTag')
+      key === 'welcome' ? page.getByRole('heading', { name: '新建用户' }) : page.locator('.demoTag')
     if (!(await safe.isVisible())) throw Error('Missing demo or new-vault marker')
     const fullHeight = !mobile || key === 'checklist'
     if (fullHeight) {

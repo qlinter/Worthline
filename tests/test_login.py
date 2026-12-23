@@ -505,7 +505,7 @@ def test_missing_index_write_can_be_retried_without_recreating_the_vault(tmp_pat
         with monkeypatch.context() as patch:
             patch.setattr(profiles, "atomic_write", lambda *a: (_ for _ in ()).throw(OSError("full")))
             state = attach(http, auth(http, "create"))
-            assert "暂时无法新增账户" in state["warning"]
+            assert "暂时无法新增用户" in state["warning"]
             put_balance(http, "333.33", "旧设备")
             lock(http)
             assert auth(http, "create", SECOND).status_code == 409

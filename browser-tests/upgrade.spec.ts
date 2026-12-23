@@ -7,7 +7,7 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
   const password = 'synthetic-legacy-password'
   const name = '本地.Test'
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: '设置登录账户' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '设置用户名' })).toBeVisible()
   for (const [width, height] of [
     [320, 568],
     [390, 844],
@@ -25,7 +25,7 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
         fullPage: true,
       })
   }
-  await page.getByLabel('新账户名').fill(name)
+  await page.getByLabel('新用户名').fill(name)
   await page.getByLabel('原密码').fill('wrong-password')
   await click(page, '绑定并解锁')
   await expect(page.getByRole('alert')).toBeVisible()
@@ -36,7 +36,7 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
   await click(page, '锁定账本')
   await click(page, '确认锁定')
   await expect(page.getByRole('heading', { name: '解锁账本' })).toBeVisible()
-  await page.getByLabel('账户名', { exact: true }).fill(name)
+  await page.getByLabel('用户名', { exact: true }).fill(name)
   await page.getByLabel('密码', { exact: true }).fill(password)
   await click(page, '解锁账本')
   await expect(page.locator('.bigNet')).toContainText('9,876.54')
@@ -45,23 +45,23 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
   await expect(panel).toContainText(name)
   const historyPanel = page.locator('.backupFiles')
   await historyPanel.locator('summary').click()
-  const original = historyPanel.locator('.pair').filter({ hasText: '绑定账户前' })
+  const original = historyPanel.locator('.pair').filter({ hasText: '绑定用户前' })
   await expect(original).toHaveCount(1)
   const download = page.waitForEvent('download')
   await original.getByRole('button', { name: '另存' }).click()
   const backup = await download
-  await click(page, '切换账户')
+  await click(page, '切换用户')
   await click(page, '从备份恢复')
   const dialog = page.getByRole('dialog')
   await dialog.locator('input[type=file]').setInputFiles(await backup.path())
   await dialog.getByLabel('备份密码').fill(password)
   await click(page, '仅验证文件')
   await expect(dialog).toContainText('1 份报表，1 份附件')
-  await expect(dialog.getByLabel('新账户名')).toHaveCount(0)
-  await click(page, '恢复到新账户')
+  await expect(dialog.getByLabel('新用户名')).toHaveCount(0)
+  await click(page, '恢复到新用户')
   await dialog.getByLabel('输入「恢复」继续').fill('恢复')
   await expect(btn(page, '确认恢复')).toBeDisabled()
-  await dialog.getByLabel('新账户名').fill('恢复.Test')
+  await dialog.getByLabel('新用户名').fill('恢复.Test')
   await expect(dialog.getByLabel('输入「恢复」继续')).toHaveValue('')
   await dialog.getByLabel('输入「恢复」继续').fill('恢复')
   await click(page, '确认恢复')
@@ -70,7 +70,7 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
   await expect(panel).toContainText('恢复.Test')
   await historyPanel.locator('summary').click()
   await expect(historyPanel.locator('.pair').filter({ hasText: '恢复前' })).toHaveCount(0)
-  await expect(historyPanel.locator('.pair').filter({ hasText: '绑定账户前' })).toHaveCount(0)
+  await expect(historyPanel.locator('.pair').filter({ hasText: '绑定用户前' })).toHaveCount(0)
 
   await openPage(page, '账户与资产')
   await click(page, '管理分类')
@@ -111,7 +111,7 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
   await expect(row).toContainText('外币活期')
   await click(page, '锁定账本')
   await click(page, '确认锁定')
-  await page.getByLabel('账户名', { exact: true }).fill('恢复.Test')
+  await page.getByLabel('用户名', { exact: true }).fill('恢复.Test')
   await page.getByLabel('密码', { exact: true }).fill(password)
   await click(page, '解锁账本')
   await openPage(page, '账户与资产')

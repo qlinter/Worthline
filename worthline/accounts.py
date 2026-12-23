@@ -122,7 +122,7 @@ def pos_data(data, *, purposes=None, custodies=None, owners=("main", "edu")):
         "教育基金比例不能超过 100% 或重复指定用途",
     )
     if use == SCOPES["edu"] and book != "edu":
-        check("edu" in owners, "划拨账本已删除，请先恢复或更改用途")
+        check("edu" in owners, "划拨账本已删除，请更改资金用途")
         check(cat not in DEBT, "负债不可划为教育基金")
         share = D(100)
     due = day(data.get("due"), future=True) if data.get("due") else ""

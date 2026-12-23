@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Search, Edit3 } from 'lucide-react'
+import { Search, Edit3, ChevronRight } from 'lucide-react'
 import {
   useBook,
   Loading,
@@ -15,13 +15,14 @@ import {
   usePagination,
   EventName,
   isCoin,
+  debts,
   cash,
   qty,
   UnitAmount,
   quoted,
   useTask,
 } from './shared'
-import type { Scope, Entry, Evidence, Position } from './types'
+import type { Scope, Entry, Evidence, Line, Position } from './types'
 import { useResource } from './useResource'
 import { Metrics } from './Overview'
 import { AccountTree } from './AccountTree'
@@ -57,6 +58,10 @@ export function Accounts() {
           p.region,
           p.useLabel || p.use,
           p.note,
+          state.bookNames[p.book],
+          ...state.specialLinks
+            .filter((s) => s.categories.includes(p.categoryKey || p.category))
+            .map((s) => s.name),
           p.categoryLabel || p.category,
           p.area,
           p.custodyLabel || p.custody,
@@ -93,7 +98,7 @@ export function Accounts() {
               aria-label="查找账户"
               value={query}
               onChange={(e) => search(e.target.value)}
-              placeholder="账户、机构、地区"
+              placeholder="账户、机构、分类或专项"
             />
           </div>
           <Select
@@ -146,13 +151,32 @@ export function Accounts() {
                     <td>
                       {p.transit ? <b>{p.name}</b> : <button className="textBtn">{p.name}</button>}
                       <small>
-                        {[p.institution, p.region, p.useLabel || (p.use === '自由' ? '' : p.use)]
+                        {[
+                          v.scope === 'family' || p.book !== v.scope ? state.bookNames[p.book] : '',
+                          p.institution,
+                          p.region,
+                          p.useLabel || (p.use === '自由' ? '' : p.use),
+                        ]
                           .filter(Boolean)
                           .join(' · ')}
                       </small>
                     </td>
                     <td>
-                      <Tag kind={p.sign === -1 ? 'warn' : ''}>{p.categoryLabel || p.category}</Tag>
+                      {p.transit ? (
+                        <Tag>{p.categoryLabel || p.category}</Tag>
+                      ) : (
+                        <button
+                          className={'tag categoryLink' + (p.sign === -1 ? ' warn' : '')}
+                          aria-label={'管理' + p.name + '的分类'}
+                          title={'管理分类 · ' + (p.categoryLabel || p.category)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            open({ type: 'categories', selected: p.categoryKey || p.category })
+                          }}
+                        >
+                          {p.categoryLabel || p.category}
+                        </button>
+                      )}
                       {+p.share > 0 && (
                         <small>
                           {state.bookNames.edu} {p.share}%
@@ -239,10 +263,13 @@ type RecordRow = {
   source: string
   note: string
 }
-export function AccountDetail({ id }: { id: string }) {
-  const { state, open, mutate } = useBook()
+export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
+  const { state, open, mutate, go } = useBook()
   const p = state.positions.find((r) => r.id === id)!
-  const line = state.current.lines.find((l) => l.id === id)
+  const category = p.categoryKey || p.category
+  const linked = state.specialLinks.filter((s) => s.categories.includes(category))
+  // Special sections show the full holding, even outside the selected book or after a partial allocation.
+  const line = holding ?? state.current.lines.find((l) => l.id === id)
   const rule = p.calcRule || state.categoryRules[p.category]
   const [confirm, ask] = useState(false)
   const task = useTask()
@@ -251,17 +278,7 @@ export function AccountDetail({ id }: { id: string }) {
     state.rev,
   )
   return (
-    <Dialog
-      title={p.name}
-      desc={[
-        p.institution,
-        p.region,
-        state.categoryOptions[p.categoryKey || p.category]?.name || p.category,
-        p.unit,
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-    >
+    <Dialog title={p.name} desc={[p.institution, p.region, p.unit].filter(Boolean).join(' · ')}>
       <div className="stack compact">
         {line && (
           <>
@@ -291,6 +308,64 @@ export function AccountDetail({ id }: { id: string }) {
             )}
           </>
         )}
+        <div className="kv accountRelations">
+          <span>所属账本</span>
+          {p.closed ? (
+            <b>{state.bookNames[p.book]}</b>
+          ) : (
+            <button
+              className="link"
+              onClick={() => go('accounts', p.book)}
+              aria-label={'查看' + state.bookNames[p.book] + '的账户'}
+            >
+              {state.bookNames[p.book]}
+              <ChevronRight />
+            </button>
+          )}
+          <span>账户分类</span>
+          {p.closed ? (
+            <b>{state.categoryOptions[category]?.name || p.category}</b>
+          ) : (
+            <button
+              className="link"
+              onClick={() => open({ type: 'categories', selected: category })}
+              aria-label="管理当前分类"
+            >
+              {state.categoryOptions[category]?.name || p.category}
+              <ChevronRight />
+            </button>
+          )}
+          {!p.closed && !debts.includes(p.category) && (
+            <>
+              <span>关联专项</span>
+              <div className="row wrap">
+                {linked.map((s) => (
+                  <button
+                    key={s.id}
+                    className="link"
+                    aria-label={'查看专项 ' + s.name}
+                    onClick={() => go('special', s.id)}
+                  >
+                    {s.name}
+                    <ChevronRight />
+                  </button>
+                ))}
+                {!linked.length &&
+                  (state.specialLinks.length ? (
+                    <button className="link" onClick={() => open({ type: 'categories', selected: category })}>
+                      设置关联
+                      <ChevronRight />
+                    </button>
+                  ) : (
+                    <button className="link" onClick={() => go('special')}>
+                      前往专项资产
+                      <ChevronRight />
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
+        </div>
         <div className="kv">
           <span>计算规则</span>
           <b>
@@ -300,10 +375,12 @@ export function AccountDetail({ id }: { id: string }) {
             {rule === '定存' && p.renew && ' · 到期续存'}
             {rule === '应收' && (p.certain ? ' · 已确认' : ' · 待确认')}
           </b>
-          <span>账本与用途</span>
-          <b>
-            {state.bookNames[p.book]} · {state.useOptions[p.useKey || p.use]?.name || p.use}
-          </b>
+          {!debts.includes(p.category) && (
+            <>
+              <span>资金用途</span>
+              <b>{state.useOptions[p.useKey || p.use]?.name || p.use}</b>
+            </>
+          )}
           {(p.area || p.custody) && (
             <>
               <span>地区及托管</span>
@@ -399,7 +476,7 @@ export function AccountDetail({ id }: { id: string }) {
                   关闭账户
                 </button>
                 <span className="grow" />
-                <button className="btn primary" onClick={() => open({ type: 'position', id })}>
+                <button className="btn primary" onClick={() => open({ type: 'position', id, line })}>
                   <Edit3 size={15} />
                   编辑
                 </button>

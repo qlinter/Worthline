@@ -255,7 +255,7 @@ export function Restore({
   return (
     <Dialog
       title={create ? '从备份恢复' : '验证或恢复备份'}
-      desc={create ? '恢复到新账户，保留已有账户。' : '只能恢复当前账户的备份。仅验证不会替换主数据。'}
+      desc={create ? '恢复到新用户，保留已有用户的数据。' : '只能恢复当前用户的备份。仅验证不会替换主数据。'}
       close={() => {
         if (!task.pending) close()
       }}
@@ -303,7 +303,7 @@ export function Restore({
         </Field>
         <LoginName
           backup
-          label="备份账户名"
+          label="备份用户名"
           value={username}
           onChange={(value) => {
             setUsername(value)
@@ -354,7 +354,7 @@ export function Restore({
                 {create ? (
                   <>
                     <LoginName
-                      label="新账户名"
+                      label="新用户名"
                       value={newUsername}
                       onChange={(value) => {
                         setNewUsername(value)
@@ -364,8 +364,8 @@ export function Restore({
                       disabled={task.pending}
                     />
                     <small>
-                      {result.nameInUse && '原账户名已使用，请为副本另取名称。'}
-                      新账户用本次备份密码登录。
+                      {result.nameInUse && '原用户名已使用，请为副本另取名称。'}
+                      新用户用本次备份密码登录。
                     </small>
                   </>
                 ) : (
@@ -390,7 +390,7 @@ export function Restore({
                 beginRestore(true)
               }}
             >
-              {create ? '恢复到新账户' : '继续恢复主数据'}
+              {create ? '恢复到新用户' : '继续恢复主数据'}
             </button>
             <button type="button" className="btn primary" onClick={close}>
               完成验证

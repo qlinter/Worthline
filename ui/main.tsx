@@ -105,6 +105,8 @@ function App() {
     [hide, setHide] = useState(false),
     [busy, setBusy] = useState(false)
   const [checkDate, setCheckDate] = useState('')
+  const [accountListVersion, resetAccountList] = useState(0)
+  const [specialId, filterSpecial] = useState('')
   const [stopped, setStopped] = useState(false)
   useProfileTheme(state?.storage?.backupTag, !!state?.demo)
   useEffect(() => {
@@ -134,13 +136,18 @@ function App() {
       setBusy(false)
     }
   }
-  function go(p: Page, on?: string) {
+  function go(p: Page, target?: string) {
     if (!leave()) return
     if (p !== page) setToast((current) => (current?.err ? current : null))
     if (p === 'checklist' && state) {
-      setCheckDate(on || checkDate || monthEnd(state.today))
+      setCheckDate(target || checkDate || monthEnd(state.today))
     }
     if (!analysisPages.includes(p)) setCheckDate('')
+    if (p === 'accounts' && target) {
+      if (target !== scope) getState(target).catch((e) => msg(errorText(e), true))
+      else resetAccountList((n) => n + 1)
+    }
+    filterSpecial(p === 'special' ? target || '' : '')
     show(p)
     open(null)
     setNav(false)
@@ -169,6 +176,7 @@ function App() {
     setHide(false)
     setCollapsed(false)
     setCheckDate('')
+    filterSpecial('')
     setToast(null)
     choose('main')
     show('overview')
@@ -337,12 +345,13 @@ function App() {
     saving.current = true
     setBusy(true)
     try {
-      const r = await api<{ id?: string; count?: number; warning?: string }>('mutate/' + cmd, {
+      const r = await api<{ id?: string; count?: number; warning?: string; rev: number }>('mutate/' + cmd, {
         rev: state.rev,
         ...payload,
       })
       await reload()
       if (success || r.warning) msg(r.warning || success!, !!r.warning)
+      if (cmd === 'special' && (!payload.id || payload.remove)) filterSpecial('')
       return r
     } finally {
       saving.current = false
@@ -390,12 +399,14 @@ function App() {
   }
   const view = state.current
   const section = nav.find((entry) => entry.page === page || entry.tabs?.includes(page))!
-  const { scopes } = state
+  const { scopes, specialLinks } = state
+  const selectedSpecial = specialLinks.some((s) => s.id === specialId) ? specialId : ''
   const needsMonthEnd =
     state.today === monthEnd(state.today) &&
     !state.reports.some((r) => r.kind === 'month' && r.on === state.today)
   function navigate(target: Page) {
     if (page === target) {
+      if (target === 'special') filterSpecial('')
       setNav(false)
       window.scrollTo(0, 0)
       return
@@ -412,16 +423,27 @@ function App() {
         {navOpen && <button className="shade" aria-label="关闭导航" onClick={closeDrawer} />}
         <aside className="side" ref={sidebar} id="navigation">
           <Brand />
-          <div className="switcher" title={'切换账本 · ' + scopes[scope]}>
-            <span className="bookIcon">
-              <BookOpen size={17} />
-            </span>
-            <div>
-              <small>{state.demo ? '演示账本' : '当前账本'}</small>
-              <strong>{scopes[scope]}</strong>
+          <div className="bookDock">
+            <div className="switcher" title={'切换账本 · ' + scopes[scope]}>
+              <span className="bookIcon">
+                <BookOpen size={17} />
+              </span>
+              <div>
+                <small>{state.demo ? '演示账本' : scope === 'family' ? '合并视图' : '当前账本'}</small>
+                <strong>{scopes[scope]}</strong>
+              </div>
+              <ChevronsUpDown size={16} />
+              <Select value={scope} values={scopes} onChange={changeScope} name="切换账本" />
             </div>
-            <ChevronsUpDown size={16} />
-            <Select value={scope} values={scopes} onChange={(v) => changeScope(v as Scope)} name="切换账本" />
+            <button
+              className="manageBooks"
+              title="管理账本"
+              aria-label="管理账本"
+              onClick={() => open({ type: 'books' })}
+            >
+              <SlidersHorizontal size={17} />
+              <span>管理账本</span>
+            </button>
           </div>
           <nav aria-label="主导航">
             {nav.map((entry) => (
@@ -441,25 +463,16 @@ function App() {
             ))}
           </nav>
           <div className="sideAppearance">
-            <button
-              className="manageBooks"
-              title="管理账本"
-              aria-label="管理账本"
-              onClick={() => open({ type: 'books' })}
-            >
-              <SlidersHorizontal size={17} />
-              <span>管理账本</span>
-            </button>
             {state.storage && (
               <button
                 className="profileSwitch"
-                aria-label="切换账户"
-                title={state.storage.username + ' · 切换账户'}
+                aria-label="切换用户"
+                title={state.storage.username + ' · 切换用户'}
                 onClick={switchAccount}
                 disabled={busy}
               >
                 <UserRound size={17} />
-                <span>切换账户</span>
+                <span>切换用户</span>
                 <small>{state.storage.username}</small>
               </button>
             )}
@@ -560,17 +573,34 @@ function App() {
             <div className="pageHead">
               <div className="pageTitle">
                 <h1>{section.label}</h1>
+                {page === 'special' && <span className="scopeLabel">跨账本 · 按分类汇总</span>}
               </div>
-              <div className={page === 'accounts' ? 'headActions accountActions' : 'headActions'}>
+              <div
+                className={
+                  'headActions' +
+                  (page === 'accounts' ? ' accountActions' : page === 'special' ? ' specialActions' : '')
+                }
+              >
+                {page === 'special' && (specialLinks.length > 1 || selectedSpecial) && (
+                  <Select
+                    name="筛选专项"
+                    values={{
+                      '': '全部专项',
+                      ...Object.fromEntries(specialLinks.map((s) => [s.id, s.name])),
+                    }}
+                    value={selectedSpecial}
+                    onChange={filterSpecial}
+                  />
+                )}
+                {(page === 'accounts' || page === 'special') && (
+                  <button className="btn" onClick={() => open({ type: 'categories' })}>
+                    <Tags size={16} /> 管理分类
+                  </button>
+                )}
                 {page === 'accounts' && (
-                  <>
-                    <button className="btn" onClick={() => open({ type: 'categories' })}>
-                      <Tags size={16} /> 管理分类
-                    </button>
-                    <button className="btn" onClick={() => open({ type: 'import' })}>
-                      <FileInput size={16} /> 从表格导入
-                    </button>
-                  </>
+                  <button className="btn" onClick={() => open({ type: 'import' })}>
+                    <FileInput size={16} /> 从表格导入
+                  </button>
                 )}
                 {(page === 'accounts' || (page === 'overview' && !!view.count)) && (
                   <button
@@ -628,22 +658,22 @@ function App() {
             {state.warning && <p className="error">{state.warning}</p>}
             {page === 'overview' && <Overview />}
             {page === 'insights' && <Insights key={scope} />}
-            {page === 'accounts' && <Accounts />}
+            {page === 'accounts' && <Accounts key={scope + ':' + accountListVersion} />}
             {page === 'activity' && <ActivityPage />}
             {page === 'checklist' && <MonthlyChecklist on={checkDate} date={setCheckDate} />}
 
             {page === 'history' && <History key={scope} />}
-            {page === 'special' && <Special />}
+            {page === 'special' && <Special selected={selectedSpecial} />}
             {page === 'markets' && <Markets />}
             {page === 'data' && <DataCenter />}
           </div>
         </main>
       </div>
-      {modal?.type === 'categories' && <Categories />}
+      {modal?.type === 'categories' && <Categories selected={modal.selected} />}
       {modal?.type === 'position' && (
         <EditAccount id={modal.id} category={modal.category} fallback={modal.line} />
       )}
-      {modal?.type === 'detail' && <AccountDetail id={modal.id} />}
+      {modal?.type === 'detail' && <AccountDetail id={modal.id} holding={modal.holding} />}
       {modal?.type === 'event' && <EventEdit entry={modal.entry} seed={modal.seed} />}
       {modal?.type === 'plans' && <Plans />}
       {modal?.type === 'payment' && <PaymentEdit />}
@@ -670,7 +700,7 @@ function App() {
               ? '退出后清空演示内容，正式账本不受影响。'
               : status?.launcher
                 ? '关闭最后一个账本页面会自动退出。'
-                : '再次进入需要账户名和密码。'}
+                : '再次进入需要用户名和密码。'}
           </p>
           <div className="actions">
             <button className="btn" disabled={busy} onClick={() => open(null)}>

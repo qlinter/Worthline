@@ -166,7 +166,7 @@ class Runtime:
         return self.vault
 
     def attach(self, vault, storage=None):
-        check(vault.username is not None, "请先为旧账本设置登录账户")
+        check(vault.username is not None, "请先为旧账本设置用户名")
         self.end()
         self.vault = vault
         if storage is not None:
@@ -201,14 +201,14 @@ class Runtime:
             if not (self.root / CONFIG).exists():
                 return replace(self.storage, identifier=self.profiles.identifier(vault.username))
         except (Issue, OSError):
-            vault.warning = "账本可用，暂时无法新增账户。请检查数据目录后重新登录。"
+            vault.warning = "账本可用，暂时无法新增用户。请检查数据目录后重新登录。"
         return self.storage
 
     def allow_new(self):
         self.expire()
         check(not self.storage_error, self.storage_error)
         check(not self.vault or not self.vault.root, "请先锁定正在使用的账本", 409)
-        check(self.profiles or not self.has_book, "请先登录原账本一次，再切换账户", 409)
+        check(self.profiles or not self.has_book, "请先登录原账本一次，再切换用户", 409)
 
     def new_account(self, username, password, candidate=None):
         self.allow_new()
@@ -260,7 +260,7 @@ class Runtime:
             home = self.profiles.home(username)
             if not home.exists():
                 self.failed()
-                raise Issue("账户名或密码不正确，或文件已损坏")
+                raise Issue("用户名或密码不正确，或文件已损坏")
             storage = LocalSettings.read(home, default_id=self.profiles.identifier(username))
         path = storage.path
         check(
@@ -313,7 +313,7 @@ class Runtime:
 
     def restore_current(self, candidate, token):
         current = self.require(token)
-        check(current.root and candidate.username == current.username, "只能恢复当前登录账户的备份", 409)
+        check(current.root and candidate.username == current.username, "只能恢复当前登录用户的备份", 409)
         current.backup("before-restore")
         # The portable file can have its own password. Restore its records,
         # preserving the signed-in user's credentials and device settings.

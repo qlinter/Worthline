@@ -235,7 +235,7 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
   await expect(page.locator('.welcome')).toBeVisible()
   await expect(page.locator('.welcome')).not.toContainText(/演示|仅保存在这台电脑|资产与变化|随系统配色/)
   await page.setViewportSize({ width: 320, height: 760 })
-  await checkFit(page, '创建账本')
+  await checkFit(page, '新建用户')
   await openDemo(page)
   await expect(page.locator('.bigNet')).toBeVisible()
   // The demo has no reserved cash. Create a user-defined purpose to exercise both totals.
@@ -289,6 +289,24 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
         expect.soft(rows[0]).toBe(rows[1])
         expect.soft(rows[2]).toBe(rows[3])
         if (width >= 801) expect.soft(new Set(rows).size).toBe(1)
+      }
+      if (label === '账户与资产' && width <= 768) {
+        const aligned = await page.locator('.accountTable tbody tr').evaluateAll((rows) =>
+          rows.every((row) => {
+            const centers = Array.from(row.querySelectorAll('td'))
+              .slice(-3)
+              .map((cell) => {
+                const rect = cell.getBoundingClientRect()
+                return rect.top + rect.height / 2
+              })
+            return Math.max(...centers) - Math.min(...centers) < 1
+          }),
+        )
+        expect.soft(aligned, '账户日期、状态和操作 ' + width).toBe(true)
+      }
+      if (label === '行情中心' && width <= 768) {
+        const group = page.locator('.marketTable tbody + tbody').first()
+        await expect(group).toHaveCSS('border-top-style', 'solid')
       }
       if (label === '行情中心' && width >= 1024) {
         const columns = await page
@@ -718,11 +736,7 @@ test('long account names, large amounts and high-precision units fit without cli
     await page.locator('.headActions').getByText('添加账户').click()
     const form = page.getByRole('dialog')
     await form.getByPlaceholder('如 工资卡、美元定存').fill(name)
-    await form
-      .locator('label')
-      .filter({ hasText: '分类' })
-      .locator('select')
-      .selectOption({ label: category })
+    await form.getByLabel('分类', { exact: true }).selectOption({ label: category })
     await form.locator('label').filter({ hasText: '单位' }).locator('select').selectOption({ label: unit })
     await form.getByPlaceholder('请输入数字，允许 0').fill(amount)
     await form.getByLabel('余额核对日').fill(await lastMonth(page))
@@ -756,7 +770,12 @@ test('contextual help is searchable on all nine pages and preserves unsaved bala
     }
     await click(page, '使用说明')
     const help = page.getByRole('dialog', { name: '使用说明' })
-    await expect(help.locator('details[open] summary')).toHaveText(topic)
+    await expect(help.locator('details[open]')).toHaveCount(0)
+    await expect(help.locator('.concepts button[aria-expanded="true"]')).toHaveCount(0)
+    await expect(help.locator('summary').first()).toContainText('财务总览')
+    const current = help.locator('summary').filter({ hasText: '当前页' })
+    await expect(current).toContainText(topic)
+    await current.click()
     await expect(help.locator('details[open] dt').first()).toBeVisible()
     if (title === '月度对账') {
       const search = help.getByLabel('搜索使用说明')
@@ -766,34 +785,69 @@ test('contextual help is searchable on all nine pages and preserves unsaved bala
       await expect(help).toContainText('主数据文件（.wlv）')
       await expect(help).toContainText('加密备份（.wlb）')
       await search.fill('登录账户')
-      await expect(help).toContainText('账户名区分大小写')
-      await search.fill('切换账户')
-      await expect(help).toContainText('新建账户')
+      await expect(help).toContainText('用户名区分大小写')
+      await search.fill('切换用户')
+      await expect(help).toContainText('新建用户')
       await search.fill('恢复')
       await expect(help).toContainText('保留原登录密码')
       await search.fill('球星卡')
       await expect(help).toContainText('总超支只累加各月超支')
+      await search.fill('分类 删除')
+      await expect(help.locator('dt mark').first()).toBeVisible()
+      await expect(help.locator('details[open]')).not.toHaveCount(0)
+      await help.getByRole('button', { name: '清空搜索' }).click()
+      await expect(help.locator('details[open]')).toHaveCount(0)
       await search.fill('nonsense123')
-      await expect(help.getByRole('status')).toBeVisible()
+      await expect(help.getByRole('status')).toHaveText('未找到相关说明')
       await search.clear()
       for (const width of [320, 390, 1024]) {
         await page.setViewportSize({ width, height: 780 })
         await checkFit(page, '使用说明 ' + width)
+        await expect(help.locator('details[open]')).toHaveCount(0)
+        await help.locator('.concepts button').last().click()
+        await expect(help.locator('.conceptAnswer')).toContainText('跨账本汇总')
+        await help.locator('.concepts button').last().click()
         const last = help.locator('summary').last()
         await last.click()
         await expect(last).toBeInViewport()
         await expect(search).toBeInViewport()
+        await expect(help.locator('details[open]')).toHaveCount(1)
         await search.fill('.wlv')
         await expect(help.locator('dt').filter({ hasText: '主数据与备份' })).toBeInViewport()
         await search.clear()
+        if (width === 1024) await expect(last).toBeInViewport({ ratio: 1 })
         await page.screenshot({ path: 'tmp/screens/guide-' + width + '.png' })
       }
     }
     await page.keyboard.press('Escape')
     await expect(help).toBeHidden()
+    if (title === '专项资产') {
+      await click(page, '使用说明')
+      await expect(help.locator('details[open]')).toHaveCount(0)
+      await help.getByRole('button', { name: '关闭' }).click()
+    }
   }
   await expect(page.getByLabel('日常账户 清单实数')).toHaveValue('777.09')
 })
+test('concept shortcuts open the corresponding list or settings from help', async ({ page }) => {
+  await openDemo(page)
+  const guide = page.getByRole('dialog', { name: '使用说明' })
+  for (const [concept, action, heading] of [
+    ['账本', '管理账本', '管理账本'],
+    ['分类', '管理分类', '管理分类'],
+    ['专项', '查看专项', '专项资产'],
+    ['账户', '查看账户', '账户与资产'],
+  ]) {
+    await click(page, '使用说明')
+    await guide.locator('.concepts').getByText(concept, { exact: true }).click()
+    const shortcut = guide.getByRole('button', { name: action, exact: true })
+    await shortcut.click()
+    await expect(guide).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+    if (action.startsWith('管理')) await click(page, '关闭')
+  }
+})
+
 test('follows system theme, persists a manual choice and preserves work on switch', async ({ page }) => {
   // The CLI test server has no launcher. Exercise its desktop controls without stopping the server.
   await page.route('**/api/status', async (route) => {

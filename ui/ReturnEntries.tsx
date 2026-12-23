@@ -42,7 +42,11 @@ export function ReturnEntries({
   return (
     <div className="stageBox returnBox">
       <div className="row wrap spaced">
-        <button type="button" className="textBtn" onClick={() => open({ type: 'detail', id: row.id })}>
+        <button
+          type="button"
+          className="textBtn"
+          onClick={() => open({ type: 'detail', id: row.id, holding: row })}
+        >
           <b>{row.name}</b>
         </button>
         <div className="row wrap">

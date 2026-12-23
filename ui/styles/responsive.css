@@ -20,7 +20,7 @@
     font-size: 13px;
   }
   .marketTable td:first-child small {
-    font-size: 11px;
+    font-size: var(--type-small);
   }
 }
 @container (max-width:745px) {
@@ -89,9 +89,18 @@
     grid-template-columns: minmax(0, auto) auto;
     gap: 5px;
   }
-  .accountTable tbody tr td:last-child {
-    grid-column: 1 / -1;
-    justify-self: end;
+  .tableScroll.accountTable tbody tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .accountTable tbody td:is(:nth-child(2), :nth-child(4)) {
+    grid-column: 2 / -1;
+  }
+  .tableScroll.accountTable tbody tr td:last-child {
+    text-align: right;
+  }
+  .accountTable tbody tr .link {
+    min-height: 32px;
+    padding-left: 4px;
   }
   .historyTable tbody tr td:last-child {
     display: none;
@@ -122,7 +131,7 @@
     margin-bottom: 2px;
   }
   .accountTable tbody td:nth-child(5):before {
-    content: '核对于 ';
+    content: '核对 ';
     display: inline;
   }
   .historyTable tbody td:nth-child(4):after {
@@ -140,6 +149,14 @@
   .snapshotTable tbody td:nth-child(6):before {
     content: '依据';
   }
+  .marketTable tbody + tbody {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .tableScroll .marketTable tr.click {
+    row-gap: 6px;
+  }
   .marketTable td:nth-child(3),
   .marketTable td:nth-child(4) {
     font-size: 12px;
@@ -152,8 +169,10 @@
     padding: 0;
     border: 0;
   }
-  .marketTable td[colspan] {
+  .tableScroll .marketTable tbody tr > td[colspan] {
     grid-column: 1/-1;
+    padding: 10px 12px;
+    border-radius: 8px;
   }
   .tableScroll tbody td input:not([type='checkbox']),
   .tableScroll tbody td select {
@@ -680,8 +699,8 @@
   .cashStrip strong {
     font-size: 15px;
   }
-  .scopeHint {
-    font-size: 11px;
+  .scopeLabel {
+    font-size: 12px;
     padding-left: 7px;
   }
 }

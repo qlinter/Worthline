@@ -55,18 +55,21 @@
 }
 .bucket summary {
   display: block;
+  color: var(--ink);
+  font-size: var(--type-control);
   list-style: none;
   cursor: pointer;
 }
-.bucket summary .row:first-child b:before {
-  content: '› ';
-  color: var(--accent);
+.bucket summary .row:first-child b::before {
+  margin-right: 10px;
+  transform: rotate(-45deg);
 }
-.bucket[open] summary .row:first-child b:before {
-  content: '⌄ ';
+.bucket[open] summary .row:first-child b::before {
+  transform: rotate(45deg);
 }
 .bucket summary .row + .row {
   font-size: 13px;
+  color: var(--muted);
   margin: 6px 0;
 }
 .bucket .progressBar {
@@ -132,7 +135,7 @@
 .level0 > .treeToggle {
   background: var(--soft);
   color: var(--dark);
-  font-weight: 650;
+  font-weight: 700;
 }
 .level1,
 .level2 {
@@ -275,7 +278,7 @@
   min-height: 36px;
 }
 .accessInner h2 {
-  font-size: 27px;
+  font-size: var(--type-title);
   margin: 0;
 }
 .accountUpgrade {
@@ -285,9 +288,6 @@
 }
 .accessInner .field {
   margin-top: 17px;
-}
-.accessInner .field input {
-  height: 46px;
 }
 .access form > .btn {
   margin-top: 24px;
@@ -310,7 +310,7 @@
 }
 .accessInner .field > span {
   color: var(--sub);
-  font-weight: 550;
+  font-weight: 600;
 }
 .access form > small {
   margin-top: 10px;
@@ -358,13 +358,13 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   display: grid;
-  grid-template-columns: 1.06fr 1fr 0.94fr 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   container-type: inline-size;
 }
 .metric {
   position: relative;
   min-width: 0;
-  padding: 21px clamp(16px, 2cqw, 29px);
+  padding: 20px clamp(14px, 1.85cqw, 28px);
   display: grid;
   gap: 10px;
   grid-template-rows: 24px auto;
@@ -399,8 +399,8 @@
   color: var(--muted);
 }
 .metricLabel small {
-  font-size: 11px;
-  letter-spacing: 0.4px;
+  font-size: var(--type-small);
+  letter-spacing: 0.025em;
 }
 .metric.net .metricLabel,
 .metric.net .metricLabel svg,
@@ -412,7 +412,7 @@
 }
 .metric b {
   font-size: clamp(20px, 2.35cqw, 32px);
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.22;
   white-space: nowrap;
@@ -609,7 +609,7 @@ select.smallSelect {
   color: var(--muted);
 }
 .legend strong {
-  font-weight: 550;
+  font-weight: 600;
 }
 .dashboardLists .panelHead {
   min-height: 34px;
@@ -739,6 +739,57 @@ select.smallSelect {
 .extraMetrics {
   overflow-wrap: anywhere;
 }
+.bookActions,
+.categoryLinks {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.bookActions {
+  flex: none;
+}
+.bookRow .grow small {
+  line-height: 1.55;
+}
+.bookList h3 {
+  color: var(--muted);
+  font-size: 13px;
+}
+.bookList .stageBox {
+  margin-top: 0;
+}
+.bookList .stageBox .bookRow {
+  padding-bottom: 0;
+}
+.categoryLinks {
+  gap: 5px 8px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+.categoryLink {
+  white-space: normal;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--accent-ink);
+  background: var(--soft);
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.categoryLink:is(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+@media (max-width: 440px) {
+  .bookActions {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .bookActions .link {
+    min-height: 24px;
+  }
+}
 .specialPanel > .panelHead {
   flex-wrap: wrap;
   gap: 8px;
@@ -762,7 +813,7 @@ select.smallSelect {
   display: block;
   font-size: 22px;
   line-height: 1.4;
-  font-weight: 650;
+  font-weight: 700;
 }
 .specialSummary .grow {
   min-width: min(170px, 100%);
@@ -902,6 +953,8 @@ select.smallSelect {
 .entryList > div,
 .entryList > button {
   display: flex;
+  font-size: var(--type-control);
+  line-height: 1.5;
   align-items: center;
   gap: 14px;
   justify-content: space-between;
@@ -920,7 +973,7 @@ select.smallSelect {
   border-bottom: 0;
 }
 .cal {
-  font-weight: 550;
+  font-weight: 600;
   font-size: 12px;
   padding: 5px 8px;
   border-radius: 8px;
@@ -1005,6 +1058,18 @@ select.smallSelect {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+.budgetStats > div,
+.budgetTotals > div,
+.insightStats > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.budgetStats > div > small:first-child,
+.budgetTotals > div > small:first-child,
+.insightStats > div > small:first-child {
+  flex: 1;
 }
 .budgetStats {
   padding: 4px 16px 0;
@@ -1243,6 +1308,7 @@ select.smallSelect {
 }
 .monthLine {
   display: grid;
+  font-size: var(--type-control);
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(195px, 1fr) 76px;
   align-items: center;
   gap: 10px 22px;
@@ -1254,6 +1320,7 @@ select.smallSelect {
   min-width: 0;
 }
 .monthLine small {
+  font-size: var(--type-small);
   margin-top: 3px;
 }
 .monthLine .amountUnit,
@@ -1313,7 +1380,7 @@ select.smallSelect {
   border-top: 1px solid var(--border);
   padding: 16px 0 8px;
   z-index: 1;
-  box-shadow: 0 -6px 12px -10px #12214a45;
+  box-shadow: 0 -8px 16px -14px #12214a66;
 }
 .monthSave p {
   margin-bottom: 8px;
@@ -1356,7 +1423,7 @@ select.smallSelect {
 }
 @container (max-width: 715px) {
   .monthLine {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 76px;
+    grid-template-columns: minmax(0, calc(50% - 4px)) minmax(0, 1fr) 76px;
     padding-inline: 4px;
     gap: 8px;
   }

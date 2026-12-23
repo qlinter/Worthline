@@ -16,7 +16,7 @@ from .store import atomic_write
 
 INDEX = "local-profiles.json"
 USERS = "local-users"
-INVALID = "本机账户索引异常，请检查 local-profiles.json 和原数据目录。未创建或覆盖账本。"
+INVALID = "本机用户索引异常，请检查 local-profiles.json 和原数据目录。未创建或覆盖账本。"
 
 
 @dataclass(frozen=True)
@@ -57,7 +57,7 @@ class Profiles:
 
     @classmethod
     def register(cls, root, name):
-        check(cls.read(root) is None, "账户索引已变化，请重新启动", 409)
+        check(cls.read(root) is None, "用户索引已变化，请重新启动", 409)
         salt = secrets.token_hex(16)
         primary = cls.key(salt, name)
         atomic_write(root / INDEX, dump(dict(version=1, salt=salt, primary=primary)).encode())
@@ -84,10 +84,10 @@ class Profiles:
         # the name or make a partially written vault available for login.
         check(self.read(self.root) == self, INVALID, 409)
         target = self.home(name)
-        check(target != self.root and not target.exists(), "账户名已使用，请登录或换一个账户名", 409)
+        check(target != self.root and not target.exists(), "用户名已使用，请登录或换一个用户名", 409)
         target.parent.mkdir(exist_ok=True, parents=True)
         with TemporaryDirectory(dir=target.parent, prefix=".creating-") as scratch:
             temporary = Path(scratch) / "account"
             yield temporary
-            check(not target.exists() and not target.is_symlink(), "账户名已使用，请重新登录", 409)
+            check(not target.exists() and not target.is_symlink(), "用户名已使用，请重新登录", 409)
             temporary.rename(target)

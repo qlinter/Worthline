@@ -47,15 +47,7 @@
   }
 }
 .themePicker {
-  display: flex;
-  gap: 8px;
-  align-items: center;
   position: relative;
-  padding: 7px;
-  justify-content: center;
-  border-radius: 7px;
-  font-size: 13px;
-  color: var(--muted);
   flex-shrink: 0;
 }
 .themePicker:hover,
@@ -168,96 +160,214 @@
   }
 }
 
-/* In-app guide */
+/* Guide keeps search visible while answers scroll. */
 dialog:has(.guide) {
-  width: min(620px, calc(100% - 28px));
+  width: min(712px, calc(100% - 24px));
 }
 dialog:has(.guide) .dialogBody {
   display: flex;
+  min-height: 0;
   overflow: hidden;
   padding-block: 0 12px;
 }
 .guide {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   width: 100%;
-  min-height: 0;
-  height: min(580px, 67dvh);
+  height: min(680px, calc(90dvh - 90px));
   overflow-wrap: anywhere;
-}
-.guide > div {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .guideSearch {
   display: flex;
+  flex: none;
   align-items: center;
   position: relative;
-  padding-block: 16px 12px;
-}
-.guideSearch svg {
-  position: absolute;
-  left: 12px;
+  padding: 14px 0;
   color: var(--muted);
 }
+.guideSearch > svg {
+  position: absolute;
+  left: 13px;
+  pointer-events: none;
+}
 .guideSearch input[type='search'] {
-  padding-left: 38px;
+  padding-inline: 40px;
   width: 100%;
   background: var(--panel-faint);
+  height: 42px;
+}
+.guideSearch input::-webkit-search-cancel-button {
+  display: none;
+}
+.guideSearch .icon {
+  position: absolute;
+  right: 4px;
+}
+.guideContent {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin-inline: -4px;
+  padding: 3px 4px 12px;
+}
+.concepts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.concepts button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  padding: 11px 14px;
+  gap: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+  background: var(--panel-faint);
+}
+.concepts svg {
+  color: var(--accent);
+}
+.concepts small {
+  grid-column: 1 / -1;
+}
+.concepts button:is(:hover, [aria-expanded='true']) {
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.conceptAnswer {
+  margin-top: 10px;
+  border-radius: 10px;
+  padding: 12px 16px;
+  background: var(--tint);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.conceptAnswer p {
+  color: var(--sub);
+  font-size: 14px;
+}
+.guideHeading {
+  font-size: 13px;
+  color: var(--muted);
+  margin-block: 0 6px;
+}
+:is(.concepts, .conceptAnswer) + .guideHeading {
+  margin-top: 16px;
 }
 .guide details {
-  border-bottom: 1px solid var(--line);
+  margin-top: 0;
+  border-top: 1px solid var(--line);
 }
-.guide details:last-child {
-  border-bottom: none;
+.guide details[open] > summary {
+  margin-bottom: 4px;
 }
 .guide summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
   list-style: none;
   font-size: 15px;
-  line-height: 1.45;
+  line-height: 1.5;
   font-weight: 600;
-  padding-block: 14px;
+  padding: 8px 5px;
   color: var(--ink);
+}
+.guide summary small {
+  margin-left: auto;
+  font-weight: 400;
 }
 .guide summary::-webkit-details-marker {
   display: none;
 }
-
-.guide details[open] summary {
+.guide summary > svg {
+  color: var(--muted);
+}
+.guide summary:hover,
+.guide details[open] summary,
+.guide details[open] summary svg {
   color: var(--accent);
 }
-.guide details[open] summary svg {
+.currentTopic {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  background: var(--soft);
+  color: var(--accent-ink);
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.guide details[open] .guideChevron {
   transform: rotate(180deg);
 }
 .guide dl {
-  margin: 0 0 16px;
+  margin: 0 0 14px;
   background: var(--panel-faint);
   border-radius: 10px;
   padding: 2px 16px;
 }
 .guide dl div {
-  padding: 12px 0;
+  padding: 13px 0;
 }
 .guide dl div + div {
   border-top: 1px solid var(--border);
 }
 .guide dt {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 .guide dd {
   margin: 4px 0 0;
   font-size: 14px;
-  line-height: 1.75;
+  line-height: 1.8;
   color: var(--sub);
 }
-.guide p {
+.guide mark {
+  background: var(--soft);
+  color: var(--accent-ink);
+  border-radius: 3px;
+  font-weight: 600;
+}
+.noGuide {
+  padding-block: 20px;
   text-align: center;
-  padding: 28px 0;
+  font-size: 14px;
+}
+@media (max-width: 550px) {
+  .concepts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .concepts button {
+    padding: 8px 10px;
+    gap: 2px 6px;
+    font-size: 14px;
+  }
+  .concepts small {
+    font-size: 12px;
+  }
+  .conceptAnswer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .guideSearch {
+    padding-block: 12px;
+  }
+  .guideSearch input[type='search'] {
+    font-size: 13px;
+  }
+  .guide summary {
+    gap: 7px;
+    padding-inline: 0;
+    font-size: 14px;
+  }
+  .guide dl {
+    padding-inline: 12px;
+  }
 }
 @media print {
   @page {

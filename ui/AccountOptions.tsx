@@ -1,6 +1,6 @@
 import { RuleHint } from './Help'
 import { useId, useState } from 'react'
-import { RotateCcw, Trash2 } from 'lucide-react'
+import { ChevronDown, RotateCcw, Trash2 } from 'lucide-react'
 import { Actions, debts, Dialog, Field, Note, Select, Tabs, useBook, useTask } from './shared'
 import type { Position } from './types'
 
@@ -10,7 +10,9 @@ type Props = {
   kind?: OptionKind
   selected?: string
   close?: () => void
-  applied?: (id: string, base: string) => void
+  applied?: (id: string, base: string, rev: number) => void
+  categoryType?: 'asset' | 'debt'
+  newForSpecial?: number
 }
 
 function selectedKey(p: Position, kind: OptionKind) {
@@ -20,6 +22,29 @@ function selectedKey(p: Position, kind: OptionKind) {
     return p.useKey || p.use
   }
   return p.categoryKey || p.category
+}
+
+export function RelatedAccounts({ accounts }: { accounts: Position[] }) {
+  const { state } = useBook()
+  return (
+    <div className="scrollList relatedAccounts">
+      {accounts.map((p) => (
+        <div key={p.id} className="pair">
+          <span>{p.name}</span>
+          <small>
+            {[
+              state.bookNames[p.book],
+              state.categoryOptions[p.categoryKey || p.category]?.name,
+              p.unit,
+              p.closed && '已关闭',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function Categories(props: Props) {
@@ -33,6 +58,8 @@ function OptionEditor({
   close,
   applied,
   switchTab,
+  categoryType,
+  newForSpecial,
 }: Props & { kind: OptionKind; switchTab?: (kind: OptionKind) => void }) {
   const { state, mutate, open } = useBook()
   const [options, builtins, example, defaultBase] = {
@@ -41,15 +68,21 @@ function OptionEditor({
     custody: [state.custodyOptions, state.custodies, '如 信托公司', ''],
   }[kind] as [typeof state.categoryOptions, string[], string, string]
   const title = titles[kind]
+  const adding = newForSpecial !== undefined
+  const allowed = (base: string) => !categoryType || (categoryType === 'debt') === debts.includes(base)
   const withRule = kind !== 'custody'
-  const rules = withRule ? state.ruleNames[kind] : {}
+  const rules = withRule
+    ? Object.fromEntries(Object.entries(state.ruleNames[kind]).filter(([id]) => allowed(id)))
+    : {}
   const [editingRule, editRule] = useState(false)
   const [alias, setAlias] = useState('')
   const ruleTask = useTask()
   const [key, select] = useState(options[selected] ? selected : '')
   const [name, rename] = useState(options[key]?.name || '')
-  const [base, choose] = useState(options[key]?.base || defaultBase)
+  const initialBase = categoryType === 'debt' ? '借款' : defaultBase
+  const [base, choose] = useState(options[key]?.base || initialBase)
   const [deleting, ask] = useState(false)
+  const [showAccounts, expand] = useState(false)
   const [target, move] = useState('')
   const [targetName, setTargetName] = useState('')
   const rule = kind === 'category' ? state.categoryRules[base] : base
@@ -60,7 +93,7 @@ function OptionEditor({
 
   const affected = key ? state.positions.filter((p) => selectedKey(p, kind) === key) : []
   const count = affected.length
-  const canLink = kind === 'category' && !debts.includes(base) && !!state.specialLinks.length
+  const canLink = kind === 'category' && !adding && !debts.includes(base) && !!state.specialLinks.length
   const linked = state.specialLinks.filter((row) => row.categories.includes(key))
   const [selection, setSelection] = useState<string[]>()
   const selectedIds = selection ?? linked.map((r) => r.id)
@@ -82,9 +115,10 @@ function OptionEditor({
   function selectItem(id: string) {
     task.fail('')
     select(id)
+    expand(false)
     setSelection(undefined)
     rename(options[id]?.name || '')
-    choose(options[id]?.base || defaultBase)
+    choose(options[id]?.base || initialBase)
   }
   async function save(remove = false) {
     const result = await mutate(
@@ -97,11 +131,12 @@ function OptionEditor({
         count,
         target,
         targetName,
+        ...(adding ? { rev: newForSpecial } : {}),
         ...(linksChanged && !remove ? { specials: selectedIds } : {}),
       },
       remove ? (count ? '已转移 ' + count + ' 个账户并删除' + title : title + '已删除') : title + '已保存',
     )
-    if (!key || (remove && key === selected)) applied?.(result.id || '', base)
+    if (!key || (remove && key === selected)) applied?.(result.id || '', base, result.rev)
     dismiss()
   }
   function cancelDelete() {
@@ -114,7 +149,7 @@ function OptionEditor({
         <form onSubmit={task.submit(() => save(true))} className="optionDelete">
           <div className="stack compact">
             <Note warn>
-              确认删除「{options[key]?.name}」？
+              删除「{options[key]?.name}」后无法撤销。
               {count ? '涉及 ' + count + ' 个账户，余额和已确认月报不变。' : '没有关联账户。'}
             </Note>
             {kind === 'category' && !!linked.length && (
@@ -127,17 +162,7 @@ function OptionEditor({
               <>
                 <details>
                   <summary>查看关联账户 · {count}</summary>
-                  <div className="scrollList">
-                    {affected.map((p) => (
-                      <div key={p.id} className="pair">
-                        <span>{p.name}</span>
-                        <small>
-                          {state.bookNames[p.book]} · {p.unit}
-                          {p.closed ? ' · 已关闭' : ''}
-                        </small>
-                      </div>
-                    ))}
-                  </div>
+                  <RelatedAccounts accounts={affected} />
                 </details>
                 <Field label={'接收' + title} hint={withRule ? '仅限「' + rules[rule] + '」规则' : undefined}>
                   <Select
@@ -176,24 +201,41 @@ function OptionEditor({
     )
   return (
     <>
-      <Dialog title={'管理' + title} close={dismiss}>
+      <Dialog title={adding ? '新增分类' : '管理' + title} close={dismiss}>
         <form className="optionEditor" onSubmit={task.submit(() => save())}>
           {switchTab && <Tabs items={titles} value={kind} onChange={(v) => switchTab(v as OptionKind)} />}
           <div className="formGrid">
-            <div className="field wide">
-              <span className="optionFieldHead">
-                <label htmlFor={nameId + '-select'}>选择{title}</label>
-                {key && <small>{count} 个关联账户</small>}
-              </span>
-              <select id={nameId + '-select'} value={key} onChange={(e) => selectItem(e.target.value)}>
-                <option value="">＋ 新增{title}</option>
-                {Object.entries(options).map(([id, item]) => (
-                  <option key={id} value={id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!adding && (
+              <div className="field wide">
+                <span className="optionFieldHead">
+                  <label htmlFor={nameId + '-select'}>选择{title}</label>
+                  {key &&
+                    (count ? (
+                      <button
+                        type="button"
+                        className="link"
+                        aria-expanded={showAccounts}
+                        onClick={() => expand(!showAccounts)}
+                      >
+                        {count} 个关联账户 <ChevronDown aria-hidden />
+                      </button>
+                    ) : (
+                      <small>暂无关联账户</small>
+                    ))}
+                </span>
+                <select id={nameId + '-select'} value={key} onChange={(e) => selectItem(e.target.value)}>
+                  <option value="">＋ 新增{title}</option>
+                  {Object.entries(options)
+                    .filter(([, item]) => allowed(item.base))
+                    .map(([id, item]) => (
+                      <option key={id} value={id}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+                {showAccounts && count > 0 && <RelatedAccounts accounts={affected} />}
+              </div>
+            )}
             <div className={'field' + (withRule ? '' : ' wide')}>
               <span className="optionFieldHead">
                 <label htmlFor={nameId}>{title}名称</label>
@@ -205,7 +247,7 @@ function OptionEditor({
                     onClick={() => rename(key)}
                   >
                     <RotateCcw size={13} />
-                    恢复默认名称
+                    使用原名
                   </button>
                 )}
               </span>
@@ -222,18 +264,20 @@ function OptionEditor({
               <div className="field">
                 <span className="optionFieldHead">
                   {kind === 'category' ? '默认计算规则' : '计算规则'}
-                  <button
-                    type="button"
-                    className="link"
-                    aria-label="修改规则名称"
-                    onClick={() => {
-                      ruleTask.fail('')
-                      setAlias(rules[rule])
-                      editRule(true)
-                    }}
-                  >
-                    改名
-                  </button>
+                  {!adding && (
+                    <button
+                      type="button"
+                      className="link"
+                      aria-label="修改规则名称"
+                      onClick={() => {
+                        ruleTask.fail('')
+                        setAlias(rules[rule])
+                        editRule(true)
+                      }}
+                    >
+                      改名
+                    </button>
+                  )}
                 </span>
                 <Select name="计算规则" disabled={!!key} values={rules} value={rule} onChange={choose} />
                 <RuleHint name={original} />
@@ -256,8 +300,11 @@ function OptionEditor({
               </Field>
             )}
             {canLink && (
-              <div className="wide stack compact">
-                <h3>关联专项</h3>
+              <div className="wide optionLinks">
+                <div className="row spaced wrap">
+                  <h3>关联专项</h3>
+                  <small>按分类跨账本汇总</small>
+                </div>
                 <div className="categoryChoices">
                   {state.specialLinks.map((row) => (
                     <label key={row.id} className="check">
@@ -285,7 +332,7 @@ function OptionEditor({
             disabled={task.pending || !name.trim() || (!linksChanged && name.trim() === options[key]?.name)}
             cancel={dismiss}
           >
-            {key && (
+            {key && !(kind === 'category' && close) && (
               <button
                 type="button"
                 className="link negative"
@@ -322,7 +369,7 @@ function OptionEditor({
                   disabled={alias === original}
                   onClick={() => setAlias(original)}
                 >
-                  恢复默认名称
+                  使用原名
                 </button>
               </span>
               <input

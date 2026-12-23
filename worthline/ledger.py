@@ -209,7 +209,7 @@ def manage_option(book, kind, data):
     else:
         check(base in (tuple(RULES["use"]) if kind == "use" else builtins), "请选择计算规则")
     if kind == "use" and base == "教育基金":
-        check("edu" in books.names(book, owners=True), "请先恢复划拨账本")
+        check("edu" in books.names(book, owners=True), "划拨账本已删除，请选择其他用途规则")
     name = string(data.get("name"), title + "名称", 16)
     check(
         name.isprintable() and not name.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")),

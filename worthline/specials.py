@@ -49,21 +49,21 @@ def catalog(book):
         for key, (name, kind, keys) in PRESETS.items()
     }
     for section in book.all("special"):
-        rows[section["id"]] = section
+        if section["removed"]:
+            # A deleted preset must override the built-in default even after upgrading.
+            rows.pop(section["id"], None)
+        else:
+            rows[section["id"]] = section
     return rows
 
 
 def links(book):
-    return [
-        {k: row[k] for k in ("id", "name", "kind", "categories")}
-        for row in catalog(book).values()
-        if not row["removed"]
-    ]
+    return [{k: row[k] for k in ("id", "name", "kind", "categories")} for row in catalog(book).values()]
 
 
 def set_category(book, category, selected):
     """Apply edits from the category side to the same records used by the special editor."""
-    sections = {k: s for k, s in catalog(book).items() if not s["removed"]}
+    sections = catalog(book)
     check(
         isinstance(selected, list) and all(isinstance(k, str) and k in sections for k in selected),
         "关联专项有变化，请重新选择",
@@ -80,7 +80,7 @@ def require(book, key, kind=None):
     check(isinstance(key, str), "请选择专项")
     row = catalog(book).get(key)
     check(
-        row and not row["removed"] and (not kind or row["kind"] == kind),
+        row and (not kind or row["kind"] == kind),
         "专项栏目已更改，请刷新后重试",
         409,
     )
@@ -102,15 +102,15 @@ def manage(book, data, options):
     key = data.get("id", "")
     check(isinstance(key, str) and (not key or key in rows), "请选择有效专项")
     old = rows.get(key, {})
-    if data.get("remove") is True or data.get("restore") is True:
-        check(old and old["removed"] == (data.get("restore") is True), "专项状态已变更")
-        book.put("special", {**old, "removed": not old["removed"]})
+    check(not data.get("restore"), "专项已删除，请重新选择")
+    if data.get("remove") is True:
+        check(old, "请选择要删除的专项")
+        book.put("special", {**old, "removed": True})
         return {"id": key}
-    check(not old.get("removed"), "请先恢复已删除的专项")
     name = string(data.get("name", old.get("name")), "专项名称", 24)
     check(
         all(k == key or row["name"].casefold() != name.casefold() for k, row in rows.items()),
-        "专项名称已存在，请检查已删除的专项",
+        "专项名称已存在",
     )
     kind = data.get("kind", old.get("kind", "summary"))
     check(isinstance(kind, str) and kind in FIELDS, "请选择管理方式")

@@ -224,7 +224,7 @@ function SpecialPanel({
 }) {
   const { state, open } = useBook()
   const metrics = { labels: { ...defaults, ...row.labels }, hidden: row.hidden }
-  const categories = row.categories.map((k) => state.categoryOptions[k]?.name).filter(Boolean)
+  const categories = row.categories.filter((key) => state.categoryOptions[key])
   const configure = () => open({ type: 'special', id: row.id })
   return (
     <Panel
@@ -239,9 +239,21 @@ function SpecialPanel({
     >
       <div className="specialSummary">
         <div className="grow">
-          <small>
-            {kinds[row.kind]} · {categories.length ? categories.join('、') : '未关联分类'}
-          </small>
+          <div className="categoryLinks">
+            <small>{kinds[row.kind]}</small>
+            {categories.map((key) => (
+              <button
+                key={key}
+                className="categoryLink"
+                title="管理分类"
+                aria-label={'管理分类 ' + state.categoryOptions[key].name}
+                onClick={() => open({ type: 'categories', selected: key })}
+              >
+                {state.categoryOptions[key].name}
+              </button>
+            ))}
+            {!categories.length && <small>未关联分类</small>}
+          </div>
           {categories.length > 0 ? (
             <strong>{row.total === null ? '待补报价' : cash(row.total)}</strong>
           ) : (
@@ -254,7 +266,7 @@ function SpecialPanel({
           <button
             className="btn smallBtn"
             aria-label={'为' + row.name + '添加账户'}
-            onClick={() => open({ type: 'position', category: row.categories[0] })}
+            onClick={() => open({ type: 'position', category: categories[0] })}
           >
             <Plus size={14} />
             添加账户
@@ -278,7 +290,7 @@ function SpecialPanel({
         <div className="entryList">
           {row.lines.map((p) => (
             <div key={p.id} className="cardBalance">
-              <button className="grow textBtn" onClick={() => open({ type: 'detail', id: p.id })}>
+              <button className="grow textBtn" onClick={() => open({ type: 'detail', id: p.id, holding: p })}>
                 {p.name}
                 <small>
                   {state.bookNames[p.book]} · {p.categoryLabel || p.category} · {p.checked}
@@ -312,9 +324,8 @@ function SpecialPanel({
   )
 }
 
-export function Special() {
-  const { state, mutate } = useBook()
-  const task = useTask()
+export function Special({ selected }: { selected: string }) {
+  const { state } = useBook()
   const { data, error } = useResource<SpecialView>(
     'special',
     [state.rev, state.market.revision, state.today].join(':'),
@@ -326,36 +337,14 @@ export function Special() {
       </p>
     )
   if (!data) return <Loading />
-  const current = data.sections.filter((r) => !r.removed)
-  const removed = data.sections.filter((r) => r.removed)
   return (
     <div className="stack specialPage">
-      {!current.length && <Empty title="暂无专项" desc="新增专项后，选择需要统计的账户分类。" />}
-      {current.map((row) => (
-        <SpecialPanel key={row.id} row={row} defaults={data.fields[row.kind]} rev={data.rev} />
-      ))}
-      {!!removed.length && (
-        <details className="panel">
-          <summary>已删除专项 · {removed.length}</summary>
-          {removed.map((r) => (
-            <div className="pair" key={r.id}>
-              <b>{r.name}</b>
-              <button
-                className="link"
-                disabled={task.pending}
-                onClick={() =>
-                  task.run(async () => {
-                    await mutate('special', { id: r.id, restore: true, rev: data.rev }, '专项已恢复')
-                  })
-                }
-              >
-                恢复
-              </button>
-            </div>
-          ))}
-          {task.alert}
-        </details>
-      )}
+      {!data.sections.length && <Empty title="暂无专项" desc="新增专项后，选择需要统计的账户分类。" />}
+      {data.sections
+        .filter((row) => !selected || row.id === selected)
+        .map((row) => (
+          <SpecialPanel key={row.id} row={row} defaults={data.fields[row.kind]} rev={data.rev} />
+        ))}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { RuleHint } from './Help'
 import { useId, useState, useEffect, useRef } from 'react'
 import { Plus } from 'lucide-react'
+import { BookManager } from './BookManager'
 import { Categories, type OptionKind } from './AccountOptions'
 import {
   useBook,
@@ -16,7 +17,7 @@ import {
   useTask,
 } from './shared'
 import { optionLabels, preferredOption, purposeFields } from './accountFields'
-import type { Scope, Line, OptionMap } from './types'
+import type { Scope, Line } from './types'
 
 export function EditAccount({ id, category, fallback }: { id?: string; category?: string; fallback?: Line }) {
   const { state, scope, open, mutate, setScope } = useBook()
@@ -24,7 +25,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
   const line = state.current.lines.find((l) => l.id === id) || fallback
   const task = useTask()
   const preferred = category || '活期'
-  const [managing, manage] = useState<Exclude<OptionKind, 'category'>>()
+  const [managing, manage] = useState<OptionKind | 'book'>()
   const freeKey = preferredOption(state.useOptions, '自由') || ''
   const defaultUse = { use: freeKey ? '自由' : '', useKey: freeKey === '自由' ? '' : freeKey }
   const initial =
@@ -77,10 +78,10 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
   const hasAmount = !!form.value.trim()
   const earlier = hasAmount && line && form.on < line.checked
   const patch = (v: Partial<typeof form>) => set((f) => ({ ...f, ...v }))
+  const categoryId = form.categoryKey || form.category
+  const linked = state.specialLinks.filter((s) => s.categories.includes(categoryId))
   const debt = debts.includes(form.category),
-    store = state.specialLinks.some(
-      (row) => row.kind === 'returns' && row.categories.includes(form.categoryKey || form.category),
-    ),
+    store = linked.some((s) => s.kind === 'returns'),
     cards =
       (form.categoryKey || form.category) === '球星卡' && state.categoryOptions['球星卡']?.name === '球星卡'
   function ruleForCategory(next: string) {
@@ -118,6 +119,30 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
       return
     }
     patch(purposeFields(form, id, base))
+  }
+  function selectBook(book: Scope) {
+    patch({
+      book,
+      share:
+        book === p?.book && form.use === p.use
+          ? p.share
+          : book !== 'edu' && form.use === scopes.edu
+            ? '100'
+            : '0',
+    })
+  }
+  function selectCategory(id: string, next: string) {
+    patch({
+      categoryKey: id === next ? '' : id,
+      category: next,
+      calcRule: ruleForCategory(next),
+      ...(!p && !form.name && id === '球星卡' && state.categoryOptions[id]?.name === '球星卡'
+        ? { name: 'Card Vault' }
+        : {}),
+      ...(!p && cards && id !== '球星卡' && form.name === 'Card Vault' ? { name: '' } : {}),
+      ...(debts.includes(next) ? { share: '0', use: '自由', useKey: '' } : debt ? defaultUse : {}),
+      unit: isCoin(form.unit) && next !== 'crypto' ? 'CNY' : form.unit,
+    })
   }
   const balanceFields = (
     <>
@@ -247,49 +272,29 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                 />
               </Field>
             )}
-            <Field label="所属账本">
-              <Select
-                name="所属账本"
-                value={form.book}
-                values={state.owners}
-                onChange={(book) =>
-                  patch({
-                    book: book as Scope,
-                    share:
-                      book === p?.book && form.use === p.use
-                        ? p.share
-                        : book !== 'edu' && form.use === scopes.edu
-                          ? '100'
-                          : '0',
-                  })
-                }
-              />
-            </Field>
-            <Field label="分类">
-              <Select
-                name="分类"
-                values={values}
-                value={form.categoryKey || form.category}
-                onChange={(id) => {
-                  const category = state.categoryOptions[id].base
-                  patch({
-                    categoryKey: id === category ? '' : id,
-                    category,
-                    calcRule: ruleForCategory(category),
-                    ...(!p && !form.name && id === '球星卡' && state.categoryOptions[id].name === '球星卡'
-                      ? { name: 'Card Vault' }
-                      : {}),
-                    ...(!p && cards && id !== '球星卡' && form.name === 'Card Vault' ? { name: '' } : {}),
-                    ...(debts.includes(category)
-                      ? { share: '0', use: '自由', useKey: '' }
-                      : debt
-                        ? defaultUse
-                        : {}),
-                    unit: isCoin(form.unit) && category !== 'crypto' ? 'CNY' : form.unit,
-                  })
-                }}
-              />
-            </Field>
+            <ManagedSelect
+              label="所属账本"
+              options={state.owners}
+              required
+              value={form.book}
+              onChange={selectBook}
+              onManage={() => manage('book')}
+              action="新增"
+            />
+            <ManagedSelect
+              label="分类"
+              options={values}
+              required
+              value={categoryId}
+              onChange={(id) => selectCategory(id, state.categoryOptions[id].base)}
+              onManage={() => manage('category')}
+            />
+            {!debt && !!linked.length && (
+              <div className="wide linkedSpecials">
+                <span>关联专项</span>
+                <strong>{linked.map((s) => s.name).join('、')}</strong>
+              </div>
+            )}
             <Field label="货币 / 单位">
               <Select
                 values={
@@ -460,7 +465,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                   </Field>
                   <ManagedSelect
                     label="托管方式"
-                    options={state.custodyOptions}
+                    options={optionLabels(state.custodyOptions)}
                     value={form.custody}
                     onChange={(custody) => patch({ custody })}
                     onManage={() => manage('custody')}
@@ -468,7 +473,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                   {!debt && (
                     <ManagedSelect
                       label="资金用途"
-                      options={state.useOptions}
+                      options={optionLabels(state.useOptions)}
                       value={needUse ? '' : purposeKey}
                       required
                       onChange={(id) => selectPurpose(id, state.useOptions[id].base)}
@@ -535,15 +540,24 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
           />
         </form>
       </Dialog>
-      {managing && (
-        <Categories
-          kind={managing}
-          selected={managing === 'custody' ? form.custody : purposeKey}
-          close={() => manage(undefined)}
-          applied={(key, base) =>
-            managing === 'custody' ? patch({ custody: key }) : selectPurpose(key, base)
-          }
-        />
+      {managing === 'book' ? (
+        <BookManager create={{ added: selectBook, cancel: () => manage(undefined) }} />
+      ) : (
+        managing && (
+          <Categories
+            kind={managing}
+            selected={
+              managing === 'category' ? categoryId : managing === 'custody' ? form.custody : purposeKey
+            }
+            categoryType={managing === 'category' && p ? (debt ? 'debt' : 'asset') : undefined}
+            close={() => manage(undefined)}
+            applied={(key, base) => {
+              if (managing === 'category') selectCategory(key, base)
+              else if (managing === 'custody') patch({ custody: key })
+              else selectPurpose(key, base)
+            }}
+          />
+        )
       )}
     </>
   )
@@ -556,10 +570,12 @@ function ManagedSelect({
   onChange,
   onManage,
   required = false,
+  action = '管理',
   hint,
 }: {
   label: string
-  options: OptionMap
+  options: Record<string, string>
+  action?: string
   value: string
   onChange: (id: string) => void
   onManage: () => void
@@ -571,8 +587,13 @@ function ManagedSelect({
     <div className="field">
       <span className="optionFieldHead">
         <label htmlFor={id}>{label}</label>
-        <button type="button" className="link" aria-label={'管理' + label} onClick={onManage}>
-          管理
+        <button
+          type="button"
+          className="link"
+          aria-label={action + (label === '所属账本' ? '账本' : label)}
+          onClick={onManage}
+        >
+          {action}
         </button>
       </span>
       <select id={id} required={required} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -583,7 +604,7 @@ function ManagedSelect({
         )}
         {Object.entries(options).map(([key, item]) => (
           <option key={key} value={key}>
-            {item.name}
+            {item}
           </option>
         ))}
       </select>

@@ -3,7 +3,6 @@ export type Book = {
   id: string
   name: string
   included: boolean
-  removed: boolean
   accounts: number
   entries: number
   plans: number
@@ -25,8 +24,8 @@ export type Page = keyof typeof pageTitles
 export type OptionMap = Record<string, { name: string; base: string }>
 export type Modal =
   | { type: 'position'; id?: string; category?: string; line?: Line }
-  | { type: 'categories' }
-  | { type: 'detail'; id: string }
+  | { type: 'categories'; selected?: string }
+  | { type: 'detail'; id: string; holding?: Line }
   | { type: 'event'; entry?: Change; seed?: Omit<Change, 'id'> }
   | { type: 'plans' }
   | { type: 'payment' }
@@ -382,7 +381,7 @@ export type Ctx = {
 
   busy: boolean
   refreshing: boolean
-  go: (page: Page, date?: string) => void
+  go: (page: Page, target?: string) => void
   setScope: (s: Scope) => void
   open: (modal: Modal | null) => void
   msg: (s: string, err?: boolean) => void
@@ -391,7 +390,7 @@ export type Ctx = {
     cmd: string,
     payload: Data,
     msg?: string,
-  ) => Promise<{ id?: string; count?: number; warning?: string }>
+  ) => Promise<{ id?: string; count?: number; warning?: string; rev: number }>
   refresh: (on?: string) => Promise<void>
   auth: (a: Auth) => Promise<void>
   lock: () => void

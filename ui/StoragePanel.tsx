@@ -258,7 +258,7 @@ export function StoragePanel() {
         <div className="storageRow">
           <b>
             <UserRound size={17} />
-            登录账户
+            登录用户
           </b>
           <span className="storagePath">
             {storage.username}
@@ -267,11 +267,11 @@ export function StoragePanel() {
           <button
             type="button"
             className="link"
-            aria-label="切换登录账户"
+            aria-label="切换登录用户"
             onClick={switchAccount}
             disabled={task.pending}
           >
-            切换账户
+            切换用户
           </button>
         </div>
         {(['ledger', 'backup'] as const).map((kind) => {
