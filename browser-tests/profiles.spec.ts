@@ -61,6 +61,12 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(page.locator('.bigNet')).toContainText('1,234.56')
   await openPage(page, '数据管理')
   const storage = page.locator('.storagePanel')
+  await click(page, '管理账本')
+  await click(page, '新增账本')
+  await page.getByLabel('账本名称').fill('甲的专项储蓄')
+  await click(page, '保存账本')
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('管理账本')
+  await click(page, '关闭')
   const firstTag = await storage.locator('.storageRow').first().locator('small').innerText()
   await click(page, '创建备份')
   const dialog = page.getByRole('dialog')
@@ -111,6 +117,22 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(btn(page, '切换账户')).toContainText(second)
   await expect(page.locator('.profileSwitch')).toHaveAttribute('title', second + ' · 切换账户')
   await expect(picker).toHaveValue('system')
+  await expect(page.getByLabel('切换账本')).not.toContainText('甲的专项储蓄')
+  for (const width of [981, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    const labels = await page
+      .locator('.sideAppearance > :is(button,.themePicker) > span, .sideBottom .secure strong')
+      .evaluateAll((rows) =>
+        rows.map((el) => {
+          const style = getComputedStyle(el)
+          return [el.getBoundingClientRect().x, style.fontSize, style.fontWeight, style.lineHeight]
+        }),
+      )
+    expect(labels).toHaveLength(5)
+    for (const label of labels) expect(label).toEqual(labels[0])
+    expect(await page.locator('.side').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+  }
+  await page.locator('.side').screenshot({ path: 'tmp/screens/side-user.png' })
   await expect(page.locator('.bigNet')).toContainText('¥ —')
   await expect(page.locator('body')).not.toContainText('仅甲可见')
   await expect(other.locator('.welcome')).toBeVisible()
@@ -156,6 +178,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(btn(page, '切换账户')).toContainText(third)
   await expect(page.locator('.bigNet')).toContainText('1,234.56')
   await openPage(page, '数据管理')
+  await expect(page.getByLabel('切换账本')).toContainText('甲的专项储蓄')
   await expect(storage).toContainText(third)
   await expect(page.locator('.backupReminder')).toContainText('尚无手动备份记录')
   await click(page, '切换账户')

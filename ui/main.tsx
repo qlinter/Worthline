@@ -39,13 +39,15 @@ import {
   type Ctx,
   type Market,
 } from './types'
-import { Brand, Context, Dialog, Select, scopes, Loading } from './shared'
+import { Brand, Context, Dialog, Select, Loading, monthEnd } from './shared'
+import { BookManager } from './BookManager'
 import { Insights } from './Insights'
 import { Overview } from './Overview'
 import { Accounts, AccountDetail } from './Accounts'
 import { EditAccount } from './AccountEditor'
 import { Plans, PaymentEdit } from './Payments'
-import { Special, Goals } from './SpecialAssets'
+import { Special } from './SpecialAssets'
+import { SpecialEditor } from './SpecialEditor'
 import { Categories } from './AccountOptions'
 import { ActivityPage, EventEdit } from './Activity'
 import { History, SnapshotDialog } from './Review'
@@ -69,6 +71,7 @@ type Section = {
 const sessionChanges =
   typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('worthline.session-change')
 
+const analysisPages: readonly Page[] = ['checklist', 'insights', 'history', 'activity']
 const nav: Section[] = [
   { page: 'overview', label: pageTitles.overview, icon: LayoutDashboard },
   { page: 'accounts', label: pageTitles.accounts, icon: WalletCards },
@@ -77,7 +80,7 @@ const nav: Section[] = [
     page: 'checklist',
     label: '盘点与分析',
     icon: ClipboardCheck,
-    tabs: ['checklist', 'insights', 'history', 'activity'],
+    tabs: analysisPages,
   },
   {
     page: 'data',
@@ -135,10 +138,9 @@ function App() {
     if (!leave()) return
     if (p !== page) setToast((current) => (current?.err ? current : null))
     if (p === 'checklist' && state) {
-      const month = state.today.slice(0, 7)
-      const current = state.checklist.drafts.find((d) => d.startsWith(month)) || state.today
-      setCheckDate(on || (page !== 'overview' && checkDate) || current)
+      setCheckDate(on || checkDate || monthEnd(state.today))
     }
+    if (!analysisPages.includes(p)) setCheckDate('')
     show(p)
     open(null)
     setNav(false)
@@ -150,7 +152,7 @@ function App() {
     const res = await api<State>('state?scope=' + s)
     if (sequence.current === id && sessionToken() === session) {
       setState(res)
-      choose(s)
+      choose(res.current.scope)
       setError('')
     }
   }, [])
@@ -388,7 +390,10 @@ function App() {
   }
   const view = state.current
   const section = nav.find((entry) => entry.page === page || entry.tabs?.includes(page))!
-  const draftCount = state.checklist.drafts.length
+  const { scopes } = state
+  const needsMonthEnd =
+    state.today === monthEnd(state.today) &&
+    !state.reports.some((r) => r.kind === 'month' && r.on === state.today)
   function navigate(target: Page) {
     if (page === target) {
       setNav(false)
@@ -426,19 +431,25 @@ function App() {
                 aria-label={entry.label}
                 aria-current={entry === section ? 'page' : undefined}
                 className={entry === section ? 'active' : ''}
-                onClick={() => navigate(entry.page)}
+                onClick={() =>
+                  navigate(entry.page === 'checklist' && !needsMonthEnd ? 'insights' : entry.page)
+                }
               >
                 <entry.icon size={19} />
                 <span>{entry.label}</span>
-                {entry.page === 'checklist' && draftCount > 0 && (
-                  <i aria-hidden="true" title="暂存的月度对账">
-                    {draftCount}
-                  </i>
-                )}
               </button>
             ))}
           </nav>
           <div className="sideAppearance">
+            <button
+              className="manageBooks"
+              title="管理账本"
+              aria-label="管理账本"
+              onClick={() => open({ type: 'books' })}
+            >
+              <SlidersHorizontal size={17} />
+              <span>管理账本</span>
+            </button>
             {state.storage && (
               <button
                 className="profileSwitch"
@@ -448,8 +459,8 @@ function App() {
                 disabled={busy}
               >
                 <UserRound size={17} />
-                <span>{state.storage.username}</span>
-                <small>切换账户</small>
+                <span>切换账户</span>
+                <small>{state.storage.username}</small>
               </button>
             )}
             <Help page={page} sidebar />
@@ -549,11 +560,6 @@ function App() {
             <div className="pageHead">
               <div className="pageTitle">
                 <h1>{section.label}</h1>
-                {page === 'special' && (
-                  <span className="scopeHint" title="本页合并展示个人与教育基金，同一账户只计一次">
-                    {scopes.family}
-                  </span>
-                )}
               </div>
               <div className={page === 'accounts' ? 'headActions accountActions' : 'headActions'}>
                 {page === 'accounts' && (
@@ -600,9 +606,8 @@ function App() {
                 )}
 
                 {page === 'special' && (
-                  <button className="btn primary" onClick={() => open({ type: 'goals' })}>
-                    <SlidersHorizontal size={16} />
-                    设置教育基金目标
+                  <button className="btn primary" onClick={() => open({ type: 'special' })}>
+                    <Plus size={16} /> 新增专项
                   </button>
                 )}
               </div>
@@ -642,7 +647,8 @@ function App() {
       {modal?.type === 'event' && <EventEdit entry={modal.entry} seed={modal.seed} />}
       {modal?.type === 'plans' && <Plans />}
       {modal?.type === 'payment' && <PaymentEdit />}
-      {modal?.type === 'goals' && <Goals />}
+      {modal?.type === 'books' && <BookManager />}
+      {modal?.type === 'special' && <SpecialEditor id={modal.id} />}
       {modal?.type === 'price' && <Override symbol={modal.symbol} date={modal.date} quote={modal.quote} />}
       {modal?.type === 'snapshot' && <SnapshotDialog id={modal.id} />}
       {modal?.type === 'import' && <ImportDialog />}

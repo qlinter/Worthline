@@ -5,7 +5,7 @@ import pytest
 from worthline import insights as I
 from worthline import ledger as L
 from worthline import migration as M
-from worthline import pricing, reports, targets
+from worthline import pricing, reports, specials, targets
 from worthline.common import Issue
 
 JAN, FEB = "2025-01-31", "2025-02-28"
@@ -169,9 +169,10 @@ def test_grouping_total_and_digital_mode_guard(book, vault):
 def test_education_stages_fund_once_and_preserve_old_goal(book, vault):
     with vault.change():
         add(book, "教育基金", book="edu")
-        add(book, "拨入", share=20)
+        add(book, "拨入", "定存", share=20, value=20)
+        specials.manage(book, dict(id="education", categories=["活期", "定存"]), L.category_options(book))
         book.put("settings", dict(goal="250"), key="app")
-    assert reports.special_assets(book, FEB)["plan"]["gap"] == "130.00"
+    assert reports.special_assets(book, FEB)["sections"][0]["plan"]["gap"] == "130.00"
     request = dict(
         year="2030",
         paid="110",
@@ -185,11 +186,11 @@ def test_education_stages_fund_once_and_preserve_old_goal(book, vault):
     with vault.change():
         book.put("education", plan, key="plan")
         book.put("settings", dict(goal=goal), key="app")
-    result = reports.special_assets(book, FEB)["plan"]
+    result = reports.special_assets(book, FEB)["sections"][0]["plan"]
     assert goal == "250" and result["growth"] == "15.00"
     assert [r["funded"] for r in result["stages"]] == ["100.00", "20.00"]
     assert targets.progress(book, None)["gap"] is None
-    assert L.valuation(book, FEB, "family")["net"] == "200.00"
+    assert L.valuation(book, FEB, "family")["net"] == "120.00"
     with pytest.raises(Issue):
         targets.education(request, "50")
     with pytest.raises(Issue):
@@ -200,7 +201,7 @@ def test_store_income_never_adds_cash(book, vault):
     with vault.change():
         p = add(book, "门店", "门店权益", value=120, cost=100, equity=20)
         L.position(book, dict(id=p["id"], dividends="10", capitalBack="15", dividendOn=JAN))
-    row = reports.special_assets(book, FEB)["stores"][0]
+    row = reports.special_assets(book, FEB)["sections"][2]["lines"][0]
     assert (row["remaining"], row["returnAmount"], row["returnRate"]) == ("85", "45", "45")
     assert L.valuation(book, FEB)["cash"] == "0.00"
     assert L.valuation(book, FEB)["net"] == "120.00"

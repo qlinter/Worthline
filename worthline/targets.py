@@ -2,7 +2,8 @@
 
 from decimal import Decimal as D
 
-from .common import ZERO, check, dec, money, num, string
+from . import specials
+from .common import ZERO, check, day, dec, money, num, stamp, string
 
 
 def year(value):
@@ -43,9 +44,17 @@ def education(data, goal):
     ), goal or (dec(total) if total else "")
 
 
-def progress(book, total):
-    plan = book.get("education", "plan", dict(year="", paid="", spent="0", stages=[], auto=False))
-    goal = book.get("settings", "app", {}).get("goal", "")
+def progress(book, total, section="education"):
+    plan = book.get(
+        "education",
+        "plan" if section == "education" else section,
+        dict(year="", paid="", spent="0", stages=[], auto=False),
+    )
+    goal = (
+        book.get("settings", "app", {}).get("goal", "")
+        if section == "education"
+        else plan.get("goal", "")
+    )
     current = D(total) if total is not None else None
     gap = money(max(ZERO, D(goal) - current)) if goal and current is not None else None
     growth = (
@@ -61,10 +70,61 @@ def progress(book, total):
             funded = min(max(remaining, ZERO), D(stage["amount"]))
             remaining -= funded
         rows.append({**stage, "funded": money(funded) if funded is not None else None})
-    return {**plan, "gap": gap, "growth": growth, "stages": rows}
+    return {**plan, "goal": goal, "gap": gap, "growth": growth, "stages": rows}
 
 
-def store(p):
+def accumulate(p, entries):
+    totals = {k: D(p.get(k, "0")) for k in ("cost", "capitalBack", "dividends")}
+    last = p.get("dividendOn", "")
+    for row in sorted(entries, key=lambda r: (r["on"], r["field"] != "cost")):
+        totals[row["field"]] += D(row["amount"])
+        check(totals["capitalBack"] <= totals["cost"], row["on"] + " 的已收回本金超过当时累计投入")
+        if row["field"] == "dividends":
+            last = max(last, row["on"])
+    check(totals["capitalBack"] <= totals["cost"], "已收回本金不能超过累计投入")
+    return {**{k: dec(v) for k, v in totals.items()}, "dividendOn": last}
+
+
+def record_return(book, data):
+    section = specials.require(book, data.get("section", "stores"), "returns")
+    p = book.require("position", data["position"])
+    check(
+        not p.get("closed") and (p.get("categoryKey") or p["category"]) in section["categories"],
+        "该账户已不在本专项内",
+    )
+    key = data.get("id")
+    if key:
+        check(book.require("return_entry", key)["position"] == p["id"], "明细所属账户不一致")
+    if data.get("remove") is True:
+        check(key, "请选择明细")
+        book.remove("return_entry", key)
+    else:
+        field = data.get("field")
+        check(field in ("cost", "capitalBack", "dividends"), "请选择投入或回收类型")
+        amount = num(data.get("amount"), positive=True, label="金额")
+        row = book.put(
+            "return_entry",
+            dict(
+                position=p["id"],
+                on=day(data["on"]),
+                amount=dec(amount),
+                field=field,
+                note=string(data.get("note", ""), "备注", 200, True),
+                updated=stamp(),
+            ),
+            key=key,
+        )
+        key = row["id"]
+    accumulate(p, [r for r in book.all("return_entry") if r["position"] == p["id"]])
+    return {"id": key}
+
+
+def store(p, entries=()):
+    p = {
+        **p,
+        **accumulate(p, entries),
+        "entries": sorted(entries, key=lambda r: (r["on"], r["updated"]), reverse=True),
+    }
     cost = D(p["cost"])
     back = D(p.get("capitalBack", "0"))
     paid = D(p.get("dividends", "0"))
@@ -72,6 +132,8 @@ def store(p):
     return {
         **p,
         "remaining": dec(cost - back),
+        "collected": dec(back + paid),
+        "recoveryRate": dec(back * 100 / cost) if cost else None,
         "returnAmount": dec(gain) if cost else None,
         "returnRate": dec(gain * 100 / cost) if cost else None,
     }

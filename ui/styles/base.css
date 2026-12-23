@@ -571,15 +571,26 @@ textarea {
   height: 100%;
   opacity: 0;
 }
-.switcher > svg,
-.side nav i {
+.switcher > svg {
   margin-left: auto;
 }
+.switcher > div {
+  min-width: 0;
+}
+.switcher strong,
+.bookTitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
 .switcher strong {
+  display: block;
   font-size: 14px;
 }
 .bookIcon {
   display: grid;
+  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -636,65 +647,70 @@ textarea {
   color: var(--rail-accent);
 }
 
-.side nav button.active i {
-  background: #fff;
-}
-.side nav i {
-  border-radius: 20px;
-  background: var(--rail-accent);
-  color: #101f3c;
-  font-size: 11px;
-  line-height: 18px;
-  font-style: normal;
-  padding: 0 6px;
-}
 .sideAppearance {
   margin-top: auto;
   border-top: 1px solid #ffffff1f;
   padding-top: 10px;
 }
-.sideHelp {
-  justify-content: flex-start;
-}
-.sideHelp,
-.profileSwitch {
+.sideAppearance > :is(button, .themePicker),
+.sideBottom .secure {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
   width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
   border-radius: 8px;
-  padding: 9px 6px;
   gap: 11px;
   color: #d5e1f5;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
 }
-.sideHelp > svg,
-.profileSwitch > svg {
+.sideAppearance > :is(button, .themePicker) > svg,
+.sideBottom .secure > svg {
   color: var(--rail-accent);
-  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
-.profileSwitch > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.sideAppearance > :is(button, .themePicker) > span,
+.secure strong {
+  flex: none;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.sideAppearance > button:hover,
+.sideBottom .secure:hover {
+  background: #ffffff12;
+  color: white;
 }
 .profileSwitch > small {
-  color: var(--rail-accent);
   margin-left: auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
   white-space: nowrap;
 }
+.sideBottom .secure > svg {
+  align-self: flex-start;
+  margin-top: 1.5px;
+}
+.sideBottom .secure {
+  width: auto;
+  padding-right: 0;
+}
+
 .sideBottom {
   gap: 4px;
   padding-top: 4px;
   justify-content: space-between;
 }
-.secure {
-  text-align: left;
-  font-size: 13px;
-  border-radius: 8px;
-  padding: 6px 5px;
-}
 .secure small {
-  margin-top: 3px;
+  margin-top: 0;
   font-size: 11px;
 }
 .side .icon {
@@ -705,7 +721,7 @@ textarea {
   min-width: 35px;
   gap: 5px;
   padding: 0 5px;
-  font-size: 13px;
+  font-size: 14px;
   white-space: nowrap;
 }
 .side button:focus-visible {
@@ -839,6 +855,7 @@ textarea {
   }
   .collapsed .brand > span,
   .collapsed .switcher > :is(div, svg),
+  .collapsed .manageBooks span,
   .collapsed .sideHelp span,
   .collapsed .profileSwitch > :is(span, small),
   .collapsed .secure > div,
@@ -847,18 +864,17 @@ textarea {
     display: none;
   }
   .collapsed .switcher,
-  .collapsed .sideHelp,
-  .collapsed .profileSwitch,
+  .collapsed .sideAppearance > :is(button, .themePicker),
+  .collapsed .sideBottom .secure,
   .collapsed .side nav button {
     justify-content: center;
     padding: 0;
     min-height: 46px;
   }
 
-  .collapsed .side nav i {
-    position: absolute;
-    top: -4px;
-    right: -4px;
+  .collapsed .sideBottom .secure > svg {
+    align-self: center;
+    margin-top: 0;
   }
   .collapsed .sideBottom {
     flex-direction: column;
@@ -901,6 +917,10 @@ textarea {
   }
   .side nav button {
     min-height: 38px;
+  }
+  .sideAppearance > :is(button, .themePicker) {
+    min-height: 34px;
+    padding-block: 4px;
   }
   .sideAppearance {
     padding-top: 6px;

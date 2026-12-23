@@ -328,7 +328,7 @@ export function Restore({
           <>
             <Note>
               校验通过，含 {result.counts.position || 0} 个账户，{result.counts.change || 0} 笔重大资产变动，
-              {result.counts.card_budget || 0} 个月的球星卡预算与消费，
+              {result.counts.card_budget || 0} 条专项预算记录，
               {!!result.counts.event && `${result.counts.event} 笔旧版流水，`}
               {result.counts.snapshot || 0} 份报表，{result.counts.evidence || 0} 份附件。
             </Note>
@@ -344,7 +344,7 @@ export function Restore({
             {result.reports.map((r) => (
               <div className="pair" key={r.id}>
                 <span>
-                  {r.on} · {scopes[r.scope]} v{r.version}
+                  {r.on} · {r.bookNames?.[r.scope] || scopes[r.scope]} v{r.version}
                 </span>
                 <b>{cash(r.net)}</b>
               </div>

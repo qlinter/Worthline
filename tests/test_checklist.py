@@ -121,8 +121,7 @@ def test_out_of_scope_and_empty_requests(book, vault):
     assert len(book.all("observation")) == 1
 
 
-def test_monthly_reports_share_one_observation_and_keep_prior_versions(book, vault):
-    early = "2025-02-14"
+def test_monthly_reports_share_one_observation_and_only_close_once(book, vault):
     with vault.change():
         shared = account(book, "部分划拨", share="40")
         edu = account(book, "独立教育基金", book="edu", amount=15)
@@ -132,8 +131,8 @@ def test_monthly_reports_share_one_observation_and_keep_prior_versions(book, vau
             book,
             dict(on=FEB, scope="main", kind="point", items={shared: {"mode": "actual", "value": "111"}}),
         )
-        checklist.save(book, dict(on=early, items={shared: "200"}), draft=True)
-    data = dict(rev=book.rev, on=early, items={shared: "200", debt: "0"})
+        checklist.save(book, dict(on=FEB, items={shared: "200"}), draft=True)
+    data = dict(rev=book.rev, on=FEB, items={shared: "200", debt: "0"})
     old = book.all("observation")
     preview = checklist.preview(book, data, {})
     assert {t["scope"]: t["net"] for t in preview["totals"]} == {
@@ -142,14 +141,14 @@ def test_monthly_reports_share_one_observation_and_keep_prior_versions(book, vau
         "family": "615.00",
     }
     assert book.all("observation") == old and not book.all("snapshot")
-    assert checklist.packet(book, early)["saved"]
+    assert checklist.packet(book, FEB)["saved"]
     with vault.change():
         ids = checklist.reconcile(book, {**data, "confirm": True}, {})["reports"]
     assert len(book.all("observation")) == len(old) + 4
-    assert checklist.progress(book, early) == {"count": 4, "checked": 4, "drafts": []}
+    assert checklist.progress(book, FEB) == {"count": 4, "checked": 4, "drafts": []}
     assert reports.get_draft(book, "main", FEB, "point")["items"][shared]["value"] == "111"
     first = book.require("snapshot", ids["family"])
-    assert first["on"] == early and first["period"] == reports.period_key("family", FEB, "month")
+    assert first["on"] == FEB and first["period"] == reports.period_key("family", FEB, "month")
     assert first["net"] == "615.00" and first["version"] == 1
     assert {r["position"]: r["delta"] for r in first["diff"]} == {
         shared: "100",
@@ -158,16 +157,13 @@ def test_monthly_reports_share_one_observation_and_keep_prior_versions(book, vau
         card: "0",
     }
     assert not book.all("card_budget") and not book.all("change")
-    with vault.change():
-        revised = checklist.reconcile(book, dict(on=FEB, items={shared: "250"}, confirm=True), {})
-    for scope, key in revised["reports"].items():
-        snap = book.require("snapshot", key)
-        assert snap["version"] == 2 and snap["previous"] == ids[scope]
+    with pytest.raises(Issue, match="该月已完成"), vault.change():
+        checklist.reconcile(book, dict(on=FEB, items={shared: "250"}, confirm=True), {})
+    with pytest.raises(Issue, match="月末"):
+        checklist.preview(book, dict(rev=book.rev, on="2025-02-14", items={}), {})
     assert book.require("snapshot", ids["family"]) == first
     assert sum(s["current"] for s in reports.catalog(book)) == 3
-    with pytest.raises(Issue, match="更新的月报"):
-        checklist.preview(book, {**data, "rev": book.rev}, {})
-    assert ledger.valuation(book, FEB, "family")["net"] == "665.00"
+    assert ledger.valuation(book, FEB, "family")["net"] == "615.00"
 
 
 def test_monthly_missing_and_delayed_quotes_do_not_partially_post(book, vault):
@@ -177,8 +173,12 @@ def test_monthly_missing_and_delayed_quotes_do_not_partially_post(book, vault):
         checklist.save(book, dict(on=FEB, items={pid: "250"}), draft=True)
     data = dict(on=FEB, rev=book.rev, items={pid: "250"}, confirm=True)
     view = checklist.preview(book, data, {})
-    assert view["pending"] == 1 and view["missing"] == ["USD"]
-    assert {v["scope"]: v["net"] for v in view["totals"]} == {"main": None, "edu": "100.00"}
+    assert view["missing"] == ["USD"]
+    assert {v["scope"]: v["net"] for v in view["totals"]} == {
+        "main": None,
+        "edu": "100.00",
+        "family": None,
+    }
     stale = {"USD": {"price": "7.2", "stale": True}}
     for prices, message in [({}, "报价"), (stale, "延迟")]:
         with pytest.raises(Issue, match=message), vault.change():
@@ -189,7 +189,7 @@ def test_monthly_missing_and_delayed_quotes_do_not_partially_post(book, vault):
         checklist.reconcile(book, {**data, "acceptedStale": ["HKD"]}, stale)
     with vault.change():
         ids = checklist.reconcile(book, {**data, "acceptedStale": ["USD"]}, stale)["reports"]
-    assert set(ids) == {"main", "edu"}
+    assert set(ids) == {"main", "edu", "family"}
     assert book.require("snapshot", ids["main"])["net"] == "1800.00"
     assert "USD" in book.require("snapshot", ids["main"])["note"]
 

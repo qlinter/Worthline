@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { download } from './api'
 import { Actions, Dialog, Note, Tabs, useBook, useTask } from './shared'
 
-type ExportProps = { budget: true; close: () => void } | { budget?: false; id?: string }
+type ExportProps =
+  { budget: true; section: string; name: string; close: () => void } | { budget?: false; id?: string }
 
 export function ExportDialog(props: ExportProps) {
   const { scope, open, msg } = useBook()
@@ -10,13 +11,13 @@ export function ExportDialog(props: ExportProps) {
   const [format, setFormat] = useState('xlsx')
   const [full, setFull] = useState(false)
   const close = props.budget ? props.close : () => open(null)
-  const title = props.budget ? '导出球星卡预算与消费' : props.id ? '导出确认版本' : '导出当前估值'
+  const title = props.budget ? '导出' + props.name + '预算与消费' : props.id ? '导出确认版本' : '导出当前估值'
   return (
     <Dialog title={title} close={close}>
       <form
         className="stack"
         onSubmit={task.submit(async () => {
-          if (props.budget) await download('card-budget/export', { full })
+          if (props.budget) await download('card-budget/export', { full, section: props.section })
           else await download('export', { format, full, scope, snapshot: props.id })
           close()
           msg(props.budget ? '预算与消费文件已生成' : '文件已生成')

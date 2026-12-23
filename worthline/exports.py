@@ -68,7 +68,13 @@ def csv_bytes(rows):
 
 
 def workbook(
-    tables, *, template=None, categories=CATEGORIES, purposes=BUILTINS["use"], custodies=CUSTODIES
+    tables,
+    *,
+    template=None,
+    categories=CATEGORIES,
+    purposes=BUILTINS["use"],
+    custodies=CUSTODIES,
+    owners=(SCOPES["main"], SCOPES["edu"]),
 ):
     wb = Workbook()
     wb.remove(wb.active)
@@ -90,13 +96,13 @@ def workbook(
         ws.freeze_panes = "B2"
         ws.auto_filter.ref = ws.dimensions
     if template:
-        _format_template(wb, template, categories, purposes, custodies)
+        _format_template(wb, template, categories, purposes, custodies, owners)
     data = BytesIO()
     wb.save(data)
     return data.getvalue()
 
 
-def _format_template(wb, name, categories, purposes, custodies):
+def _format_template(wb, name, categories, purposes, custodies, owners):
     ws = wb[name]
     current = name == CURRENT_SHEET
     wb["填写说明"].column_dimensions["B"].width = 99 if current else 104
@@ -112,6 +118,7 @@ def _format_template(wb, name, categories, purposes, custodies):
         return
 
     custom = {
+        "E": ((SCOPES["main"], SCOPES["edu"]), "W", "WorthlineBooks"),
         "B": (CATEGORIES, "Z", "WorthlineCategories"),
         "H": (BUILTINS["use"], "Y", "WorthlinePurposes"),
         "N": (CUSTODIES, "X", "WorthlineCustodies"),
@@ -119,7 +126,7 @@ def _format_template(wb, name, categories, purposes, custodies):
     for c, choices in (
         ("B", categories),
         ("C", UNITS),
-        ("E", (SCOPES["main"], SCOPES["edu"])),
+        ("E", owners),
         ("G", REGIONS),
         ("H", purposes),
         ("N", custodies),
@@ -190,6 +197,12 @@ def card_budget_tables(summary, *, masked):
 def tables(view, events, masked, *, changes=()):
     rows = [COLS + ("折合人民币", "原核对日", "取价依据", "来源", "版本", "计入方式", "实数依据")]
     names = {}
+    labels = view.get("bookNames", SCOPES)
+
+    def book_name(key):
+        if masked:
+            return SCOPES.get(key, "其他账本")
+        return labels.get(key, SCOPES.get(key, "已删除账本"))
 
     def private(v):
         return "••••" if masked else v
@@ -205,7 +218,7 @@ def tables(view, events, masked, *, changes=()):
                 p["category"] if masked else p.get("categoryLabel", p["category"]),
                 p["unit"],
                 private(p["value"]),
-                SCOPES[p["book"]],
+                book_name(p["book"]),
                 private(p["institution"]),
                 region_name(p["region"]),
                 normalize_use(p)["use"] if masked else p.get("useLabel", normalize_use(p)["use"]),
@@ -226,14 +239,18 @@ def tables(view, events, masked, *, changes=()):
                 view.get("version", "当前估值"),
                 "在途"
                 if p.get("transit")
-                else ("教育基金份额" if view["scope"] == "edu" and p["book"] == "main" else "完整持仓"),
+                else (
+                    book_name("edu") + "份额"
+                    if view["scope"] == "edu" and p["book"] != "edu"
+                    else "完整持仓"
+                ),
                 private(p.get("basis", "")),
             ]
         )
     facts = [["范围", "日期", "总资产", "总负债", "净资产", "自由现金", "缺价", "延迟", "版本", "说明"]]
     facts.append(
         [
-            SCOPES[view["scope"]],
+            book_name(view["scope"]),
             view["on"],
             *[private(view[k]) for k in ("assets", "debts", "net", "cash")],
             "、".join(view["missing"]),
@@ -283,12 +300,14 @@ def tables(view, events, masked, *, changes=()):
         for row in changes:
             if row.get("void") or row["on"] > view["on"]:
                 continue
+            if view["scope"] == "family" and row["book"] not in view.get("members", SCOPES):
+                continue
             if view["scope"] != "family" and row["book"] != view["scope"]:
                 continue
             journal.append(
                 [
                     row["on"],
-                    SCOPES[row["book"]],
+                    book_name(row["book"]),
                     row["type"],
                     row["direction"],
                     private(row["amount"]),

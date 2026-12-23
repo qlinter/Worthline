@@ -24,14 +24,14 @@ def create(http):
     return sign_in(http, USER, PW)
 
 
-def put(http):
+def put(http, on=None):
     data = {
         "rev": 0,
         "name": "SECRET-SYNTHETIC",
         "value": "1357902468.13",
         "category": "活期",
         "unit": "CNY",
-        "on": today(),
+        "on": on or today(),
     }
     return http.post("/api/mutate/position", json=data)
 
@@ -236,13 +236,13 @@ def test_card_budget_auth_overwrite_delete_conflict_and_backup(http):
     assert http.post(endpoint, json=data).status_code == 401
     assert http.post(export, json={}).status_code == 401
     create(http)
-    assert not http.get("/api/special").json()["budget"]["rows"]
+    assert not http.get("/api/special").json()["sections"][1]["budget"]["rows"]
     assert http.post(endpoint, json=data).json()["rev"] == 1
     assert http.post(endpoint, json={**data, "spent": "0"}).status_code == 409
     assert http.post(endpoint, json={**data, "rev": 1, "spent": "920.12"}).json()["rev"] == 2
-    result = http.get("/api/special").json()
+    result = http.get("/api/special").json()["sections"][1]
     assert result["budget"]["totalOver"] == "500.00"
-    assert result["cardTotal"] == "0.00" and "reservedTotal" not in result
+    assert result["total"] == "0.00" and "reservedTotal" not in result
     assert result["budget"]["complete"] == 1
     assert http.get("/api/state").json()["current"]["net"] == "0.00"
     assert http.post(export, json={}).content.startswith(b"PK")
@@ -250,13 +250,13 @@ def test_card_budget_auth_overwrite_delete_conflict_and_backup(http):
     assert b"only cards" not in blob
     delete = dict(rev=2, month=data["month"], confirm=True)
     assert http.post(endpoint + "_remove", json=delete).status_code == 200
-    assert not http.get("/api/special").json()["budget"]["rows"]
+    assert not http.get("/api/special").json()["sections"][1]["budget"]["rows"]
     restore = http.post(
         "/api/restore",
         content=json.dumps({"username": USER, "password": PW, "confirm": "恢复"}).encode() + b"\n" + blob,
     )
     http.headers.update({"Authorization": "Bearer " + restore.json()["token"]})
-    assert http.get("/api/special").json()["budget"] == result["budget"]
+    assert http.get("/api/special").json()["sections"][1]["budget"] == result["budget"]
 
 
 def test_estimates_follow_backdated_balances_but_not_card_spending_or_frozen_history(http):
@@ -404,8 +404,8 @@ def test_t08_t12_task_scheduler_and_isolation(tmp_path, monkeypatch):
 
 def test_monthly_confirmation_binds_preview_to_values_revision_and_day(http, tmp_path):
     create(http)
-    pid = put(http).json()["id"]
-    data = {"on": today(), "rev": 1, "items": {pid: "123.125"}}
+    pid = put(http, "2025-01-01").json()["id"]
+    data = {"on": "2025-01-31", "rev": 1, "items": {pid: "123.125"}}
     path = tmp_path / "worthline.wlv"
     before = path.read_bytes()
     preview = http.post("/api/monthly-preview", json=data).json()
@@ -426,7 +426,7 @@ def test_monthly_confirmation_binds_preview_to_values_revision_and_day(http, tmp
     assert http.post("/api/monthly-preview", json=data).status_code == 409
     entries = http.get("/api/position/" + pid).json()["history"]
     assert len(entries) == 2
-    repeat = {"on": today(), "rev": 2, "items": {}}
-    pin = http.post("/api/monthly-preview", json=repeat).json()["pin"]
-    assert http.post(url, json={**repeat, "pin": pin, "confirm": True}).status_code == 200
+    repeat = {"on": data["on"], "rev": 2, "items": {}}
+    assert http.post("/api/monthly-preview", json=repeat).status_code == 409
+    assert http.post("/api/monthly-preview", json={**repeat, "on": "2025-02-15"}).status_code == 422
     assert http.get("/api/position/" + pid).json()["history"] == entries

@@ -1,7 +1,7 @@
 import { RuleHint } from './Help'
 import { useId, useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
-import { Actions, debts, Dialog, Field, Note, scopes, Select, Tabs, useBook, useTask } from './shared'
+import { Actions, debts, Dialog, Field, Note, Select, Tabs, useBook, useTask } from './shared'
 import type { Position } from './types'
 
 const titles = { category: '分类', custody: '托管方式', use: '资金用途' }
@@ -60,6 +60,12 @@ function OptionEditor({
 
   const affected = key ? state.positions.filter((p) => selectedKey(p, kind) === key) : []
   const count = affected.length
+  const canLink = kind === 'category' && !debts.includes(base) && !!state.specialLinks.length
+  const linked = state.specialLinks.filter((row) => row.categories.includes(key))
+  const [selection, setSelection] = useState<string[]>()
+  const selectedIds = selection ?? linked.map((r) => r.id)
+  const linksChanged =
+    canLink && (linked.length !== selectedIds.length || linked.some((row) => !selectedIds.includes(row.id)))
   const compatible = Object.entries(options).filter(
     ([id, opt]) =>
       id !== key &&
@@ -76,13 +82,23 @@ function OptionEditor({
   function selectItem(id: string) {
     task.fail('')
     select(id)
+    setSelection(undefined)
     rename(options[id]?.name || '')
     choose(options[id]?.base || defaultBase)
   }
   async function save(remove = false) {
     const result = await mutate(
       kind,
-      { key, name, base, remove, count, target, targetName },
+      {
+        key,
+        name,
+        base,
+        remove,
+        count,
+        target,
+        targetName,
+        ...(linksChanged && !remove ? { specials: selectedIds } : {}),
+      },
       remove ? (count ? '已转移 ' + count + ' 个账户并删除' + title : title + '已删除') : title + '已保存',
     )
     if (!key || (remove && key === selected)) applied?.(result.id || '', base)
@@ -101,6 +117,12 @@ function OptionEditor({
               确认删除「{options[key]?.name}」？
               {count ? '涉及 ' + count + ' 个账户，余额和已确认月报不变。' : '没有关联账户。'}
             </Note>
+            {kind === 'category' && !!linked.length && (
+              <small>
+                相关专项「{linked.map((r) => r.name).join('、')}」
+                {count ? '将改为汇总接收分类下的所有账户。' : '将移除此分类。'}
+              </small>
+            )}
             {count > 0 && (
               <>
                 <details>
@@ -110,7 +132,7 @@ function OptionEditor({
                       <div key={p.id} className="pair">
                         <span>{p.name}</span>
                         <small>
-                          {scopes[p.book]} · {p.unit}
+                          {state.bookNames[p.book]} · {p.unit}
                           {p.closed ? ' · 已关闭' : ''}
                         </small>
                       </div>
@@ -218,26 +240,49 @@ function OptionEditor({
               </div>
             )}
             {kind === 'category' && rule === '其他资产' && (
-              <Field label="专项功能">
+              <Field label="账户类型">
                 <Select
                   disabled={!!key}
                   value={base}
                   values={{
-                    其他资产: '无',
+                    其他资产: '通用',
                     证券基金: '证券基金',
                     crypto: 'crypto',
-                    门店权益: '门店权益',
-                    球星卡: '球星卡',
+                    门店权益: '权益投资',
+                    球星卡: '收藏品',
                   }}
                   onChange={choose}
                 />
               </Field>
             )}
+            {canLink && (
+              <div className="wide stack compact">
+                <h3>关联专项</h3>
+                <div className="categoryChoices">
+                  {state.specialLinks.map((row) => (
+                    <label key={row.id} className="check">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(row.id)}
+                        onChange={(e) =>
+                          setSelection(
+                            e.target.checked
+                              ? [...selectedIds, row.id]
+                              : selectedIds.filter((id) => id !== row.id),
+                          )
+                        }
+                      />
+                      <span>{row.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           {task.alert}
           <Actions
             label={(key ? '保存' : '添加') + title}
-            disabled={task.pending || !name.trim() || name.trim() === options[key]?.name}
+            disabled={task.pending || !name.trim() || (!linksChanged && name.trim() === options[key]?.name)}
             cancel={dismiss}
           >
             {key && (

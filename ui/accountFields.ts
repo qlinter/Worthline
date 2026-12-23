@@ -22,7 +22,7 @@ export function purposeFields(
 ) {
   let share = current.share ?? '0'
   if (current.use !== base) {
-    if (base === scopes.edu && current.book === 'main') share = '100'
+    if (base === scopes.edu && current.book !== 'edu') share = '100'
     else if (current.use === scopes.edu) share = '0'
   }
   return { use: base, useKey: id === base ? '' : id, share }

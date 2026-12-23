@@ -19,7 +19,6 @@ import {
   tone,
   quoted,
   monthEnd,
-  checklistDate,
   scopes,
 } from './shared'
 import type { Delta, Report, Snapshot } from './types'
@@ -105,7 +104,7 @@ export function Changes({ delta }: { delta: Delta }) {
   )
 }
 export function History() {
-  const { state, scope, open, go } = useBook()
+  const { state, scope, open } = useBook()
   const list = state.reports.filter((s) => s.scope === scope),
     current = list.filter((s) => s.current)
   const [start, a] = useState(current[1]?.id || ''),
@@ -146,14 +145,7 @@ export function History() {
             <Trend points={points} onSelect={(p) => p.id && open({ type: 'snapshot', id: p.id })} />
           </div>
         ) : (
-          <Empty
-            title={points.length ? '下次对账后即可查看趋势' : '完成两次对账后即可查看趋势'}
-            action={
-              <button className="btn" onClick={() => go('checklist')}>
-                月度对账
-              </button>
-            }
-          />
+          <Empty title="暂无足够的历史数据" />
         )}
       </Panel>
       {month && (
@@ -271,7 +263,8 @@ function PrintReport({ report: r, masked }: { report: Snapshot; masked: boolean 
         <div>
           <b>Worthline</b>
           <h1>
-            {scopes[r.scope]} · {reportLabel(r)}
+            {(masked ? scopes[r.scope] : r.bookNames?.[r.scope] || scopes[r.scope]) || '其他账本'} ·{' '}
+            {reportLabel(r)}
           </h1>
         </div>
         <div>
@@ -365,7 +358,7 @@ function PrintReport({ report: r, masked }: { report: Snapshot; masked: boolean 
   )
 }
 export function SnapshotDialog({ id }: { id: string }) {
-  const { open, go, state } = useBook()
+  const { open } = useBook()
   const { data: snap, error: err } = useResource<Snapshot>('snapshot/' + id)
   const [tab, select] = useState('lines')
   const [masked, mask] = useState(true)
@@ -373,7 +366,9 @@ export function SnapshotDialog({ id }: { id: string }) {
     <Dialog
       large
       title={snap ? reportLabel(snap) : '已确认报表'}
-      desc={snap ? scopes[snap.scope] + ' · 确认于 ' + time(snap.created) : ''}
+      desc={
+        snap ? (snap.bookNames?.[snap.scope] || scopes[snap.scope]) + ' · 确认于 ' + time(snap.created) : ''
+      }
     >
       {err ? (
         <Note warn>{err}</Note>
@@ -462,14 +457,6 @@ export function SnapshotDialog({ id }: { id: string }) {
             </div>
           )}
           <div className="actions noPrint">
-            {snap.kind === 'month' && (
-              <button
-                className="link"
-                onClick={() => go('checklist', checklistDate(snap.on.slice(0, 7), state.today))}
-              >
-                重新对账
-              </button>
-            )}
             <span className="grow" />
             <label className="check">
               <input type="checkbox" checked={masked} onChange={(e) => mask(e.target.checked)} />

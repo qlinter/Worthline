@@ -1,4 +1,15 @@
-export type Scope = 'main' | 'edu' | 'family'
+export type Scope = string
+export type Book = {
+  id: string
+  name: string
+  included: boolean
+  removed: boolean
+  accounts: number
+  entries: number
+  plans: number
+  allocated: number
+}
+export type BookNames = Record<string, string>
 export const pageTitles = {
   overview: '财务总览',
   accounts: '账户与资产',
@@ -19,7 +30,8 @@ export type Modal =
   | { type: 'event'; entry?: Change; seed?: Omit<Change, 'id'> }
   | { type: 'plans' }
   | { type: 'payment' }
-  | { type: 'goals' }
+  | { type: 'books' }
+  | { type: 'special'; id?: string }
   | { type: 'price'; symbol?: string; date?: string; quote?: Quote }
   | { type: 'backup' }
   | { type: 'restore' }
@@ -64,7 +76,6 @@ export type Position = {
   source: string
   closed?: string
   origin?: string
-  pendingOwner?: boolean
 }
 export type Line = Position & {
   checked: string
@@ -111,7 +122,7 @@ export type View = {
   debts: string
   cash: string
   allCash: string
-  pendingOwners: string[]
+  bookNames?: BookNames
   net: string
   count: number
   checked: number
@@ -120,7 +131,7 @@ export type Direction = '增加' | '减少' | '内部调整'
 export type Change = {
   id: string
   on: string
-  book: 'main' | 'edu'
+  book: Scope
   type: string
   direction: Direction
   amount: string
@@ -156,6 +167,7 @@ export type Entry = {
   included: boolean
 }
 export type Report = {
+  bookNames?: BookNames
   id: string
   on: string
   scope: Scope
@@ -204,7 +216,15 @@ export type Market = {
   minute: boolean
   sources: { id: string; received: string; on: string; notes: string[]; count: number }[]
 }
-export type Plan = { id: string; name: string; amount: string; due: string; income: boolean; done: boolean }
+export type Plan = {
+  id: string
+  book?: string
+  name: string
+  amount: string
+  due: string
+  income: boolean
+  done: boolean
+}
 export type Liquidity = {
   days: number
   initial: string
@@ -275,6 +295,13 @@ export type Analysis = {
   tree: { order: string[]; expanded: string[]; hideZero: boolean }
 }
 export type State = {
+  books: Book[]
+  owners: BookNames
+  scopes: BookNames
+  bookNames: BookNames
+  members: string[]
+  specialLinks: { id: string; name: string; kind: string; categories: string[] }[]
+  withReturns: string[]
   analysis: Analysis
   version: string
   today: string

@@ -338,10 +338,9 @@ export function Insights() {
   const v = state.current
   return (
     <div className="stack insightPage">
-      {(!!v.missing.length || !!v.stale.length || !!v.pendingOwners.length) && (
+      {(!!v.missing.length || !!v.stale.length) && (
         <Note warn>
           {!!v.missing.length && '缺价项未纳入分布。'} {!!v.stale.length && '部分报价延迟。'}{' '}
-          {!!v.pendingOwners.length && '存在待核归属，金额仅供试算。'}
         </Note>
       )}
       <Valuation settings={() => set(true)} />

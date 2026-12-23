@@ -173,7 +173,7 @@ def test_t07_debt_and_plans(book):
     assert len(R.liquidity(v, book.all("plan"))["unknown"]) == 2
 
 
-def test_t06_pending_education_and_available_cash(vault, book):
+def test_t06_legacy_pending_flag_never_blocks_combined_reports(vault, book):
     with vault.change():
         create(book, "可用", 500, share="20")
         key = L.manage_option(book, "use", dict(name="出游", base="reserved"))
@@ -181,12 +181,10 @@ def test_t06_pending_education_and_available_cash(vault, book):
         create(book, "受限", 20, use="受限")
         p = create(book, "教育基金", 100, book="edu", pendingOwner=True)
     view = L.valuation(book, JAN, "family")
-    assert (view["cash"], view["allCash"], view["pendingOwners"]) == ("400.00", "680.00", [p["id"]])
+    assert (view["cash"], view["allCash"], view["pendingOwners"]) == ("400.00", "680.00", [])
     assert L.valuation(book, JAN, "edu")["allCash"] == "200.00"
-    with pytest.raises(Issue, match="教育基金归属"), vault.change():
-        R.freeze(book, review(book, JAN, "family"))
     with vault.change():
-        L.position(book, {**p, "pendingOwner": False})
+        book.put("position", {**p, "pendingOwner": True})
         snapshot = R.freeze(book, review(book, JAN, "family"))
     assert not snapshot["pendingOwners"] and snapshot["net"] == "700.00"
 

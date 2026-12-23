@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from decimal import Decimal as D
 
+from . import books, specials, targets
 from .accounts import (
-    BOOKS,
     BUILTINS,
     CATEGORIES,
     CUSTODIES,
@@ -61,6 +61,16 @@ def option_list(book, kind):
             options.pop(item["id"], None)
         else:
             options[item["id"]] = {"name": item["name"], "base": item["base"]}
+    if kind == "use":
+        allocation = books.names(book, owners=True).get("edu")
+        if not allocation:
+            return {key: opt for key, opt in options.items() if opt["base"] != "教育基金"}
+        if (
+            "教育基金" in options
+            and not book.get("use", "教育基金")
+            and allocation.casefold() not in {v["name"].casefold() for v in options.values()}
+        ):
+            options["教育基金"]["name"] = allocation
     return options
 
 
@@ -69,11 +79,14 @@ def option_catalogs(book):
 
 
 def account_options(book):
+    rules = rule_names(book)
+    if "edu" not in books.names(book, owners=True):
+        rules["use"].pop("教育基金")
     return {
         "categories": CATEGORIES,
         "ruleDefaults": RULES,
         "categoryRules": DEFAULT_RULE,
-        "ruleNames": rule_names(book),
+        "ruleNames": rules,
         "uses": BUILTINS["use"],
         "custodies": CUSTODIES,
         "units": UNITS,
@@ -183,6 +196,8 @@ def manage_option(book, kind, data):
             for pos in affected:
                 book.put("position", {**pos, **updates, "changed": stamp()})
                 book.put("metadata_history", {"before": pos, "at": stamp(), "position": pos["id"]})
+        if kind == "category":
+            specials.reassign(book, key, target)
         if key in builtins:
             book.put(kind, {"name": key, "base": options[key]["base"], "removed": True}, key=key)
         else:
@@ -193,6 +208,8 @@ def manage_option(book, kind, data):
         base = ""
     else:
         check(base in (tuple(RULES["use"]) if kind == "use" else builtins), "请选择计算规则")
+    if kind == "use" and base == "教育基金":
+        check("edu" in books.names(book, owners=True), "请先恢复划拨账本")
     name = string(data.get("name"), title + "名称", 16)
     check(
         name.isprintable() and not name.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")),
@@ -206,7 +223,12 @@ def manage_option(book, kind, data):
         and all(k == key or item["name"].casefold() != name.casefold() for k, item in options.items()),
         title + "名称已存在",
     )
-    return book.put(kind, {"base": base, "name": name}, key=key or uid())["id"]
+    key = key or uid()
+    if kind == "category" and "specials" in data:
+        check(base not in DEBT, "负债分类不参与专项资产归集")
+        specials.set_category(book, key, data["specials"])
+    book.put(kind, {"base": base, "name": name}, key=key)
+    return key
 
 
 def labeled(p, catalogs):
@@ -267,7 +289,9 @@ def position(book, data, *, batch="", source=""):
         check(not book.get("category", key, {}).get("removed"), "该分类已删除，请重新选择")
         merged["category"] = key
     else:
-        merged["category"] = book.require("category", key)["base"]
+        option = book.require("category", key)
+        check(not option.get("removed"), "该分类已删除，请重新选择")
+        merged["category"] = option["base"]
     if current and "calcRule" not in data and current["category"] != merged["category"]:
         # A category change only replaces an inherited default. Keep an individual override.
         if calculation(current) == DEFAULT_RULE[current["category"]] or sign(current) != sign(merged):
@@ -282,7 +306,12 @@ def position(book, data, *, batch="", source=""):
         merged["redeemConfirmed"] = redemption(current) is not None
     if current and "use" in data and "useKey" not in data and current["use"] != data["use"]:
         merged.pop("useKey", None)
-    fields = pos_data(merged, purposes=option_list(book, "use"), custodies=option_list(book, "custody"))
+    fields = pos_data(
+        merged,
+        owners=books.names(book, owners=True),
+        purposes=option_list(book, "use"),
+        custodies=option_list(book, "custody"),
+    )
     if current and current.get("useKey") and not fields.get("useKey"):
         fields["useKey"] = ""
     if (current and current.get("categoryKey")) or key not in CATEGORIES:
@@ -309,6 +338,10 @@ def position(book, data, *, batch="", source=""):
             ),
             "请先完成在途款核对",
         )
+    returns = [r for r in book.all("return_entry") if r["position"] == current["id"]]
+    if returns:
+        check(fields["unit"] == current["unit"], "已有投入与回收明细，不能更改计价单位")
+        targets.accumulate(fields, returns)
     AccountIndex(book.all("position"), exclude=current["id"]).check_unique(fields)
     pos = book.put("position", {**current, **fields, "changed": stamp()})
     book.put("metadata_history", {"before": current, "at": stamp(), "position": current["id"]})
@@ -430,11 +463,11 @@ def record_balance(book, data):
     return row
 
 
-def change_fields(data):
+def change_fields(book, data):
     typ = data["type"]
     check(typ in CHANGE_DIRECTIONS, "不支持此变动")
     owner = data.get("book", "main")
-    check(owner in ("main", "edu"), "变动归属请选择个人或教育基金")
+    check(owner in books.names(book, owners=True), "请选择变动所属账本")
     direction = data.get("direction", CHANGE_DIRECTIONS[typ])
     check(direction in CHANGE_DIRECTIONS.values(), "请选择变动方向")
     check(data.get("unit", "CNY") == "CNY", "请填写折合人民币金额")
@@ -452,14 +485,14 @@ def change_fields(data):
 
 def add_event(book, data):
     # Deliberately separate from "event". A journal entry has no posting or account IDs.
-    return book.put("change", {**change_fields(data), "recorded": stamp()})
+    return book.put("change", {**change_fields(book, data), "recorded": stamp()})
 
 
 def update_event(book, data):
     entry = book.require("change", data["id"])
     check(not entry.get("void"), "此变动已作废")
     if data.get("action") == "edit":
-        entry.update(change_fields(data), edited=stamp())
+        entry.update(change_fields(book, data), edited=stamp())
     else:
         check(data.get("action") == "void", "操作无效")
         entry.update(void=stamp(), reason=string(data.get("reason"), "作废原因", 300))
@@ -497,14 +530,30 @@ def valuation(book, on, scope="main", *, prices=None):
     return valuations(book, on, (scope,), prices=prices)[scope]
 
 
-def valuations(book, on, scopes=BOOKS, *, prices=None):
+def valuations(book, on, scopes=None, *, prices=None):
     """Value several scopes from one dated balance calculation and one set of quotes."""
     day(on)
-    scopes = tuple(scopes)
-    check(all(scope in BOOKS for scope in scopes), "无效范围")
+    available = books.names(book)
+    scopes = tuple(available if scopes is None else scopes)
+    check(all(scope in available for scope in scopes), "无效范围")
     prices = latest(book, on) if prices is None else prices
     rows, _ = balances(book, on)
-    return {scope: _value(rows, on, scope, prices) for scope in scopes}
+    members = books.members(book)
+    result = {}
+    for scope in scopes:
+        selected = rows if scope != "family" else (r for r in rows if r[0]["book"] in members)
+        result[scope] = {
+            **_value(selected, on, scope, prices),
+            "bookNames": available,
+            "members": members,
+        }
+    return result
+
+
+def all_accounts(book, on, *, prices=None):
+    """Accounts are reconciled and classified even if excluded from the consolidated view."""
+    rows, _ = balances(book, day(on))
+    return _value(rows, on, "family", latest(book, on) if prices is None else prices)
 
 
 def _value(rows, on, scope, prices):
@@ -566,7 +615,7 @@ def _value(rows, on, scope, prices):
         "debts": money(liabilities),
         "cash": money(cash),
         "allCash": money(all_cash),
-        "pendingOwners": [line["id"] for line in lines if line.get("pendingOwner")],
+        "pendingOwners": [],
         "net": money(assets - liabilities),
         "count": len(lines),
         "checked": sum(1 for line in lines if line["checked"] == on),

@@ -1,9 +1,21 @@
 """One monthly worksheet for drafts, partial balances and complete statements."""
 
+from calendar import monthrange
+from datetime import date
 from decimal import Decimal
 
 from . import insights, ledger, reports
 from .common import check, day, dec, num, stamp, string, today
+
+
+def require_open_month(book, on):
+    d = date.fromisoformat(day(on))
+    check(d.day == monthrange(d.year, d.month)[1], "月度对账仅限已到达的月末")
+    check(
+        not any(s["kind"] == "month" and s["on"] == on for s in book.all("snapshot")),
+        "该月已完成对账，请查看月报",
+        409,
+    )
 
 
 def rows(book, on):
@@ -141,6 +153,7 @@ def preview(book, data, prices):
 def reconcile(book, data, prices, *, preview_only=False):
     """Update underlying accounts once. Every eligible scope shares the same prices and transaction."""
     on = day(data["on"])
+    require_open_month(book, on)
     sheet = packet(book, on)
     accounts = {r["id"]: r for r in sheet["rows"]}
     check(accounts, "该月没有可对账的账户")
@@ -152,13 +165,13 @@ def reconcile(book, data, prices, *, preview_only=False):
     values = {key: entries.get(key, "keep") for key in accounts}
     save(book, {"on": on, "items": values}, reconcile=True)
     valuations = ledger.valuations(book, on, prices=prices)
-    family = valuations["family"]
-    transit = [p["name"] for p in family["lines"] if p.get("transit")]
+    all_rows = ledger.all_accounts(book, on, prices=prices)
+    transit = [p["name"] for p in all_rows["lines"] if p.get("transit")]
     current = book.all("snapshot")
     views = {}
     versions = {}
     for scope, view in valuations.items():
-        if not view["lines"] or (scope == "family" and family["pendingOwners"]):
+        if not view["lines"]:
             continue
         views[scope] = view
         versions[scope] = [s for s in current if s["period"] == reports.month_key(scope, on)]
@@ -176,22 +189,23 @@ def reconcile(book, data, prices, *, preview_only=False):
                 }
                 for scope, view in views.items()
             ],
-            "missing": family["missing"],
-            "stale": family["stale"],
+            "missing": all_rows["missing"],
+            "stale": all_rows["stale"],
             "transit": transit,
-            "pending": len(family["pendingOwners"]),
-            "closed": [p["name"] for p in family["lines"] if p.get("closed") and not p.get("transit")],
-            "checks": insights.checks(family, insights.compare_month(book, family)),
+            "closed": [p["name"] for p in all_rows["lines"] if p.get("closed") and not p.get("transit")],
+            "checks": insights.checks(
+                all_rows, insights.compare_month(book, all_rows, all_accounts=True)
+            ),
         }
-    check(not family["missing"], "请先补齐报价：" + "、".join(family["missing"]))
+    check(not all_rows["missing"], "请先补齐报价：" + "、".join(all_rows["missing"]))
     check(not transit or data.get("transitOk") is True, "请核实在途款")
     check(
-        not family["stale"] or data.get("acceptedStale") == family["stale"],
+        not all_rows["stale"] or data.get("acceptedStale") == all_rows["stale"],
         "延迟报价已变化，请返回并重新确认",
     )
     note = string(data.get("note", ""), "对账备注", 600, True)
-    if family["stale"]:
-        note = (note + " 已确认沿用延迟报价：" + "、".join(family["stale"])).strip()
+    if all_rows["stale"]:
+        note = (note + " 已确认沿用延迟报价：" + "、".join(all_rows["stale"])).strip()
     ids = {}
     for scope, view in views.items():
         history = versions[scope]

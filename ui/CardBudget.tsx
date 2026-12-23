@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { Metrics, Section } from './SpecialEditor'
 import { Download, PencilLine } from 'lucide-react'
 import { ExportDialog } from './ExportDialog'
 import {
@@ -7,7 +8,6 @@ import {
   Field,
   Note,
   usePagination,
-  Panel,
   cash,
   fmt,
   previousMonthEnd,
@@ -40,7 +40,16 @@ export type CardBudgetSummary = {
 
 const monthName = (month: string) => month.slice(0, 4) + ' 年 ' + Number(month.slice(5)) + ' 月'
 
-export function CardBudget({ data }: { data: CardBudgetSummary }) {
+export function CardBudget({
+  data,
+  section,
+  metrics,
+}: {
+  data: CardBudgetSummary
+  section: Section
+  metrics: Metrics
+}) {
+  const { labels, hidden } = metrics
   const [editing, edit] = useState<{ data: CardBudgetSummary; month: string }>()
   const [exporting, showExport] = useState(false)
 
@@ -55,34 +64,42 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
   const { items, controls } = usePagination(rows, 12)
 
   return (
-    <Panel
-      className="cardBudget"
-      title="球星卡预算与消费"
-      action={
+    <div className="cardBudget">
+      <div className="row spaced wrap">
+        <h3>预算与消费</h3>
         <button className="btn primary smallBtn" onClick={() => edit({ data, month })}>
           <PencilLine size={15} />
           {current ? '更新本月' : '填写本月'}
         </button>
-      }
-    >
+      </div>
       <p className="small muted">{monthName(month)} · 不计入资产或负债</p>
       <div className="budgetStats">
-        <div>
-          <small>本月月度预算</small>
-          <strong>{current?.budget == null ? '待填写' : cash(current.budget)}</strong>
-        </div>
-        <div>
-          <small>本月实际消费</small>
-          <strong>{current?.spent == null ? '待填写' : cash(current.spent)}</strong>
-        </div>
-        <div>
-          <small>本月剩余</small>
-          <strong className={Number(current?.surplus) > 0 ? 'positive' : ''}>{cash(current?.surplus)}</strong>
-        </div>
-        <div>
-          <small>本月超支</small>
-          <strong className={over ? 'negative' : ''}>{cash(current?.over)}</strong>
-        </div>
+        {!hidden.includes('budget') && (
+          <div>
+            <small>{labels.budget}</small>
+            <strong>{current?.budget == null ? '待填写' : cash(current.budget)}</strong>
+          </div>
+        )}
+        {!hidden.includes('spent') && (
+          <div>
+            <small>{labels.spent}</small>
+            <strong>{current?.spent == null ? '待填写' : cash(current.spent)}</strong>
+          </div>
+        )}
+        {!hidden.includes('surplus') && (
+          <div>
+            <small>{labels.surplus}</small>
+            <strong className={Number(current?.surplus) > 0 ? 'positive' : ''}>
+              {cash(current?.surplus)}
+            </strong>
+          </div>
+        )}
+        {!hidden.includes('over') && (
+          <div>
+            <small>{labels.over}</small>
+            <strong className={over ? 'negative' : ''}>{cash(current?.over)}</strong>
+          </div>
+        )}
       </div>
       {ratio !== null ? (
         <div className="row budgetUsage">
@@ -95,27 +112,35 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
         <p className="small muted budgetUsage">零预算 · 全额超支</p>
       ) : null}
       <div className="budgetTotals" title="总超支按各月超支相加，净额已抵扣节余">
-        <div className="budgetRule">
-          <small>已计入</small>
-          <strong>{complete} 个月</strong>
-          {pending > 0 && <small className="negative">{pending} 个月待补全</small>}
-        </div>
-        <div>
-          <small>总超支</small>
-          <strong className={+totalOver > 0 ? 'negative' : ''}>{complete ? cash(totalOver) : '—'}</strong>
-        </div>
-        <div>
-          <small>累计节余</small>
-          <strong>{complete ? cash(totalSurplus) : '—'}</strong>
-        </div>
-        <div>
-          <small>抵扣后净额</small>
-          <strong className={+net > 0 ? 'negative' : +net < 0 ? 'positive' : ''}>
-            {complete
-              ? (+net > 0 ? '净超支 ' : +net < 0 ? '净节余 ' : '已持平 ') + cash(net.replace(/^-/, ''))
-              : '—'}
-          </strong>
-        </div>
+        {!hidden.includes('months') && (
+          <div className="budgetRule">
+            <small>{labels.months}</small>
+            <strong>{complete} 个月</strong>
+            {pending > 0 && <small className="negative">{pending} 个月待补全</small>}
+          </div>
+        )}
+        {!hidden.includes('totalOver') && (
+          <div>
+            <small>{labels.totalOver}</small>
+            <strong className={+totalOver > 0 ? 'negative' : ''}>{complete ? cash(totalOver) : '—'}</strong>
+          </div>
+        )}
+        {!hidden.includes('totalSurplus') && (
+          <div>
+            <small>{labels.totalSurplus}</small>
+            <strong>{complete ? cash(totalSurplus) : '—'}</strong>
+          </div>
+        )}
+        {!hidden.includes('net') && (
+          <div>
+            <small>{labels.net}</small>
+            <strong className={+net > 0 ? 'negative' : +net < 0 ? 'positive' : ''}>
+              {complete
+                ? (+net > 0 ? '净超支 ' : +net < 0 ? '净节余 ' : '已持平 ') + cash(net.replace(/^-/, ''))
+                : '—'}
+            </strong>
+          </div>
+        )}
       </div>
       <div className="row wrap budgetLinks">
         <button className="link" onClick={() => edit({ data, month: previousMonthEnd(month).slice(0, 7) })}>
@@ -192,18 +217,22 @@ export function CardBudget({ data }: { data: CardBudgetSummary }) {
           </div>
         </details>
       )}
-      {editing && <BudgetEditor {...editing} close={() => edit(undefined)} />}
-      {exporting && <ExportDialog budget close={() => showExport(false)} />}
-    </Panel>
+      {editing && <BudgetEditor {...editing} section={section} close={() => edit(undefined)} />}
+      {exporting && (
+        <ExportDialog budget section={section.id} name={section.name} close={() => showExport(false)} />
+      )}
+    </div>
   )
 }
 
 function BudgetEditor({
   data,
+  section,
   month: initial,
   close,
 }: {
   data: CardBudgetSummary
+  section: Section
   month: string
   close: () => void
 }) {
@@ -234,7 +263,7 @@ function BudgetEditor({
     void task.run(async () => {
       await mutate(
         'card_budget_remove',
-        { month: form.month, rev: data.rev, confirm: true },
+        { section: section.id, month: form.month, rev: data.rev, confirm: true },
         '已删除该月记录',
       )
       close()
@@ -243,7 +272,7 @@ function BudgetEditor({
 
   return (
     <Dialog
-      title={current ? monthName(initial) + ' · 球星卡预算与消费' : '往月预算与消费'}
+      title={current ? monthName(initial) + ' · ' + section.name + '预算与消费' : '往月预算与消费'}
       desc={row ? '保存后将替换该月记录。' : undefined}
       close={close}
     >
@@ -252,7 +281,7 @@ function BudgetEditor({
         onSubmit={task.submit(async () => {
           await mutate(
             'card_budget',
-            { ...form, rev: data.rev },
+            { ...form, section: section.id, rev: data.rev },
             monthName(form.month) + ' 的预算与消费已保存',
           )
           close()

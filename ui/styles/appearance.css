@@ -84,6 +84,15 @@
   grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
   gap: 10px;
 }
+.settledBook {
+  display: block;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.settledBook:hover {
+  border-color: var(--accent);
+}
 .statementGrid > div {
   background: var(--panel-faint);
   border-radius: 10px;
@@ -128,15 +137,6 @@
 .legacyDrafts details {
   margin-top: 10px;
 }
-.sideAppearance .themePicker {
-  justify-content: flex-start;
-  gap: 11px;
-  color: #d5e1f5;
-  padding: 9px 6px;
-}
-.sideAppearance .themePicker svg {
-  color: var(--rail-accent);
-}
 .sideAppearance .themePicker::after {
   content: '';
   width: 6px;
@@ -152,9 +152,6 @@
   outline-color: var(--rail-accent);
 }
 @media (min-width: 981px) {
-  .collapsed .sideAppearance .themePicker {
-    justify-content: center;
-  }
   .collapsed .sideAppearance .themePicker > span,
   .collapsed .sideAppearance .themePicker::after {
     display: none;

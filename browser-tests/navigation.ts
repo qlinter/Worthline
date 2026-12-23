@@ -3,6 +3,13 @@ import { expect, type Page } from '@playwright/test'
 export const btn = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true })
 export const click = (page: Page, label: string) => btn(page, label).click()
 
+export async function lastMonth(page: Page) {
+  const today = (await page.locator('.stampDate').innerText()).trim()
+  const date = new Date(today.slice(0, 7) + '-01T00:00:00Z')
+  date.setUTCDate(0)
+  return date.toISOString().slice(0, 10)
+}
+
 export async function openDemo(page: Page) {
   await page.goto('/')
   await expect(page.locator('.welcome')).toBeVisible()

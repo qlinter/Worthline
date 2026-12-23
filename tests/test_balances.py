@@ -41,8 +41,8 @@ def test_dated_updates_with_cards_debts_and_shares(book, vault):
     assert ledger.valuation(book, MAR, "main")["net"] == "27000.23"
     assert ledger.valuation(book, MAR, "edu")["net"] == "8400.05"
     special = reports.special_assets(book, MAR)
-    assert special["educationTotal"] == ledger.valuation(book, MAR, "edu")["net"]
-    assert special["cardTotal"] == "32000.23"
+    assert special["sections"][0]["total"] is None
+    assert special["sections"][1]["total"] == "32000.23"
     assert "reservedTotal" not in special
     assert book.require("position", card["id"]) == card
     assert not book.all("metadata_history") and not book.all("event") and not book.all("change")
@@ -161,9 +161,9 @@ def test_legacy_postings_and_snapshots_are_isolated(book, vault):
 def test_special_uses_decimal_totals_and_reports_missing_foreign_prices(book):
     account(book, "Card Vault", "球星卡", "9007199254740993.11")
     account(book, "球星卡账户 2", "球星卡", "1.23")
-    assert reports.special_assets(book, JAN)["cardTotal"] == "9007199254740994.34"
+    assert reports.special_assets(book, JAN)["sections"][1]["total"] == "9007199254740994.34"
     ledger.position(book, dict(name="海外", category="球星卡", value=1000, unit="USD", on=JAN))
-    assert reports.special_assets(book, JAN)["cardTotal"] is None
+    assert reports.special_assets(book, JAN)["sections"][1]["total"] is None
 
 
 def test_card_template_match_and_journal_exports(book, legacy_sheets):

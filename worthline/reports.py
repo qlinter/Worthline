@@ -5,17 +5,19 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 from itertools import groupby
 
-from . import insights, targets
+from . import books, insights, specials, targets
 from .accounts import free_share
 from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today
 from .ledger import (
-    BOOKS,
     DEBT,
     INCOME,
     OUTCOME,
     active_events,
+    all_accounts,
     calculation,
+    category_options,
     observe,
+    option_key,
     validate_balances,
     valuation,
     valuations,
@@ -24,39 +26,40 @@ from .pricing import latest
 
 
 def special_assets(book, on):
-    """Use the same holdings, rates and decimal arithmetic as the two overview scopes."""
-    views = valuations(book, on, ("family", "edu"))
-    family, education = views["family"], views["edu"]
-    education_total = None if education["missing"] else education["net"]
-    cards = [p for p in family["lines"] if p["category"] == "球星卡"]
-
-    def total(lines):
-        if any(line["cny"] is None for line in lines):
-            return None
-        return money(sum((D(line["cny"]) * line["sign"] for line in lines), ZERO))
-
-    return {
-        "education": education["lines"],
-        "educationTotal": education_total,
-        "pending": bool(education["pendingOwners"]),
-        "plan": targets.progress(book, education_total),
-        "stores": [targets.store(p) for p in family["lines"] if p["category"] == "门店权益"],
-        "cards": cards,
-        "cardTotal": total(cards),
-    }
+    """Classify full physical holdings by category IDs, independently of ownership."""
+    lines = [r for r in all_accounts(book, on)["lines"] if not r.get("transit") and not r.get("closed")]
+    entries = {}
+    for row in book.all("return_entry"):
+        if row["on"] <= on:
+            entries.setdefault(row["position"], []).append(row)
+    sections = []
+    options = category_options(book)
+    for section in specials.catalog(book).values():
+        section["categories"] = [k for k in section["categories"] if k in options]
+        sections.append(section)
+        if section["removed"]:
+            continue
+        matches = [p for p in lines if option_key(p, "category") in section["categories"]]
+        total = None
+        if section["categories"] and all(p["cny"] is not None for p in matches):
+            total = money(sum((D(p["cny"]) * p["sign"] for p in matches), ZERO))
+        section["total"] = total
+        section["lines"] = matches
+        if section["kind"] == "goal":
+            section["plan"] = targets.progress(book, total, section["id"])
+        if section["kind"] == "returns":
+            section["lines"] = [targets.store(p, entries.get(p["id"], [])) for p in matches]
+    return {"sections": sections, "fields": specials.FIELDS}
 
 
 def major_changes(book, scope, start="", end=""):
     """Summarize only the selected journal entries, independently of valuations and statements."""
-    check(scope in BOOKS, "账本无效")
+    check(scope in books.names(book), "账本无效")
+    owners = books.members(book) if scope == "family" else [scope]
     start = day(start) if start else ""
     end = day(end) if end else today()
     check(start <= end, "开始日期不能晚于结束日期")
-    rows = [
-        row
-        for row in book.all("change")
-        if (scope == "family" or row["book"] == scope) and start <= row["on"] <= end
-    ]
+    rows = [row for row in book.all("change") if row["book"] in owners and start <= row["on"] <= end]
     rows.reverse()
     rows.sort(key=lambda row: row["on"], reverse=True)
     totals = {"增加": ZERO, "减少": ZERO, "内部调整": ZERO}
@@ -85,19 +88,16 @@ def major_changes(book, scope, start="", end=""):
 
 
 def period_key(scope, on, kind):
-    check(scope in BOOKS, "账本无效")
     check(kind in ("month", "point"), "选择月报或时点")
     if kind == "month":
         d = date.fromisoformat(on)
-        check(
-            d.day == calendar.monthrange(d.year, d.month)[1], "月报请使用该月最后一天，月内盘点请选时点"
-        )
+        check(d.day == calendar.monthrange(d.year, d.month)[1], "月报请使用该月最后一天")
         return month_key(scope, on)
     return scope + ":point:" + on
 
 
 def month_key(scope, on):
-    # Reconciliation can precede month end. Always retain the actual date on the snapshot.
+    # Older versions also saved mid-month snapshots under this key.
     return scope + ":month:" + on[:7]
 
 
@@ -119,6 +119,7 @@ def drafts(book, data):
     scope = data["scope"]
     on = day(data["on"])
     kind = data.get("kind", "point")
+    check(scope in books.names(book), "账本无效")
     key = period_key(scope, on, kind)
     rows = data["items"]
     check(isinstance(rows, dict) and len(rows) <= 2000, "盘点数据无效")
@@ -159,6 +160,7 @@ def freeze(book, data, *, prices=None):
     on = day(data["on"])
     scope = data["scope"]
     kind = data.get("kind", "point")
+    check(scope in books.names(book), "账本无效")
     key = period_key(scope, on, kind)
     reports = [s for s in book.all("snapshot") if s["period"] == key]
     check(
@@ -222,7 +224,6 @@ def record_snapshot(book, result, key, kind, reports, diff, note, reason):
     """Persist one immutable scope from a server-valued set of holdings."""
     on = result["on"]
     check(not result["missing"], "尚缺有效报价：" + "、".join(result["missing"]))
-    check(result["scope"] != "family" or not result["pendingOwners"], "请先核对教育基金归属")
     referenced = {line["id"] for line in result["lines"]}
     return book.put(
         "snapshot",
@@ -272,6 +273,7 @@ def catalog(book):
                 "previous",
             )
         }
+        summary["bookNames"] = s.get("bookNames", {})
         summary["current"] = live[s["period"]] == s["id"]
         summary["review"] = any(
             other["scope"] == s["scope"] and other["on"] < s["on"] and other["rev"] > s["rev"]
@@ -361,13 +363,23 @@ def compare(a, b):
     )
 
 
+def plans_for(view, plans):
+    owners = view.get("members", ["main"]) if view["scope"] == "family" else [view["scope"]]
+    return [p for p in plans if p.get("book", "main") in owners]
+
+
 def plan_payment(book, data):
+    owners = books.names(book, owners=True)
     if data.get("id"):
         existing = book.require("plan", data["id"])
+        check(existing.get("book", "main") in owners, "请先恢复计划所属账本")
         return book.put("plan", {**existing, "done": bool(data["done"])})
+    owner = data.get("book", "main")
+    check(isinstance(owner, str) and owner in owners, "请选择收支计划所属账本")
     return book.put(
         "plan",
         dict(
+            book=owner,
             name=string(data.get("name")),
             due=day(data["due"], future=True),
             amount=dec(num(data["amount"], positive=True)),
@@ -414,21 +426,20 @@ def liquidity(view, plans, days=30):
                     value=dec(D(p["value"]) * factor),
                 )
             )
-    if view["scope"] != "edu":
-        for p in plans:
-            if not p["done"] and p["due"] <= end:
-                if p["income"] and p["due"] < on:
-                    unknown.append(p["name"])
-                    continue
-                schedule.append(
-                    dict(
-                        name=p["name"],
-                        due=p["due"],
-                        unit="CNY",
-                        value=p["amount"],
-                        cny=money(D(p["amount"]) * (1 if p["income"] else -1)),
-                    )
+    for p in plans_for(view, plans):
+        if not p["done"] and p["due"] <= end:
+            if p["income"] and p["due"] < on:
+                unknown.append(p["name"])
+                continue
+            schedule.append(
+                dict(
+                    name=p["name"],
+                    due=p["due"],
+                    unit="CNY",
+                    value=p["amount"],
+                    cny=money(D(p["amount"]) * (1 if p["income"] else -1)),
                 )
+            )
     schedule.sort(key=lambda r: r["due"])
     cash = D(view["cash"])
     low = cash
@@ -475,12 +486,7 @@ def record_estimate(book, on):
         return
     for scope, v in valuations(book, on).items():
         key = scope + ":" + on
-        if (
-            v["lines"]
-            and not v["missing"]
-            and not v["stale"]
-            and not (scope == "family" and v["pendingOwners"])
-        ):
+        if v["lines"] and not v["missing"] and not v["stale"]:
             book.put(
                 "estimate",
                 {

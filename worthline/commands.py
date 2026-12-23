@@ -4,7 +4,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
-from . import card_budget, checklist, evidence, insights, ledger, migration, pricing, reports, targets
+from . import (
+    books,
+    card_budget,
+    checklist,
+    evidence,
+    insights,
+    ledger,
+    migration,
+    pricing,
+    reports,
+    specials,
+    targets,
+)
 from .common import check, dec, num, today
 from .runtime import Runtime, settings
 from .store import Ledger, Vault
@@ -25,6 +37,14 @@ def save_position(book, data):
     ledger.validate_balances(book, [today(), data.get("on") or today()])
     reports.refresh_estimates(book, pos["start"])
     return {"id": pos["id"]}
+
+
+def save_book(book, data):
+    before = books.members(book)
+    result = books.manage(book, data)
+    if before != books.members(book):
+        reports.refresh_estimates(book, "1900-01-01")
+    return result
 
 
 def save_balance(book, data):
@@ -50,10 +70,14 @@ def save_settings(book, data):
         prefs["auto"] = data["auto"]
     if "goal" in data:
         goal = dec(num(data["goal"], positive=True)) if data["goal"] != "" else ""
-        plan, prefs["goal"] = targets.education(
-            data.get("education", book.get("education", "plan", {})), goal
-        )
-        book.put("education", plan, key="plan")
+        section = specials.require(book, data.get("section", "education"), "goal")["id"]
+        key = "plan" if section == "education" else section
+        plan, goal = targets.education(data.get("education", book.get("education", key, {})), goal)
+        if section == "education":
+            prefs["goal"] = goal
+        else:
+            plan["goal"] = goal
+        book.put("education", plan, key=key)
     book.put("settings", prefs, key="app")
 
 
@@ -61,6 +85,7 @@ class BookCommands:
     def __init__(self, runtime: Runtime):
         self.runtime = runtime
         self.actions = {
+            "book": Action("管理账本与合并范围", save_book, reply=True),
             "analysis": Action("设置估值对照和检查阈值", insights.configure),
             "tree": Action("保存账户树视图", insights.save_tree),
             "rename_rule": Action("修改计算规则名称", ledger.rename_rule),
@@ -75,8 +100,14 @@ class BookCommands:
                 "暂存月度核对清单", partial(checklist.save, draft=True), reply=True
             ),
             "checklist_discard": Action("清除月度清单草稿", checklist.discard),
-            "card_budget": Action("保存球星卡月度预算和消费", card_budget.save),
-            "card_budget_remove": Action("删除球星卡月度预算和消费", card_budget.remove),
+            "special": Action(
+                "管理专项与分类",
+                lambda b, d: specials.manage(b, d, ledger.category_options(b)),
+                reply=True,
+            ),
+            "return_entry": Action("管理投入与回收明细", targets.record_return, reply=True),
+            "card_budget": Action("保存专项月度预算和消费", card_budget.save),
+            "card_budget_remove": Action("删除专项月度预算和消费", card_budget.remove),
             "event": Action("记录重大资产变动", ledger.add_event, reply=True),
             "event_update": Action("更新重大资产变动", ledger.update_event, reply=True),
             "legacy_arrive": Action("确认旧版在途到账", arrive, refresh=True),
@@ -120,6 +151,10 @@ class BookCommands:
             action = self.actions.get(command)
             check(action, "无效操作")
         with vault.change(action.label, rev=data["rev"], before=action.before, after=action.after):
+            if command in {"checklist", "checklist_draft"} or (
+                command == "freeze" and data.get("kind") == "month"
+            ):
+                checklist.require_open_month(vault.ledger, data["on"])
             result = action.apply(vault.ledger, data)
         # Clear previews and start background work only after durable persistence.
         if command == "commit":

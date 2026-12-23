@@ -2,9 +2,9 @@
 
 from datetime import date, timedelta
 
-from . import card_budget
+from . import card_budget, specials
 from .common import today
-from .ledger import add_event, observe, position, valuation
+from .ledger import add_event, category_options, manage_category, observe, position, valuation
 from .markets import SYMBOLS, quote, reference_time
 from .reports import freeze, plan_payment
 
@@ -12,7 +12,8 @@ from .reports import freeze, plan_payment
 def seed(vault):
     d = date.fromisoformat(today())
     ends = []
-    cursor = d.replace(day=1)
+    pending = d.replace(day=1) - timedelta(days=1)
+    cursor = pending.replace(day=1)
     for _ in range(9):
         end = cursor - timedelta(days=1)
         ends.insert(0, end.isoformat())
@@ -127,7 +128,9 @@ def seed(vault):
         put("collect", "Card Vault", "球星卡", 32000)
         put("card", "日常信用卡", "信用卡", 8200, due=after(6))
         put("loan", "长期借款", "借款", 90000, due=after(70))
-        put("edu", "教育基金组合", "证券基金", 75000, book="edu")
+        edu = manage_category(b, dict(name="教育投资", base="证券基金"))
+        put("edu", "教育基金组合", "证券基金", 75000, book="edu", categoryKey=edu)
+        specials.manage(b, dict(id="education", categories=[edu]), category_options(b))
         b.put("settings", {"auto": False, "goal": "300000"}, key="app")
     for i, on in enumerate(ends):
         with vault.change() as b:
@@ -156,13 +159,14 @@ def seed(vault):
                     },
                 )
     with vault.change() as b:
+        prices(pending.isoformat(), 9)
         prices(today(), 9)
         for key, balance in (("bank", 246260), ("fund", 300500), ("collect", 34700)):
-            observe(b, b.require("position", pos[key]), today(), balance)
+            observe(b, b.require("position", pos[key]), pending.isoformat(), balance)
         add_event(b, dict(on=today(), type="转账", amount=10000, note="组合定投"))
         add_event(b, dict(on=today(), type="分红", amount=6200, note="门店季度分红"))
         add_event(b, dict(on=today(), type="支出", amount=2700, note="年度出行"))
         add_event(b, dict(on=today(), type="收入", amount=15800, note="本月结余"))
         plan_payment(b, dict(name="年度保费", due=after(25), amount="3800"))
-        card_budget.save(b, dict(month=ends[-1][:7], budget="1000", spent="1500"))
+        card_budget.save(b, dict(month=pending.isoformat()[:7], budget="1000", spent="1500"))
         card_budget.save(b, dict(month=d.isoformat()[:7], budget="1000", spent="800"))

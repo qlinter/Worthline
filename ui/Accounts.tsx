@@ -19,7 +19,6 @@ import {
   qty,
   UnitAmount,
   quoted,
-  scopes,
   useTask,
 } from './shared'
 import type { Scope, Entry, Evidence, Position } from './types'
@@ -29,8 +28,8 @@ import { AccountTree } from './AccountTree'
 import { optionLabels } from './accountFields'
 import { AccountEvidence } from './Evidence'
 
-function inScope(p: Position, scope: Scope) {
-  return scope === 'family' || p.book === scope || (scope === 'edu' && +p.share > 0)
+function inScope(p: Position, scope: Scope, members: string[]) {
+  return scope === 'family' ? members.includes(p.book) : p.book === scope || (scope === 'edu' && +p.share > 0)
 }
 
 export function Accounts() {
@@ -77,7 +76,7 @@ export function Accounts() {
     )
   const { items, controls, setPage } = usePagination(list)
   useEffect(() => setPage(0), [query, tab, cat, unit, sort, v.scope, setPage])
-  const closed = state.positions.filter((p) => p.closed && inScope(p, v.scope))
+  const closed = state.positions.filter((p) => p.closed && inScope(p, v.scope, state.members))
   return (
     <div className="stack">
       <Metrics view={v} />
@@ -156,7 +155,7 @@ export function Accounts() {
                       <Tag kind={p.sign === -1 ? 'warn' : ''}>{p.categoryLabel || p.category}</Tag>
                       {+p.share > 0 && (
                         <small>
-                          {scopes.edu} {p.share}%
+                          {state.bookNames.edu} {p.share}%
                         </small>
                       )}
                     </td>
@@ -172,18 +171,14 @@ export function Accounts() {
                     <td className="status">
                       {p.transit ? (
                         <Tag>在途</Tag>
-                      ) : p.pendingOwner ? (
-                        <Tag kind="warn">归属待核</Tag>
                       ) : p.missing.length ? (
                         <Tag kind="warn">缺价</Tag>
                       ) : p.stale.length ? (
                         <Tag kind="warn">报价延迟</Tag>
                       ) : p.base !== p.actual ? (
                         <Tag>推算</Tag>
-                      ) : p.checked.slice(0, 7) === state.today.slice(0, 7) ? (
-                        <Tag kind="ok">本月已核</Tag>
                       ) : (
-                        <Tag>本月待核</Tag>
+                        <Tag kind="ok">已记录</Tag>
                       )}
                     </td>
                     <td className="num">
@@ -307,7 +302,7 @@ export function AccountDetail({ id }: { id: string }) {
           </b>
           <span>账本与用途</span>
           <b>
-            {scopes[p.book]} · {state.useOptions[p.useKey || p.use]?.name || p.use}
+            {state.bookNames[p.book]} · {state.useOptions[p.useKey || p.use]?.name || p.use}
           </b>
           {(p.area || p.custody) && (
             <>
@@ -351,7 +346,7 @@ export function AccountDetail({ id }: { id: string }) {
           )}
           {+p.share > 0 && (
             <>
-              <span>教育基金占用</span>
+              <span>{state.bookNames.edu}占用</span>
               <b>{p.share}%</b>
             </>
           )}
@@ -424,7 +419,7 @@ function LegacyEvents() {
     [included, include] = useState(false)
   const task = useTask()
   const [tab, set] = useState('all')
-  const ids = new Set(state.positions.filter((p) => inScope(p, scope)).map((p) => p.id))
+  const ids = new Set(state.positions.filter((p) => inScope(p, scope, state.members)).map((p) => p.id))
   const legacy = state.legacyEvents.filter((e) => ids.has(e.src) || ids.has(e.dst))
   const pending = legacy.filter((e) => e.pending && !e.void)
   const events = legacy

@@ -19,11 +19,7 @@ import { Arrival } from './Payments'
 
 export function Metrics({ view }: { view: View }) {
   const [all, toggle] = useState(false)
-  const label = view.missing.length
-    ? '已覆盖净资产'
-    : view.scope === 'family' && view.pendingOwners.length
-      ? '试算净资产'
-      : '净资产'
+  const label = view.missing.length ? '已覆盖净资产' : '净资产'
   const nonempty = view.count > 0
   const amounts = [
     [label, view.net, Layers, 'net'],
@@ -86,12 +82,7 @@ export function pointsOf(state: State, months = 0, includeCurrent = false, estim
   const filtered = Array.from(map.values())
     .filter((p) => !months || month(v.on) - month(p.date) < months)
     .sort((a, b) => a.date.localeCompare(b.date))
-  if (
-    includeCurrent &&
-    !v.missing.length &&
-    !(v.scope === 'family' && v.pendingOwners.length) &&
-    !map.has(v.on)
-  )
+  if (includeCurrent && !v.missing.length && !map.has(v.on))
     filtered.push({ date: v.on, value: +v.net, current: true })
   return filtered
 }
@@ -164,7 +155,7 @@ function Net() {
         {points.length > 1 ? (
           <Trend points={points} onSelect={(p) => p.id && open({ type: 'snapshot', id: p.id })} />
         ) : (
-          <Empty title={base ? '下次对账后即可查看趋势' : '完成月度对账后即可查看趋势'} />
+          <Empty title="暂无足够的历史数据" />
         )}
       </div>
       <div className="netFoot">
@@ -290,8 +281,7 @@ function Contributions() {
   )
 }
 export function Overview() {
-  const { state, go, open, scope } = useBook()
-  const { checklist } = state
+  const { state, go, open } = useBook()
   const v = state.current
   const dates = v.lines
     .filter((p) => !p.transit)
@@ -300,40 +290,10 @@ export function Overview() {
   return (
     <div className="stack dashboard">
       {!!v.count && <Metrics view={v} />}
-      {(!!checklist.count || !state.demo) && (
+      {!state.demo && (
         <section className="panel monthOverview">
-          {!!checklist.count && (
-            <div className="monthSummary">
-              <div className="grow">
-                <b>
-                  本月已核对 {checklist.checked} / {checklist.count}
-                </b>
-                <small>
-                  全部账本 ·{' '}
-                  {checklist.count === checklist.checked
-                    ? '已全部核对'
-                    : '待核 ' + (checklist.count - checklist.checked) + ' 项'}
-                  {!!checklist.drafts.length && ' · 草稿 ' + checklist.drafts.length + ' 份'}
-                </small>
-              </div>
-              <div className="meter" aria-hidden="true">
-                <i style={{ width: (100 * checklist.checked) / checklist.count + '%' }} />
-              </div>
-              <button className="btn primary smallBtn" onClick={() => go('checklist')}>
-                月度对账
-              </button>
-            </div>
-          )}
-          {!state.demo && <BackupReminder compact />}
+          <BackupReminder compact />
         </section>
-      )}
-      {v.scope === 'family' && v.pendingOwners.length > 0 && (
-        <Note warn>
-          {v.pendingOwners.length} 项教育基金归属待核，合并金额仅供试算。
-          <button className="link" onClick={() => open({ type: 'detail', id: v.pendingOwners[0] })}>
-            核对归属
-          </button>
-        </Note>
       )}
       {v.missing.length > 0 && (
         <Note warn>
@@ -359,7 +319,7 @@ export function Overview() {
                 <small>净资产 · CNY</small>
                 <Secret>¥ —</Secret>
               </div>
-              <h2>{scope === 'edu' ? '记录第一笔教育基金' : '添加第一笔余额'}</h2>
+              <h2>添加第一笔余额</h2>
 
               <div className="row wrap">
                 <button className="btn primary" onClick={() => open({ type: 'position' })}>
@@ -399,7 +359,7 @@ export function Overview() {
           </section>
           <Arrival short />
           <MarketPreview />
-          {state.reports.some((r) => r.scope === scope) && <Net />}
+          {state.reports.some((r) => r.scope === v.scope) && <Net />}
         </>
       ) : (
         <>

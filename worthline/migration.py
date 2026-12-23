@@ -15,7 +15,7 @@ from zipfile import ZipFile
 import openpyxl
 from defusedxml import ElementTree as ET
 
-from . import current_sheet
+from . import books, current_sheet
 from .accounts import BUILTINS, DEFAULT_RULE, RULES, SCOPES, AccountIndex, identity, pos_data
 from .common import ZERO, Issue, check, day, dec, num, stamp, string, today, uid
 from .exports import COLS, CURRENT_SHEET, SHARE_COLUMN
@@ -308,7 +308,10 @@ def legacy(wb, archive):
     }
 
 
-def standardized(table, options=None, purposes=None, custodies=None):
+def standardized(table, options=None, purposes=None, custodies=None, owners=None):
+    owners = owners or {k: SCOPES[k] for k in ("main", "edu")}
+    by_book = {label: key for label, key in IMPORT_BOOKS.items() if key in owners}
+    by_book.update({name: key for key, name in owners.items()})
     rule_keys = {label: key for key, label in RULES["category"].items()}
     use_names = {item["name"]: key for key, item in (purposes or {}).items()}
     custody_names = {item["name"]: key for key, item in (custodies or {}).items()}
@@ -341,8 +344,8 @@ def standardized(table, options=None, purposes=None, custodies=None):
             row.get("计入方式", "完整持仓") == "完整持仓" and row.get("用途") != "在途",
             f"第 {n} 行是归属份额或在途金额，请只导入完整底层账户，避免重复计入",
         )
-        book = IMPORT_BOOKS.get(row.get("账本", "main"))
-        check(book, f"第 {n} 行账本无效，请选择「个人」或「教育基金」")
+        book = by_book.get(row["账本"]) if "账本" in row else next(iter(owners))
+        check(book, f"第 {n} 行账本无效，请使用当前账本名称")
         item = dict(
             name=row.get("账户名称", ""),
             category=row.get("分类", ""),
@@ -376,6 +379,7 @@ def standardized(table, options=None, purposes=None, custodies=None):
                 "renew": row.get("到期续存") == "是",
                 "certain": row.get("确认收回") == "是",
             },
+            owners=owners,
             purposes=allowed_uses,
             custodies=allowed_custodies,
         )
@@ -408,12 +412,12 @@ def sheet_preview(kind, rows):
     }
 
 
-def parse_file(filename, blob, options=None, purposes=None, custodies=None):
+def parse_file(filename, blob, options=None, purposes=None, custodies=None, owners=None):
     check(0 < len(blob) <= LIMIT, "文件应非空，最大为 5 MB")
     try:
         if filename.lower().endswith(".csv"):
             return standardized(
-                iter(csv.reader(StringIO(blob.decode("utf-8-sig")))), options, purposes, custodies
+                iter(csv.reader(StringIO(blob.decode("utf-8-sig")))), options, purposes, custodies, owners
             )
         check(filename.lower().endswith(".xlsx"), "仅支持 .xlsx 或 UTF-8 CSV")
         with ZipFile(BytesIO(blob)) as archive:
@@ -452,7 +456,7 @@ def parse_file(filename, blob, options=None, purposes=None, custodies=None):
                 return (
                     current_sheet.parse(values())
                     if current
-                    else standardized(values(), options, purposes, custodies)
+                    else standardized(values(), options, purposes, custodies, owners)
                 )
             finally:
                 wb.close()
@@ -485,7 +489,9 @@ def preview(book, filename, blob):
         return {"duplicate": duplicate["id"], "on": duplicate["on"]}
     catalogs = option_catalogs(book)
     options = catalogs["category"]
-    doc = parse_file(filename, blob, options, catalogs["use"], catalogs["custody"])
+    doc = parse_file(
+        filename, blob, options, catalogs["use"], catalogs["custody"], books.names(book, owners=True)
+    )
     if doc["format"] == "current":
         doc = sheet_preview("current", current_sheet.preview_rows(book, doc))
     else:
@@ -549,6 +555,7 @@ def commit(book, doc, data):
     original_starts = {}
     catalogs = option_catalogs(book)
     options = catalogs["category"]
+    owners = books.names(book, owners=True)
     for row in sorted(doc["rows"], key=lambda r: r.get("on") or on):
         source = row["source"]
         if source not in choices:
@@ -591,6 +598,7 @@ def commit(book, doc, data):
                 },
                 **({"category": options[category_key]["base"]} if category_key else {}),
             },
+            owners=owners,
             purposes=catalogs["use"],
             custodies=catalogs["custody"],
         )
@@ -684,6 +692,7 @@ def undo(book, batch):
     )
     check(not any(h["position"] in r["added"] for h in book.all("metadata_history")), msg)
     check(not any(f["position"] in r["added"] for f in book.all("evidence")), msg)
+    check(not any(f["position"] in r["added"] for f in book.all("return_entry")), msg)
     for o in book.all("observation"):
         if o.get("batch") == batch:
             book.remove("observation", o["id"])

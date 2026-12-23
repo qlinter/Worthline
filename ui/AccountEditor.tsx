@@ -35,8 +35,9 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
     p?.calcRule ||
     state.categoryRules[p?.category || (initial ? state.categoryOptions[initial].base : preferred)]
   const [form, set] = useState({
-    pendingOwner: p?.pendingOwner || false,
-    name: p?.name || (category === '球星卡' ? 'Card Vault' : ''),
+    name:
+      p?.name ||
+      (category === '球星卡' && state.categoryOptions[category]?.name === '球星卡' ? 'Card Vault' : ''),
     institution: p?.institution || '',
     area: p?.area || '',
     custody: p?.custody || '',
@@ -48,7 +49,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
     dividendOn: p?.dividendOn || '',
     categoryKey: p ? p.categoryKey || '' : initial && !state.categories.includes(initial) ? initial : '',
     category: p?.category || (initial ? state.categoryOptions[initial].base : preferred),
-    book: p?.book || (category === '证券基金' || (!category && scope === 'edu') ? 'edu' : 'main'),
+    book: p?.book || (scope === 'family' ? state.members[0] || Object.keys(state.owners)[0] : scope),
     region: p?.region || 'Onshore',
     use: p ? p.use : defaultUse.use,
     useKey: p ? p.useKey || '' : defaultUse.useKey,
@@ -77,8 +78,11 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
   const earlier = hasAmount && line && form.on < line.checked
   const patch = (v: Partial<typeof form>) => set((f) => ({ ...f, ...v }))
   const debt = debts.includes(form.category),
-    store = form.category === '门店权益',
-    cards = form.category === '球星卡'
+    store = state.specialLinks.some(
+      (row) => row.kind === 'returns' && row.categories.includes(form.categoryKey || form.category),
+    ),
+    cards =
+      (form.categoryKey || form.category) === '球星卡' && state.categoryOptions['球星卡']?.name === '球星卡'
   function ruleForCategory(next: string) {
     if (p && form.calcRule !== state.categoryRules[form.category]) return form.calcRule
     return state.categoryRules[next]
@@ -91,7 +95,8 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
   const [confirmed, confirm] = useState('')
   const correctionKey = form.book + '/' + form.unit
 
-  const held = scope === 'edu' && form.book === 'main'
+  const held = scope === 'edu' && form.book !== 'edu' && Number(form.share) > 0
+  const opening = !!p && state.withReturns.includes(p.id)
   const [expanded, expand] = useState(false)
   if (!p && !initial)
     return (
@@ -172,7 +177,13 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
     <>
       <Dialog
         title={p ? '编辑与核对' : '添加账户'}
-        desc={held ? '请填账户全额，教育基金按比例分配。' : debt ? '未偿余额填正数，还清填 0。' : undefined}
+        desc={
+          held
+            ? '请填账户全额，' + state.bookNames.edu + '按比例分配。'
+            : debt
+              ? '未偿余额填正数，还清填 0。'
+              : undefined
+        }
       >
         <form
           className="accountEditor"
@@ -198,7 +209,11 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
               },
               p ? '账户已更新' : '已添加 ' + form.name,
             )
-            if (scope !== 'family' && scope !== form.book && !(held && Number(form.share) > 0))
+            if (
+              (!p || p.book !== form.book) &&
+              (scope === 'family' ? !state.members.includes(form.book) : scope !== form.book) &&
+              !held
+            )
               setScope(form.book as Scope)
             open(null)
           })}
@@ -234,18 +249,18 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             )}
             <Field label="所属账本">
               <Select
+                name="所属账本"
                 value={form.book}
-                values={{ main: scopes.main, edu: scopes.edu }}
+                values={state.owners}
                 onChange={(book) =>
                   patch({
                     book: book as Scope,
                     share:
                       book === p?.book && form.use === p.use
                         ? p.share
-                        : book === 'main' && form.use === scopes.edu
+                        : book !== 'edu' && form.use === scopes.edu
                           ? '100'
                           : '0',
-                    pendingOwner: book === p?.book && !!p.pendingOwner,
                   })
                 }
               />
@@ -261,10 +276,10 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                     categoryKey: id === category ? '' : id,
                     category,
                     calcRule: ruleForCategory(category),
-                    ...(!p && !form.name && category === '球星卡' ? { name: 'Card Vault' } : {}),
-                    ...(!p && cards && category !== '球星卡' && form.name === 'Card Vault'
-                      ? { name: '' }
+                    ...(!p && !form.name && id === '球星卡' && state.categoryOptions[id].name === '球星卡'
+                      ? { name: 'Card Vault' }
                       : {}),
+                    ...(!p && cards && id !== '球星卡' && form.name === 'Card Vault' ? { name: '' } : {}),
                     ...(debts.includes(category)
                       ? { share: '0', use: '自由', useKey: '' }
                       : debt
@@ -317,16 +332,6 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
               </div>
             )}
             {!p && balanceFields}
-            {form.book === 'edu' && (
-              <label className="check wide">
-                <input
-                  type="checkbox"
-                  checked={form.pendingOwner}
-                  onChange={(e) => patch({ pendingOwner: e.target.checked })}
-                />
-                归属待核，暂不确认合并报表
-              </label>
-            )}
             {(debt || ['定存', '应收'].includes(form.calcRule)) && (
               <div className="formGrid wide maturityFields">
                 <Field label="到期日">
@@ -365,7 +370,10 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             )}
             {store && (
               <>
-                <Field label="累计已收分红">
+                {opening && (
+                  <small className="wide">这里只填逐笔登记前的期初数，后续明细在专项内汇总。</small>
+                )}
+                <Field label={opening ? '期初已收分红' : '累计已收分红'}>
                   <input
                     inputMode="decimal"
                     value={form.dividends}
@@ -380,7 +388,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                     onChange={(e) => patch({ dividendOn: e.target.value })}
                   />
                 </Field>
-                <Field label="累计已收回本金">
+                <Field label={opening ? '期初已收回本金' : '累计已收回本金'}>
                   <input
                     inputMode="decimal"
                     value={form.capitalBack}
@@ -390,7 +398,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
               </>
             )}
             {store && (
-              <Field label="累计实缴">
+              <Field label={opening ? '期初累计投入' : '累计投入'}>
                 <input
                   value={form.cost}
                   inputMode="decimal"
@@ -465,11 +473,17 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                       required
                       onChange={(id) => selectPurpose(id, state.useOptions[id].base)}
                       onManage={() => manage('use')}
-                      hint={needUse ? undefined : state.ruleDefaults.use[form.use]}
+                      hint={
+                        needUse
+                          ? undefined
+                          : form.use === scopes.edu
+                            ? '划拨至' + state.owners.edu
+                            : state.ruleDefaults.use[form.use]
+                      }
                     />
                   )}
-                  {form.book === 'main' && !debt && (
-                    <Field label="教育基金划拨比例 (%)">
+                  {form.book !== 'edu' && !!state.owners.edu && !debt && (
+                    <Field label={state.owners.edu + '划拨比例 (%)'}>
                       <input
                         inputMode="decimal"
                         disabled={form.use === scopes.edu}
@@ -503,7 +517,8 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                 onChange={(e) => confirm(e.target.checked ? correctionKey : '')}
               />
               <span>
-                确认更正为 {scopes[form.book]} · {form.unit}（原 {scopes[p.book]} · {p.unit}）。
+                确认更正为 {state.bookNames[form.book]} · {form.unit}（原 {state.bookNames[p.book]} · {p.unit}
+                ）。
                 {p.unit !== form.unit ? '原数值不换汇，未冻结估值将重算。' : ''}已确认月报不变。
               </span>
             </label>

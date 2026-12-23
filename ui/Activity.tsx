@@ -13,7 +13,6 @@ import {
   Tabs,
   Tag,
   cash,
-  scopes,
   tone,
   useBook,
   useTask,
@@ -25,7 +24,7 @@ export function EventEdit({ entry, seed }: { entry?: Change; seed?: Omit<Change,
   const task = useTask()
   const [form, set] = useState({
     on: entry?.on || state.today,
-    book: entry?.book || (scope === 'edu' ? 'edu' : 'main'),
+    book: entry?.book || (scope === 'family' ? state.members[0] || Object.keys(state.owners)[0] : scope),
     type: entry?.type || '收入',
     direction: entry?.direction || state.changeTypes['收入'],
     amount: entry?.amount || '',
@@ -39,7 +38,7 @@ export function EventEdit({ entry, seed }: { entry?: Change; seed?: Omit<Change,
           await mutate(
             entry ? 'event_update' : 'event',
             entry ? { ...form, id: entry.id, action: 'edit' } : form,
-            '已保存到「' + scopes[form.book] + '」的重大资产变动，账户余额不变',
+            '已保存到「' + state.bookNames[form.book] + '」的重大资产变动，账户余额不变',
           )
           open(null)
         })}
@@ -56,7 +55,7 @@ export function EventEdit({ entry, seed }: { entry?: Change; seed?: Omit<Change,
           </Field>
           <Field label="归属账本">
             <Select
-              values={{ main: scopes.main, edu: scopes.edu }}
+              values={state.owners}
               value={form.book}
               onChange={(book) => set({ ...form, book: book as Change['book'] })}
             />
@@ -102,7 +101,7 @@ export function EventEdit({ entry, seed }: { entry?: Change; seed?: Omit<Change,
 }
 
 function VoidChange({ entry, close }: { entry: Change; close: () => void }) {
-  const { mutate } = useBook()
+  const { mutate, state } = useBook()
   const task = useTask()
   const [reason, set] = useState('')
   return (
@@ -114,7 +113,7 @@ function VoidChange({ entry, close }: { entry: Change; close: () => void }) {
         })}
       >
         <p>
-          {entry.on} · {scopes[entry.book]} · {entry.type} · {cash(entry.amount)}
+          {entry.on} · {state.bookNames[entry.book]} · {entry.type} · {cash(entry.amount)}
         </p>
         <Field label="作废原因">
           <input required autoFocus maxLength={300} value={reason} onChange={(e) => set(e.target.value)} />
@@ -175,7 +174,7 @@ function Summary({ data }: { data: ChangeSummary }) {
 }
 
 function ChangeList({ data }: { data: ChangeSummary }) {
-  const { open } = useBook()
+  const { open, state } = useBook()
 
   const [tab, setTab] = useState('active')
   const [voiding, setVoiding] = useState<Change>()
@@ -214,7 +213,7 @@ function ChangeList({ data }: { data: ChangeSummary }) {
                   <td className="date">
                     <time>{row.on}</time>
                   </td>
-                  <td>{scopes[row.book]}</td>
+                  <td>{state.bookNames[row.book]}</td>
                   <td>
                     <Tag>{row.type}</Tag> {row.direction}
                   </td>

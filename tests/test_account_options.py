@@ -40,7 +40,8 @@ def test_purpose_is_a_label_not_a_new_calculation(book, vault, base, cash, educa
     ledger.manage_option(book, "custody", dict(key=custody, name="新托管"))
     view = ledger.valuation(book, today(), "family")
     assert view["cash"] == cash and view["net"] == "100.00"
-    assert reports.special_assets(book, today())["educationTotal"] == education
+    assert ledger.valuation(book, today(), "edu")["net"] == education
+    assert reports.special_assets(book, today())["sections"][0]["total"] is None
     assert "reservedTotal" not in reports.special_assets(book, today())
     assert view["lines"][0]["use"] == base
     assert ledger.option_list(book, "use")[use]["base"] == base

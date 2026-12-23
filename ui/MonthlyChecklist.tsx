@@ -1,4 +1,5 @@
 import { useEffect, useState, type ClipboardEvent } from 'react'
+import { useResource } from './useResource'
 import { MonthComparison } from './MonthComparison'
 import { Check, ClipboardCheck, Save } from 'lucide-react'
 import { api, errorText } from './api'
@@ -11,10 +12,9 @@ import {
   Panel,
   Tag,
   UnitAmount,
-  checklistDate,
+  monthEnd,
   previousMonthEnd,
   qty,
-  scopes,
   time,
   useBook,
   useTask,
@@ -24,7 +24,7 @@ import {
 export type Account = {
   id: string
   name: string
-  book: 'main' | 'edu'
+  book: string
   category: string
   categoryLabel?: string
   unit: string
@@ -46,7 +46,7 @@ type Packet = {
   conflicts: { name: string; unit: string; value: string }[]
 }
 
-function accountLabel(r: Account) {
+function accountLabel(r: Account, scopes: Record<string, string>) {
   return [
     scopes[r.book],
     r.categoryLabel || r.category,
@@ -81,7 +81,6 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
   const stale = packet && state.rev !== packet.rev
   const locked = busy || task.pending
   const rows = packet?.rows || []
-  const done = rows.filter((r) => r.done).length
   const selected = rows.filter((r) => items[r.id])
   const invalid = selected.filter((r) => !valid(items[r.id]))
   const shown = rows.filter(
@@ -98,11 +97,17 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
   )
   const reports = state.reports.filter((r) => r.kind === 'month' && r.current && r.on.startsWith(month))
   const latest = reports.find((r) => r.scope === scope) ?? reports[0]
+  const complete = reports.some((r) => r.on === on)
+  const future = on > today
+  const editable = !future && !complete
+  const drafts = checklist.drafts.filter((d) => d === monthEnd(d))
+  const legacy = checklist.drafts.filter((d) => d !== monthEnd(d))
 
   useEffect(() => {
     if (packet && !dirty && packet.rev !== state.rev && !locked && !preview) reset(on)
   }, [state.rev, packet, dirty, locked, preview, on])
   useEffect(() => {
+    if (!editable) return
     let active = true
     api<Packet>('checklist?on=' + on)
       .then((p) => {
@@ -116,7 +121,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
     return () => {
       active = false
     }
-  }, [on, refresh])
+  }, [on, refresh, editable])
 
   function reset(next: string) {
     load(undefined)
@@ -183,7 +188,9 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
       <section className="panel stack compact">
         <div className="row wrap spaced">
           <div>
-            <h2>截至 {on}</h2>
+            <h2>
+              {month} · {complete ? '已对账' : future ? '未到月末' : '月末对账'}
+            </h2>
           </div>
           <div className="row wrap monthSelect">
             <input
@@ -194,10 +201,10 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
               value={month}
               onChange={(e) => {
                 const m = e.target.value
-                if (m && e.target.validity.valid) switchDate(checklistDate(m, today))
+                if (m && e.target.validity.valid) switchDate(monthEnd(m))
               }}
             />
-            <button className="link" onClick={() => switchDate(today)}>
+            <button className="link" onClick={() => switchDate(monthEnd(today))}>
               本月
             </button>
             <button className="link" onClick={() => switchDate(previousMonthEnd(today))}>
@@ -205,29 +212,20 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
             </button>
           </div>
         </div>
-        <div>
-          <div className="row wrap spaced monthStatus">
-            {latest ? (
-              <button className="link" onClick={() => open({ type: 'snapshot', id: latest.id })}>
-                {scopes[latest.scope]}月报 · {latest.on} · 第 {latest.version} 版
-              </button>
-            ) : (
-              <span>尚未生成月报</span>
-            )}
-            {packet && (
-              <b className="positive">
-                已核对 {done} / {rows.length}
-              </b>
-            )}
-          </div>
-          <div className="progressBar">
-            <i style={{ width: (rows.length ? (done / rows.length) * 100 : 0) + '%' }} />
-          </div>
+        <div className="row wrap spaced monthStatus">
+          {latest && (
+            <button className="link" onClick={() => open({ type: 'snapshot', id: latest.id })}>
+              {latest.bookNames?.[latest.scope] || state.bookNames[latest.scope]}月报 · {latest.on} · 第{' '}
+              {latest.version} 版
+            </button>
+          )}
+          {future && <small>{on} 开放本月对账，往月可补办。</small>}
+          {editable && <small>截至 {on}</small>}
         </div>
-        {!!checklist.drafts.length && (
+        {!!drafts.length && (
           <div className="row wrap draftList">
             <small>对账草稿</small>
-            {checklist.drafts.map((d) => (
+            {drafts.map((d) => (
               <button className="link" key={d} onClick={() => switchDate(d)}>
                 {d}
               </button>
@@ -235,8 +233,26 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
           </div>
         )}
         <LegacyDrafts />
+        {legacy.map((d) => (
+          <OldWorksheet key={d} on={d} />
+        ))}
       </section>
-      {error ? (
+      {!editable ? (
+        complete && (
+          <div className="statementGrid">
+            {reports.map((r) => (
+              <button
+                className="panel settledBook"
+                key={r.id}
+                onClick={() => open({ type: 'snapshot', id: r.id })}
+              >
+                <small>{r.bookNames?.[r.scope] || state.bookNames[r.scope]}净资产</small>
+                <strong>{cash(r.net)}</strong>
+              </button>
+            ))}
+          </div>
+        )
+      ) : error ? (
         <Note warn>
           {error}{' '}
           <button className="link" onClick={() => switchDate(on)}>
@@ -305,8 +321,11 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                   <option value="all">全部账户</option>
                   <option value="pending">仅待核</option>
                   <option value="selected">本次选择</option>
-                  <option value="main">个人</option>
-                  <option value="edu">教育基金独立账户</option>
+                  {Object.entries(state.owners).map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
                   <option value="debt">负债</option>
                 </select>
                 <span className="grow" />
@@ -340,7 +359,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                     <div key={r.id} className={'monthLine' + (value ? ' picked' : '')}>
                       <div>
                         <b>{r.name}</b> {r.debt && <Tag kind="warn">负债</Tag>}
-                        <small>{accountLabel(r)}</small>
+                        <small>{accountLabel(r, state.bookNames)}</small>
                       </div>
                       <div className="monthBase">
                         <UnitAmount value={r.base} unit={r.unit} />
@@ -424,7 +443,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
           )}
         </Panel>
       )}
-      {preview && packet && (
+      {editable && preview && packet && (
         <MonthlyConfirmation
           packet={packet}
           hiddenCount={selected.length - shown.filter((r) => items[r.id]).length}
@@ -440,7 +459,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
 type Proposal = {
   pin: string
   totals: {
-    scope: 'main' | 'edu' | 'family'
+    scope: string
     net: string | null
     assets: string | null
     debts: string | null
@@ -448,7 +467,6 @@ type Proposal = {
   }[]
   missing: string[]
   stale: string[]
-  pending: number
   transit: string[]
   closed: string[]
   checks: { name: string; reason: string; kind: string }[]
@@ -514,7 +532,7 @@ function MonthlyConfirmation({
             acceptedStale: staleOk ? report!.stale : [],
             transitOk,
           },
-          on.slice(0, 7) + ' 月报已保存' + (report!.pending ? '，合并报表待核实归属' : ''),
+          on.slice(0, 7) + ' 月报已保存',
         )
       } else {
         await mutate('checklist', { on, items, rev }, '仅更新 ' + selected.length + ' 项余额，月报未变')
@@ -541,11 +559,10 @@ function MonthlyConfirmation({
             {!!report.missing.length && (
               <Note warn>缺少 {report.missing.join('、')} 报价，暂不能保存月报。可先更新所填余额。</Note>
             )}
-            {!!report.pending && <Note warn>教育基金有 {report.pending} 项归属待核，暂不生成合并月报。</Note>}
             <div className="statementGrid">
               {report.totals.map((t) => (
                 <div key={t.scope}>
-                  <span>{scopes[t.scope]}净资产</span>
+                  <span>{state.bookNames[t.scope]}净资产</span>
                   <strong>{cash(t.net)}</strong>
                   <small>
                     资产 {cash(t.assets)} · 负债 {cash(t.debts)}
@@ -553,7 +570,7 @@ function MonthlyConfirmation({
                 </div>
               ))}
             </div>
-            {report.totals.some((t) => t.version > 1) && <Note>本月已有月报，保存将新增版本。</Note>}
+            {report.totals.some((t) => t.version > 1) && <Note>本月已有旧版期中报表，将保留历史版本。</Note>}
             {!!report.closed.length && (
               <small>已关闭的 {report.closed.length} 个账户按对账日历史余额计入。</small>
             )}
@@ -591,7 +608,7 @@ function MonthlyConfirmation({
                 <div key={r.id} className="pair">
                   <span>
                     {r.name}
-                    <small>{accountLabel(r)}</small>
+                    <small>{accountLabel(r, state.bookNames)}</small>
                   </span>
                   <div>
                     <UnitAmount value={items[r.id] === 'keep' ? r.base : items[r.id]} unit={r.unit} />
@@ -615,7 +632,7 @@ function MonthlyConfirmation({
                   <span>
                     {r.name}
                     <small>
-                      {accountLabel(r)} · {r.checked}
+                      {accountLabel(r, state.bookNames)} · {r.checked}
                     </small>
                   </span>
                   <UnitAmount value={r.base} unit={r.unit} />
@@ -636,7 +653,7 @@ function MonthlyConfirmation({
         {stale && <Note warn>账本已更新，请重新读取。</Note>}
         {task.alert}
         <div className="actions">
-          {selected.length > 0 && (
+          {selected.length > 0 && !!report?.missing.length && (
             <button type="button" className="link" disabled={blocked} onClick={() => save(false)}>
               仅更新已填余额
             </button>
@@ -654,6 +671,53 @@ function MonthlyConfirmation({
   )
 }
 
+function OldWorksheet({ on }: { on: string }) {
+  const { state, mutate } = useBook()
+  const [expanded, toggle] = useState(false)
+  const task = useTask()
+  const { data, error } = useResource<Packet>(expanded ? 'checklist?on=' + on : null, state.rev)
+  return (
+    <details onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>旧版月中草稿 · {on}</summary>
+      {data && (
+        <>
+          {data.rows
+            .filter((r) => data.items[r.id])
+            .map((r) => (
+              <div key={r.id} className="pair">
+                <span>{r.name}</span>
+                <b>
+                  {data.items[r.id] === 'keep' ? r.base : data.items[r.id]} {r.unit}
+                </b>
+              </div>
+            ))}
+          {data.conflicts.map((r, i) => (
+            <div className="pair" key={i}>
+              <span>{r.name}</span>
+              <b>
+                {r.value} {r.unit}
+              </b>
+            </div>
+          ))}
+          <button
+            className="link dangerText"
+            disabled={task.pending}
+            onClick={() => {
+              if (window.confirm('清除这份旧版草稿？'))
+                void task.run(async () => {
+                  await mutate('checklist_discard', { on, rev: data.rev }, '已清除草稿')
+                })
+            }}
+          >
+            清除草稿
+          </button>
+        </>
+      )}
+      {error && <Note warn>{error}</Note>}
+      {task.alert}
+    </details>
+  )
+}
 function LegacyDrafts() {
   const { state } = useBook()
   if (!state.drafts.length) return null
@@ -663,7 +727,7 @@ function LegacyDrafts() {
       {state.drafts.map((d) => (
         <details key={d.id}>
           <summary>
-            {d.on} · {scopes[d.scope]} · {d.kind === 'month' ? '月报' : '时点'} · {d.state}
+            {d.on} · {state.bookNames[d.scope]} · {d.kind === 'month' ? '月报' : '时点'} · {d.state}
           </summary>
           {d.note && <p>{d.note}</p>}
           {Object.entries(d.items)

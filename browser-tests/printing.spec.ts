@@ -1,4 +1,4 @@
-import { click, openPage, openDemo } from './navigation'
+import { click, openPage, openDemo, lastMonth } from './navigation'
 import { test, expect, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 
@@ -18,9 +18,13 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   await openDemo(page)
   await openPage(page, '数据管理')
   await page.locator('.headActions').getByText('导入表格').click()
+  const on = await lastMonth(page)
   const csv = [
-    '账户名称,分类,单位,余额或数量',
-    ...Array.from({ length: 96 }, (_, i) => 'WLP' + String(i).padStart(4, '0') + ',活期,CNY,2468135.97'),
+    '账户名称,分类,单位,余额或数量,核对日',
+    ...Array.from(
+      { length: 96 },
+      (_, i) => 'WLP' + String(i).padStart(4, '0') + ',活期,CNY,2468135.97,' + on,
+    ),
   ].join('\n')
   await page
     .getByLabel('导入文件')
@@ -48,6 +52,7 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   await expect(rows.first()).toContainText('WLP0000')
 
   await openPage(page, '月度对账')
+  await click(page, '上月')
   await click(page, '完成对账')
   await page.getByLabel('对账备注').fill('WL-note-private')
   await click(page, '确认并保存月报')

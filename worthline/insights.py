@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal as D
 
-from . import ledger, markets, pricing
+from . import books, ledger, markets, pricing
 from .accounts import free_share
 from .common import ONE, ZERO, check, day, dec, dump, money, num, region_name, string
 
@@ -97,11 +97,12 @@ def previous_date(on):
     return (date.fromisoformat(on).replace(day=1) - timedelta(days=1)).isoformat()
 
 
-def prior(book, view):
+def prior(book, view, *, all_accounts=False):
     on = previous_date(view["on"])
     if on < "1900-01-01":
         return {}
-    return {p["id"]: p for p in ledger.valuation(book, on, view["scope"])["lines"]}
+    values = ledger.all_accounts(book, on) if all_accounts else ledger.valuation(book, on, view["scope"])
+    return {p["id"]: p for p in values["lines"]}
 
 
 def change(p, old, threshold, actual=None):
@@ -130,8 +131,8 @@ def change(p, old, threshold, actual=None):
 def monthly(book, data):
     on = day(data["on"])
     check(data.get("rev") == book.rev, "账本已更新，请重新读取清单", 409)
-    view = ledger.valuation(book, on, "family")
-    history = prior(book, view)
+    view = ledger.all_accounts(book, on)
+    history = prior(book, view, all_accounts=True)
     limit = D(preferences(book)["change"])
     items = data.get("items", {})
     check(isinstance(items, dict), "清单格式有误")
@@ -162,8 +163,6 @@ def checks(view, changes):
             continue
         name = p["name"].casefold()
         src = p.get("source", "")
-        if p.get("pendingOwner"):
-            warn(p, "归属", "可能与个人账户重复，需核实教育基金归属")
         if p["missing"]:
             warn(p, "行情", "缺少 " + "、".join(p["missing"]) + " 报价")
         if p["stale"]:
@@ -260,9 +259,10 @@ def distribution(view):
         add("托管方式", p.get("custodyLabel") or p.get("custody") or "未填方式", p, amount)
         add("币种", p["unit"], p, amount, p["unit"])
         add("流动性", layer(p), p, amount)
-        share = D(p["share"]) / 100 if p["book"] == "main" and view["scope"] != "edu" else ONE
+        share = D(p["share"]) / 100 if p["book"] != "edu" and view["scope"] != "edu" else ONE
         if share:
-            education = p.get("useLabel", "教育基金") if p["use"] == "教育基金" else "教育基金"
+            destination = view.get("bookNames", {}).get("edu", "教育基金")
+            education = p.get("useLabel", destination) if p["use"] == "教育基金" else destination
             add("用途", education, p, None if amount is None else amount * share)
         if share < ONE:
             add(
@@ -289,8 +289,8 @@ def distribution(view):
     return result
 
 
-def compare_month(book, view):
-    history = prior(book, view)
+def compare_month(book, view, *, all_accounts=False):
+    history = prior(book, view, all_accounts=all_accounts)
     threshold = D(preferences(book)["change"])
     return {p["id"]: change(p, history.get(p["id"]), threshold) for p in view["lines"]}
 
@@ -330,7 +330,7 @@ def tree_settings(book, scope):
 
 def save_tree(book, data):
     scope = data["scope"]
-    check(scope in ledger.BOOKS, "请选择账本")
+    check(scope in books.names(book), "请选择账本")
     order, expanded = data["order"], data["expanded"]
     check(
         isinstance(order, list) and isinstance(expanded, list) and len(expanded) <= 10000, "展开范围无效"

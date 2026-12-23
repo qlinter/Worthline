@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from . import (
     VERSION,
     backup_status,
+    books,
     card_budget,
     checklist,
     current_sheet,
@@ -28,6 +29,7 @@ from . import (
     migration,
     pricing,
     reports,
+    specials,
 )
 from .commands import BookCommands
 from .common import Issue, check, day, today
@@ -205,12 +207,15 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def state(request: Request, scope: str = "main"):
         with session(request) as (v, b):
             on = today()
+            catalog = books.state(b)
+            if scope not in catalog["scopes"] and scope in catalog["bookNames"]:
+                scope = next(iter(catalog["owners"]))
             current = ledger.valuation(b, on, scope)
             plans = b.all("plan")
             history = reports.catalog(b)
             base = next((s for s in history if s["scope"] == scope and s["current"]), None)
             delta = None
-            if base and not current["missing"] and not (scope == "family" and current["pendingOwners"]):
+            if base and not current["missing"]:
                 delta = reports.compare(
                     b.require("snapshot", base["id"]),
                     {**current, "events": ledger.active_events(b, on)},
@@ -224,6 +229,9 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "analysis": insights.overview(b, current),
                 "settings": settings(b),
                 "market": runtime.status(),
+                "specialLinks": specials.links(b),
+                "withReturns": sorted({r["position"] for r in b.all("return_entry")}),
+                **catalog,
                 **ledger.account_options(b),
                 "changeTypes": ledger.CHANGE_DIRECTIONS,
                 "positions": [ledger.normalize_use(p) for p in b.all("position")],
@@ -233,7 +241,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "reports": history,
                 "estimates": b.all("estimate"),
                 "delta": delta,
-                "plans": plans,
+                "plans": reports.plans_for(current, plans),
                 "liquidity": [reports.liquidity(current, plans, n) for n in (30, 90)],
                 "backups": v.backups()[:60],
                 "backupStatus": backup_status.status(b, current["on"]),
@@ -290,7 +298,12 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def special(request: Request):
         with session(request) as (_, b):
             on = today()
-            return {**reports.special_assets(b, on), "budget": card_budget.summary(b, on)}
+            data = reports.special_assets(b, on)
+            data["rev"] = b.rev
+            for section in data["sections"]:
+                if section["kind"] == "budget" and not section["removed"]:
+                    section["budget"] = card_budget.summary(b, on, section["id"])
+            return data
 
     @app.get("/api/changes")
     def changes(request: Request, scope: str, start: str = "", end: str = ""):
@@ -393,8 +406,12 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     @app.post("/api/card-budget/export")
     def export_card_budget(request: Request, data: dict):
         with session(request) as (_, b):
-            summary = card_budget.summary(b, today())
+            section = specials.require(b, data.get("section", "cards"), "budget")
+            summary = card_budget.summary(b, today(), section["id"])
             tables = exports.card_budget_tables(summary, masked=data.get("full") is not True)
+            if section["id"] != "cards" or section["name"] != "球星卡":
+                tables = {"专项月度记录": tables["球星卡月度记录"], "累计统计": tables["累计统计"]}
+                return payload(exports.workbook(tables), "Worthline-budget-" + summary["month"] + ".xlsx")
             return payload(exports.workbook(tables), "Worthline-cards-" + summary["month"] + ".xlsx")
 
     @app.post("/api/export")

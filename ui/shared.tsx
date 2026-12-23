@@ -39,8 +39,6 @@ export function monthEnd(month: string, monthsAgo = 0) {
   return new Date(Date.UTC(year, number - monthsAgo, 0)).toISOString().slice(0, 10)
 }
 export const previousMonthEnd = (day: string) => monthEnd(day, 1)
-export const checklistDate = (month: string, today: string) =>
-  month === today.slice(0, 7) ? today : monthEnd(month)
 export function fmt(n: string | number | undefined | null, digits = 2, sign = false) {
   if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return '—'
   // Intl accepts decimal strings directly in the supported browsers. Keep cents beyond 2^53.

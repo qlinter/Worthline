@@ -12,7 +12,6 @@ import {
   time,
   cash,
   qty,
-  scopes,
   useTask,
 } from './shared'
 import { optionLabels, purposeFields } from './accountFields'
@@ -303,7 +302,7 @@ export function ImportDialog() {
                   <span>
                     <b>{r.name}</b>
                     <small>
-                      {[scopes[r.book as 'main' | 'edu'], r.institution, r.network, r.category]
+                      {[state.bookNames[r.book], r.institution, r.network, r.category]
                         .filter(Boolean)
                         .join(' · ')}
                     </small>
@@ -355,11 +354,7 @@ export function ImportDialog() {
           <Field label={legacy ? '实际盘点日（请按账单手动指定）' : '默认核对日（文件中已填写的日期优先）'}>
             <input type="date" value={on} max={state.today} onChange={(e) => set(e.target.value)} />
           </Field>
-          {legacy && (
-            <Note warn>
-              核对外币单位。合计与明细只选一组。若教育基金已计入「个人」，取消独立行并填写划拨比例。
-            </Note>
-          )}
+          {legacy && <Note warn>核对外币单位。合计与明细只选一组。重复持仓请取消独立行并填写划拨比例。</Note>}
           <div className="row wrap">
             <button className="link" onClick={() => update(rows.map((r) => ({ ...r, include: false })))}>
               全部取消
@@ -379,7 +374,7 @@ export function ImportDialog() {
                   <th className="num">原值</th>
                   <th>单位</th>
                   <th>分类</th>
-                  <th className="num">教育基金 %</th>
+                  <th className="num">{state.owners.edu || '划拨'} %</th>
                 </tr>
               </thead>
               <tbody>
@@ -395,7 +390,7 @@ export function ImportDialog() {
                     </td>
                     <td>
                       {r.source.split('!')[1]}
-                      <small>{scopes[r.book as 'main' | 'edu']}</small>
+                      <small>{state.bookNames[r.book]}</small>
                       <small>{r.checks}</small>
                     </td>
                     <td>
@@ -459,9 +454,9 @@ export function ImportDialog() {
                       )}
                     </td>
                     <td>
-                      {r.book === 'main' && (
+                      {r.book !== 'edu' && !!state.owners.edu && (
                         <input
-                          aria-label={scopes.edu + ' ' + r.source}
+                          aria-label={state.owners.edu + ' ' + r.source}
                           value={r.share || ''}
                           inputMode="decimal"
                           onChange={(e) => patch(i, { share: e.target.value })}
@@ -535,7 +530,7 @@ export function ImportDialog() {
 }
 
 export function BatchDetail({ id }: { id: string }) {
-  const { open, mutate } = useBook(),
+  const { state, open, mutate } = useBook(),
     task = useTask()
   const { data: doc, error } = useResource<
     Preview & Summary & { note: string; choices: Record<string, unknown>; decisions: Record<string, string> }
@@ -564,7 +559,7 @@ export function BatchDetail({ id }: { id: string }) {
               {Object.entries(doc.comparison || {}).map(([s, c]) => (
                 <div className="pair" key={s}>
                   <span>
-                    {scopes[s as 'main' | 'edu']} · 旧表 {cash(c.legacy)}
+                    {state.bookNames[s]} · 旧表 {cash(c.legacy)}
                   </span>
                   <b>
                     导入后 {cash(c.net)} · {c.diff === null ? '缺价' : cash(c.diff, 2, true)}
@@ -592,7 +587,9 @@ export function BatchDetail({ id }: { id: string }) {
             </div>
           </details>
           {ask && (
-            <Note warn>撤回将移除此批次新增的持仓、核对和原报价。已有后续引用的批次请在月度对账中更正。</Note>
+            <Note warn>
+              撤回将移除此批次新增的持仓、核对和原报价。已有后续引用的批次请在账户与资产中更正。
+            </Note>
           )}
           {task.alert}
           <div className="actions">

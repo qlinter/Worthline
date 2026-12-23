@@ -21,7 +21,6 @@ CATEGORIES = (
 )
 UNITS = ("CNY", *SYMBOLS)
 SCOPES = {"main": "个人", "edu": "教育基金", "family": "合并"}
-BOOKS = tuple(SCOPES)
 USES = ("自由", "受限", SCOPES["edu"], "在途")
 # Stable keys preserve old book references. Category names are independent of these labels.
 RULES = {
@@ -83,17 +82,14 @@ def sign(pos):
 
 
 def portion(p, scope):
-    check(scope in BOOKS, "请选择账本")
-    if scope == "family":
+    if scope == "family" or p["book"] == scope:
         return ONE
-    if scope == "main":
-        return ONE if p["book"] == "main" else ZERO
-    return ONE if p["book"] == "edu" else D(p["share"]) / 100
+    return D(p["share"]) / 100 if scope == "edu" else ZERO
 
 
 def free_share(p, scope):
     """Fraction available to the personal book after education and purpose restrictions."""
-    if p["book"] != "main" or scope == "edu" or p["use"] != "自由":
+    if p["book"] == "edu" or scope == "edu" or p["use"] != "自由":
         return ZERO
     return ONE - D(p["share"]) / 100
 
@@ -103,7 +99,7 @@ def identity(p):
     return tuple(p.get(key, "") for key in ("book", "institution", "name", "unit", "network"))
 
 
-def pos_data(data, *, purposes=None, custodies=None):
+def pos_data(data, *, purposes=None, custodies=None, owners=("main", "edu")):
     cat = "crypto" if data["category"] == "数字资产" else data["category"]
     unit = data["unit"]
     book = data.get("book", "main")
@@ -116,20 +112,19 @@ def pos_data(data, *, purposes=None, custodies=None):
     else:
         check(use_key == use, "资金用途无效")
     check(
-        cat in CATEGORIES and unit in UNITS and book in ("main", "edu") and use in RULES["use"],
+        cat in CATEGORIES and unit in UNITS and book in owners and use in RULES["use"],
         "分类、单位或账本无效",
     )
     check(unit not in COINS or cat == "crypto", "代币数量请选择 crypto 分类")
     share = num(data.get("share") or "0", label="教育基金比例")
     check(
-        share <= 100 and not (share and (cat in DEBT or book == "edu")),
+        share <= 100 and not (share and (cat in DEBT or book == "edu" or "edu" not in owners)),
         "教育基金比例不能超过 100% 或重复指定用途",
     )
-    if use == SCOPES["edu"] and book == "main":
+    if use == SCOPES["edu"] and book != "edu":
+        check("edu" in owners, "划拨账本已删除，请先恢复或更改用途")
         check(cat not in DEBT, "负债不可划为教育基金")
         share = D(100)
-    pending_owner = bool(data.get("pendingOwner", False))
-    check(not pending_owner or book == "edu", "只有「教育基金」中的独立账户可以标为归属待核")
     due = day(data.get("due"), future=True) if data.get("due") else ""
     region = region_name(data.get("region", "Onshore"))
     check(region in REGIONS, "地区无效")
@@ -144,9 +139,8 @@ def pos_data(data, *, purposes=None, custodies=None):
     cost = num(data.get("cost") or 0, label="成本")
     paid = num(data.get("dividends") or 0, label="已收分红")
     last_paid = day(data["dividendOn"]) if data.get("dividendOn") else ""
-    if cat == "门店权益":
-        check(return_capital <= cost, "已收回本金不能超过累计实缴")
-        check(not last_paid or paid, "填写分红日期前请先填写累计分红")
+    check(return_capital <= cost, "已收回本金不能超过累计投入")
+    check(not last_paid or paid, "填写分红日期前请先填写累计分红")
     custody = string(data.get("custody", ""), "托管方式", 24, True)
     check(
         not custody or custody in (CUSTODIES if custodies is None else custodies),
@@ -182,7 +176,6 @@ def pos_data(data, *, purposes=None, custodies=None):
         network=string(data.get("network", ""), "网络", 100, True),
         renew=rule == "定存" and data.get("renew") is True,
         certain=rule == "应收" and data.get("certain") is True,
-        pendingOwner=pending_owner,
     )
 
 

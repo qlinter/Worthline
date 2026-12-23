@@ -1,4 +1,4 @@
-import { btn, click, openPage } from './navigation'
+import { btn, click, openPage, lastMonth } from './navigation'
 import { test, expect, Page } from '@playwright/test'
 import { mkdirSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -13,6 +13,9 @@ const pass = 'local-example-only-753'
 async function add(page: Page, name: string, amount: string, cat: string, unit = 'CNY') {
   await page.locator('.headActions').getByText('添加账户').click()
   await modal(page).getByPlaceholder('如 工资卡、美元定存').fill(name)
+  await modal(page)
+    .getByLabel('余额核对日')
+    .fill(await lastMonth(page))
   await select(page, '分类', cat)
   await select(page, '货币 / 单位', unit)
   await modal(page).getByPlaceholder('请输入数字，允许 0').fill(amount)
@@ -59,6 +62,9 @@ test('new vault, import, edits, quote overrides, monthly reconciliation, backup 
   await modal(page)
     .getByText(/对账凭证/)
     .click()
+  await modal(page)
+    .getByLabel('凭证日期')
+    .fill(await lastMonth(page))
   const attachment = Buffer.from('%PDF-1.4\nSyntheticEvidence1234\n%%EOF')
   await modal(page)
     .locator('input[type=file]')
@@ -81,6 +87,12 @@ test('new vault, import, edits, quote overrides, monthly reconciliation, backup 
       .first()
       .getByText('手填', { exact: true })
       .click()
+    await modal(page)
+      .getByLabel('起始日期')
+      .fill(await lastMonth(page))
+    await modal(page)
+      .getByLabel(/有效至/)
+      .fill((await page.locator('.stampDate').innerText()).trim())
     await modal(page)
       .getByLabel(/每单位折合/)
       .fill(px)
@@ -115,7 +127,8 @@ test('new vault, import, edits, quote overrides, monthly reconciliation, backup 
   await expect(bank).toContainText('50,300.00')
   await click(page, '财务总览')
   await expect(page.locator('.bigNet')).toContainText('65,300.00')
-  await click(page, '月度对账')
+  await openPage(page, '月度对账')
+  await click(page, '上月')
   await expect(page.locator('.monthValue input')).toHaveCount(4)
   const paste = async (text: string) =>
     page
@@ -234,7 +247,7 @@ test('new vault, import, edits, quote overrides, monthly reconciliation, backup 
   await click(page, '仅验证文件')
   await expect(modal(page)).toContainText('校验通过')
   await expect(modal(page)).toContainText('1 笔重大资产变动')
-  await expect(modal(page)).toContainText('1 个月的球星卡预算与消费')
+  await expect(modal(page)).toContainText('1 条专项预算记录')
   await expect(btn(page, '确认恢复')).toHaveCount(0)
   await click(page, '继续恢复主数据')
   await expect(modal(page)).toContainText('登录密码和本机设置不变')

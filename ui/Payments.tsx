@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import {
   useBook,
   Field,
+  Select,
   Dialog,
   Actions,
   Tag,
@@ -93,7 +94,17 @@ export function Arrival({ short = false }: { short?: boolean }) {
 export function PaymentEdit() {
   const { mutate, open, state } = useBook(),
     task = useTask()
-  const [form, set] = useState({ due: state.today, name: '', amount: '', income: false })
+  const combined = state.current.scope === 'family'
+  const owners = combined
+    ? Object.fromEntries(state.members.map((k) => [k, state.bookNames[k]]))
+    : state.owners
+  const [form, set] = useState({
+    book: combined ? state.members[0] : state.current.scope,
+    due: state.today,
+    name: '',
+    amount: '',
+    income: false,
+  })
   return (
     <Dialog title="新增收支计划" desc="已入账的应收应付无需重复添加。">
       <form
@@ -111,6 +122,16 @@ export function PaymentEdit() {
               onChange={(e) => set({ ...form, name: e.target.value })}
             />
           </Field>
+          {combined && (
+            <Field label="所属账本" wide>
+              <Select
+                name="所属账本"
+                value={form.book}
+                values={owners}
+                onChange={(book) => set({ ...form, book })}
+              />
+            </Field>
+          )}
           <Field label="预计日期">
             <input
               required
@@ -150,9 +171,13 @@ export function Plans() {
       <div className="split">
         <Arrival />
         <Panel
-          title="个人收支计划"
+          title={state.scopes[state.current.scope] + '收支计划'}
           action={
-            <button className="link" onClick={() => open({ type: 'payment' })}>
+            <button
+              className="link"
+              disabled={state.current.scope === 'family' && !state.members.length}
+              onClick={() => open({ type: 'payment' })}
+            >
               <Plus size={15} />
               添加计划
             </button>
@@ -164,7 +189,10 @@ export function Plans() {
                 <div key={p.id}>
                   <div className="grow">
                     <b>{p.name}</b>
-                    <small>{p.due}</small>
+                    <small>
+                      {p.due}
+                      {state.current.scope === 'family' && ' · ' + state.bookNames[p.book || 'main']}
+                    </small>
                   </div>
                   <strong>{cash(+p.amount * (p.income ? 1 : -1), 2, true)}</strong>
                   <button
