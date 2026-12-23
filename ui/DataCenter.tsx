@@ -84,15 +84,16 @@ export function Backup() {
     { open, msg, reload, state } = useBook()
   const folder = state.storage?.backup || ''
   const [destination, saveTo] = useState(folder)
-  const [local, saveLocally] = useState(false)
+  const [mode, selectMode] = useState('folder')
+  const local = mode === 'local'
   const [browsing, browse] = useState(false)
-  const [independent, set] = useState(true),
+  const [independent, set] = useState(false),
     [password, p] = useState(''),
     [confirm, c] = useState('')
   return (
     <>
       <Dialog
-        title="导出备份"
+        title="创建备份"
         desc={state.storage?.username + ' · 完整加密账本 (.wlb)'}
         close={() => {
           if (!task.pending) open(null)
@@ -100,27 +101,39 @@ export function Backup() {
       >
         <form
           className="stack compact"
+          onChange={() => task.fail('')}
           onSubmit={task.submit(async () => {
             if (independent && (password.length < 8 || password !== confirm))
               throw Error('密码至少 8 位，且两次需一致')
             const passwordForCopy = independent ? password : ''
-            if (local) {
+            if (mode === 'folder') {
+              await api('backup', { password: passwordForCopy, toFolder: folder })
+            } else if (local) {
               await api('backup', { password: passwordForCopy, exportFolder: destination.trim() })
             } else {
               await download('backup', { password: passwordForCopy })
             }
             open(null)
-            msg(local ? '备份已导出，请验证文件' : '已生成加密备份，请确认下载完成后验证该文件')
+            msg(mode !== 'download' ? '备份已保存，请验证文件' : '已生成加密备份，请确认下载完成后验证该文件')
             await reload()
           })}
         >
           <label className="check">
-            <input type="checkbox" checked={independent} onChange={(e) => set(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={independent}
+              onChange={(e) => {
+                set(e.target.checked)
+                p('')
+                c('')
+              }}
+              disabled={task.pending}
+            />
             自定义备份密码
           </label>
           {independent ? (
             <>
-              <Field label="导出密码">
+              <Field label="备份密码">
                 <input
                   required
                   minLength={8}
@@ -147,15 +160,16 @@ export function Backup() {
           <Field label="保存位置">
             <Select
               disabled={task.pending}
-              values={{ download: '浏览器下载', local: '指定文件夹' }}
-              value={local ? 'local' : 'download'}
-              onChange={(v) => saveLocally(v === 'local')}
+              values={{ folder: '备份文件夹', download: '浏览器下载', local: '指定文件夹' }}
+              value={mode}
+              onChange={selectMode}
             />
           </Field>
+          {mode === 'folder' && <small className="storagePath">{folder}</small>}
           {local && (
             <div className="stack compact">
               <input
-                aria-label="导出文件夹"
+                aria-label="备份目标文件夹"
                 placeholder="已有文件夹的完整路径"
                 required
                 value={destination}
@@ -179,7 +193,7 @@ export function Backup() {
           )}
           {task.alert}
           <Actions
-            label="导出 .wlb"
+            label={mode === 'download' ? '下载 .wlb' : '保存 .wlb'}
             disabled={task.pending || (local && !destination.trim())}
             cancel={() => {
               if (!task.pending) open(null)
@@ -321,10 +335,10 @@ export function Restore({
             {result.matched && (
               <p className="small">
                 {result.matched === 'latest'
-                  ? '最新导出备份已验证。'
+                  ? '最新备份已验证。'
                   : result.matched === 'earlier'
                     ? '已验证较早的副本，最新备份状态不变。'
-                    : '文件可读，未匹配当前账本的导出记录。'}
+                    : '文件可读，未匹配当前账本的手动备份记录。'}
               </p>
             )}
             {result.reports.map((r) => (

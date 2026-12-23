@@ -538,3 +538,48 @@ def test_shared_daily_retention_only_prunes_current_account(tmp_path):
         assert len(list(shared.glob(f"*-{tags[0]}-daily.wlb"))) == 32
         assert len(list(shared.glob(f"*-{tags[1]}-daily.wlb"))) == 30
         assert all(tags[1] in n for n in state["backups"])
+
+
+def test_binding_preserves_old_files_without_counting_them_as_named_backups(tmp_path):
+    original = legacy_blob(with_backup=True)
+    (tmp_path / "worthline.wlv").write_bytes(original)
+    with client(tmp_path) as http:
+        state = attach(http, auth(http, "bind"))
+        assert state["backupStatus"]["exportDue"] and not state["backupStatus"]["filename"]
+        assert next((tmp_path / "backups").glob("*-before-account.wlb")).read_bytes() == original
+        previous = http.app.state.runtime.vault.ledger.all("independent_backup")[0]
+        assert previous["beforeLogin"] and previous["filename"] == "before.wlb"
+        name = http.post("/api/backup", json={"toFolder": state["storage"]["backup"]}).json()["name"]
+        assert http.get("/api/state").json()["backupStatus"]["filename"] == name
+
+
+@pytest.mark.parametrize("dest", ["default", "other", "download"])
+@pytest.mark.parametrize("password", [PASSWORD, ALTERNATE])
+def test_portable_backup_matrix(tmp_path, dest, password):
+    other = tmp_path / "other"
+    other.mkdir()
+    with client(tmp_path / "original") as http:
+        state = attach(http, auth(http, "create"))
+        put_balance(http, "12.34", "测试")
+        request = {} if password == PASSWORD else {"password": password}
+        if dest == "default":
+            request["toFolder"] = state["storage"]["backup"]
+        elif dest == "other":
+            request["exportFolder"] = str(other)
+        response = http.post("/api/backup", json=request)
+        assert response.is_success
+        info = http.get("/api/state").json()["backupStatus"]
+        name = info["filename"]
+        assert name.endswith(".wlb") and NAME not in name and not info["latestVerified"]
+        if dest == "download":
+            assert name in response.headers["content-disposition"]
+            blob = response.content
+        else:
+            folder = other if dest == "other" else Path(state["storage"]["backup"])
+            blob = (folder / name).read_bytes()
+    with client(tmp_path / "new") as http:
+        state = attach(
+            http, restore(http, blob, username=NAME, password=password, mode="new", confirm="恢复")
+        )
+        assert state["current"]["net"] == "12.34"
+        assert state["backupStatus"]["filename"] == name and state["backupStatus"]["latestVerified"]

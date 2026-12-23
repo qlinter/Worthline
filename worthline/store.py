@@ -348,7 +348,7 @@ class Vault:
         pattern = re.compile(
             r"\d{4}-\d\d-\d\d-(?:\d{6}-[a-f0-9]{6}-)?"
             + tag
-            + r"(?:daily|hourly|once|weekly|monthly|save|manual|independent|export|report|before-restore|before-move|before-account|import|undo)\.wlb"
+            + r"(?:daily|hourly|once|weekly|monthly|save|folder|manual|independent|export|report|before-restore|before-move|before-account|import|undo)\.wlb"
         )
         try:
             if not folder.is_dir() or folder.resolve() != folder.absolute():
@@ -421,10 +421,16 @@ class Vault:
                 (folder / name).unlink(missing_ok=True)
             self.last_period = start
 
-    def backup(self, reason, *, blob=None, moment=None, destination=None, identifier=None):
+    def backup_name(self, reason, moment=None, destination=None, identifier=None):
+        tag = self.backup_tag
+        if destination is not None and destination != self.backup_dir:
+            tag = identifier + "-"
+        when = (moment or now()).strftime("%Y-%m-%d-%H%M%S-")
+        return when + uid()[:6] + "-" + tag + reason + ".wlb"
+
+    def backup(self, reason, *, blob=None, moment=None, destination=None, identifier=None, filename=None):
         if not self.root:
             return
-        tag = self.backup_tag
         if destination is None:
             folder = self._backup_folder()
         else:
@@ -436,10 +442,8 @@ class Vault:
                 "导出位置不可用，请重新选择本机文件夹",
             )
             folder = destination
-            if destination != self.backup_dir:
-                tag = identifier + "-"
-        when = (moment or now()).strftime("%Y-%m-%d-%H%M%S-")
-        name = when + uid()[:6] + "-" + tag + reason + ".wlb"
+        name = filename or self.backup_name(reason, moment, destination, identifier)
+        check(Path(name).name == name and not (folder / name).exists(), "备份文件已存在，请重试", 409)
         data = self.bytes() if blob is None else blob
         write_backup(folder / name, data)
         return name

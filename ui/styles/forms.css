@@ -607,7 +607,7 @@ td:last-child:has(> .lucide) {
   color: var(--accent);
 }
 .storagePath,
-.storagePanel .scrollList span {
+.backupFiles .scrollList span {
   overflow-wrap: anywhere;
 }
 .storagePath small {
@@ -626,10 +626,10 @@ td:last-child:has(> .lucide) {
   gap: 6px 14px;
   grid-column: 2;
 }
-.storagePanel .scrollList small {
+.backupFiles .scrollList small {
   display: block;
 }
-.storagePanel .scrollList .link {
+.backupFiles .scrollList .link {
   flex: none;
 }
 .storagePanel .storageRow .row {

@@ -299,6 +299,9 @@ export type State = {
   drafts: Draft[]
   checklist: { count: number; checked: number; drafts: string[] }
   backupStatus: {
+    filename: string
+    destination: 'folder' | 'download' | ''
+    verifiedEarlier: boolean
     exported: string
     verified: string
     exportDays: number | null

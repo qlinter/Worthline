@@ -177,6 +177,18 @@ class Launcher:
 
 
 def main():
+    if "--check-build" in sys.argv:
+        # Only the local build tool supplies this flag. Never open the normal profile.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            server = make_server(Path(folder), DEFAULT_PORT, offline=True)
+            if (
+                not server.config.app.state.runtime
+                or not (Path(sys._MEIPASS) / "dist/index.html").is_file()
+            ):
+                raise RuntimeError("应用构建不完整")
+        return
     root = app_root()
     try:
         with launcher_instance(root) as reopen:

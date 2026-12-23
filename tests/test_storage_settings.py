@@ -42,12 +42,12 @@ def test_backup_choice_is_real_isolated_and_used_after_restart(tmp_path):
         sign_in(http)
         assert storage(http)["backup"] == str(home / "backups")
         assert set_location(http, "backup", shared).status_code == 200
-        assert len(list(shared.glob("*-manual.wlb"))) == 1
+        assert len(list(shared.glob("*-folder.wlb"))) == 1
         assert add_account(http).status_code == 200
         assert list(shared.glob("*-daily.wlb"))
         assert http.post("/api/backup", json={"local": True}).status_code == 200
         state = http.get("/api/state").json()
-        assert not state["backupStatus"]["exported"]
+        assert state["backupStatus"]["exported"]
         names = state["backups"]
         assert len(names) == 3
         name = names[0]
@@ -75,7 +75,7 @@ def test_backup_choice_is_real_isolated_and_used_after_restart(tmp_path):
         for invalid in ("../" + name, unrelated.name, "..\\worthline.wlv"):
             assert http.post("/api/backup", json={"name": invalid}).status_code == 422
         assert set_location(http, "backup", home / "backups").status_code == 200
-        assert list((home / "backups").glob("*-manual.wlb"))
+        assert list((home / "backups").glob("*-folder.wlb"))
         assert (shared / name).read_bytes() == payload and unrelated.read_bytes() == b"unrelated"
 
 
@@ -199,7 +199,7 @@ def test_program_picker_and_idle_lock(tmp_path):
         assert http.get("/api/state").status_code == 200
 
 
-def test_independent_export_writes_only_to_current_folder_and_requires_verification(tmp_path):
+def test_manual_backup_writes_only_to_current_folder_and_requires_verification(tmp_path):
     target = tmp_path / "自定导出备份"
     password = "another-export-passphrase"
     with client(tmp_path / "profile") as http:
@@ -223,7 +223,7 @@ def test_independent_export_writes_only_to_current_folder_and_requires_verificat
         result = http.post("/api/backup", json=export)
         assert result.is_success
         name = result.json()["name"]
-        assert name.endswith("-independent.wlb")
+        assert name.endswith("-manual.wlb")
         data = (target / name).read_bytes()
         assert data == http.post("/api/backup", json=dict(name=name)).content
         with pytest.raises(Issue, match="账户名或密码"):
@@ -235,7 +235,7 @@ def test_independent_export_writes_only_to_current_folder_and_requires_verificat
         assert checked.json()["matched"] == "latest"
         assert http.get("/api/state").json()["backupStatus"]["latestVerified"]
         assert http.post("/api/backup", json={}).content.startswith(store.MAGIC)
-        assert len(list(target.glob("*-independent.wlb"))) == 1
+        assert len(list(target.glob("*-manual.wlb"))) == 1
 
 
 def test_corrupt_local_settings_do_not_fall_back_to_new_book(tmp_path):
@@ -395,7 +395,7 @@ def test_rolling_save_off_and_retention_are_distinct(tmp_path):
         assert add_account(http, "third").is_success
         assert daily.read_bytes() == before
         assert http.post("/api/backup", json={"local": True}).is_success
-        assert len(list(shared.glob("*-manual.wlb"))) == 2
+        assert len(list(shared.glob("*-manual.wlb"))) == 1
         assert set_frequency(http, "save").is_success
         assert http.post("/api/backup", json={"toFolder": str(shared)}).is_success
         assert not list(shared.glob("*-save.wlb"))
@@ -408,7 +408,7 @@ def test_rolling_save_off_and_retention_are_distinct(tmp_path):
         names = vault.backups()
         assert len([n for n in names if n.endswith("-save.wlb")]) == 30
         assert len([n for n in names if n.endswith("-manual.wlb")]) == 2
-        assert len([n for n in names if n.endswith("-independent.wlb")]) == 1
+        assert len([n for n in names if n.endswith("-folder.wlb")]) == 1
         assert not daily.exists() and foreign.read_bytes() == b"other account"
         assert http.post("/api/backup", json={"name": foreign.name}).status_code == 422
 
@@ -465,11 +465,12 @@ def test_custom_export_is_one_off_and_legacy_copies_remain_verifiable(tmp_path):
         assert name.endswith("-export.wlb") and USER not in name
         assert storage(http)["backup"] == str(auto)
         assert name not in http.get("/api/state").json()["backups"]
-        assert http.post(api, json={"local": True}).is_success
+        latest = http.post(api, json={"local": True}).json()["name"]
         assert len(list(auto.glob("*-manual.wlb"))) == 2
         for path, password, matched in [
             (auto / legacy, PW, "earlier"),
-            (external / name, secret, "latest"),
+            (external / name, secret, "earlier"),
+            (auto / latest, PW, "latest"),
         ]:
             meta = json.dumps(dict(username=USER, password=password)).encode()
             data = path.read_bytes()

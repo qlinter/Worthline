@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Archive, Clock3, Database, FolderOpen, LockKeyhole, UserRound } from 'lucide-react'
-import { api, download, errorText } from './api'
+import { api, errorText } from './api'
 import { Actions, Dialog, Field, Panel, Select, Tag, useBook, useTask } from './shared'
+import { backupLabel } from './BackupReminder'
 import type { State } from './types'
 
 type Storage = NonNullable<State['storage']>
@@ -16,33 +17,6 @@ const frequencies: Record<Storage['backupFrequency'], string> = {
   weekly: '每周一次',
   monthly: '每月一次',
   off: '关闭',
-}
-
-function backupLabel(name: string) {
-  const types: Record<string, string> = {
-    'before-restore': '恢复前',
-    'before-move': '迁移前',
-    'before-account': '绑定账户前',
-    manual: '立即备份',
-    export: '导出备份',
-    independent: '导出备份',
-    daily: '每日滚动',
-    save: '保存时备份',
-    hourly: '每小时备份',
-    once: '每日备份',
-    weekly: '每周备份',
-    monthly: '每月备份',
-    report: '月报备份',
-    import: '导入前',
-    undo: '撤回前',
-  }
-  const reason = Object.keys(types).find((key) => name.endsWith('-' + key + '.wlb'))
-  const when = name.match(/^(\d{4}-\d\d-\d\d)-(\d\d)(\d\d)(\d\d)-/)
-  return reason
-    ? (when ? when[1] + ' ' + when[2] + ':' + when[3] + ':' + when[4] : name.slice(0, 10)) +
-        ' · ' +
-        types[reason]
-    : name
 }
 
 type Listing = { folder: string; parent: string; entries: string[] }
@@ -268,11 +242,6 @@ export function StoragePanel() {
         <small>演示模式下不保存数据或设置。</small>
       </Panel>
     )
-  async function saveCopy() {
-    await api('backup', { local: true })
-    await reload()
-    msg('本机备份已创建')
-  }
   async function schedule(frequency: string) {
     const { warning } = await api<{ warning: string }>('storage', { target: 'frequency', frequency })
     await reload()
@@ -369,9 +338,6 @@ export function StoragePanel() {
                     : '解锁期间生效 · 保留 30 份'}
             </small>
           </div>
-          <button className="btn smallBtn" disabled={task.pending} onClick={() => task.run(saveCopy)}>
-            立即备份
-          </button>
         </div>
         <div className="storageRow">
           <b>
@@ -393,27 +359,6 @@ export function StoragePanel() {
         </div>
       </div>
       {task.alert}
-      <details>
-        <summary>本机备份记录 · {backups.length}</summary>
-        <div className="scrollList">
-          {backups.map((name) => (
-            <div className="pair" key={name}>
-              <span>
-                {backupLabel(name)}
-                <small>{name}</small>
-              </span>
-              <button
-                className="link"
-                disabled={task.pending}
-                onClick={() => task.run(() => download('backup', { name }))}
-              >
-                另存
-              </button>
-            </div>
-          ))}
-          {!backups.length && <small>当前目录暂无备份</small>}
-        </div>
-      </details>
       {edit && <DirectoryDialog target={edit} storage={storage} close={() => target(undefined)} />}
     </Panel>
   )

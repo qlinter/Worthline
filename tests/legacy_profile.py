@@ -14,7 +14,7 @@ from worthline.store import Vault
 PASSWORD = "synthetic-legacy-password"
 
 
-def legacy_blob(password=PASSWORD):
+def legacy_blob(password=PASSWORD, *, with_backup=False):
     vault = Vault.create(None)
     try:
         with vault.change("合成旧版测试") as book:
@@ -32,6 +32,11 @@ def legacy_blob(password=PASSWORD):
             )
             reports.freeze(book, dict(scope="main", on="2025-01-31", items={pos["id"]: {"mode": "keep"}}))
             checklist.save(book, dict(on="2025-02-01", items={pos["id"]: "1234.56"}), draft=True)
+        if with_backup:
+            vault.ledger.put(
+                "independent_backup",
+                {"exported": "2026-01-01T12:00:00+08:00", "verified": "", "filename": "before.wlb"},
+            )
         image = vault.ledger.db.serialize()
     finally:
         vault.close()

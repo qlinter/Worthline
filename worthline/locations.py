@@ -188,7 +188,7 @@ class LocalSettings:
         new.apply(vault)
         try:
             # Prove actual write access before the setting becomes persistent.
-            vault.backup("manual")
+            vault.backup("folder")
             new.save()
         except BaseException:
             self.apply(vault)

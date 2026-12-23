@@ -30,7 +30,7 @@ from . import (
     reports,
 )
 from .commands import BookCommands
-from .common import Issue, check, day, today, uid
+from .common import Issue, check, day, today
 from .runtime import IDLE, Runtime, settings
 from .store import MAX_SIZE, login_name
 
@@ -457,10 +457,6 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def backup(request: Request, data: dict):
         with session(request) as (v, b):
             check(v.root, "演示账本不会产生真实备份")
-            if data.get("local"):
-                v.backup("manual")
-                v.warning = ""
-                return {"ok": True}
             name = data.get("name")
             if name:
                 data = v.backup_bytes(name)
@@ -470,28 +466,27 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             password = data.get("password")
             if password == "":
                 password = None
+            destination = None
+            reason = "download"
             if "exportFolder" in data:
-                check(data["exportFolder"], "请选择导出位置")
+                check(data["exportFolder"], "请选择备份位置")
                 destination = locations.folder(data["exportFolder"], v.backup_dir)
                 check(
                     destination.is_dir() and destination.resolve() == destination.absolute(),
-                    "导出位置不可用，请选择已有的本机文件夹",
+                    "备份位置不可用，请选择已有的本机文件夹",
                 )
-                return {
-                    "name": backup_status.export(
-                        v, password, destination=destination, identifier=runtime.storage.identifier
-                    )
-                }
-            if "toFolder" in data:
+                reason = "export"
+            elif "toFolder" in data or data.get("local") is True:
                 check(
-                    v.backup_tag and data["toFolder"] == str(v.backup_dir),
+                    data.get("toFolder", str(v.backup_dir)) == str(v.backup_dir),
                     "备份位置已更改，请刷新后重试",
                     409,
                 )
-                return {"name": backup_status.export(v, password, to_folder=True)}
-            blob = backup_status.export(v, password)
-            tag = runtime.storage.identifier
-            return payload(blob, f"Worthline-{today()}-{tag}-{uid()[:6]}.wlb")
+                reason = "manual"
+            name, blob = backup_status.create(
+                v, password, reason=reason, destination=destination, identifier=runtime.storage.identifier
+            )
+            return payload(blob, name) if reason == "download" else {"ok": True, "name": name}
 
     @app.post("/api/restore")
     async def restore(request: Request):

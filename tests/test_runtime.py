@@ -162,7 +162,7 @@ def test_monthly_checklist_api_rejects_outdated_or_invalid_writes(http):
     assert http.post(endpoint + "_discard", json={**data, "rev": 3}).status_code == 404
 
 
-def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, monkeypatch):
+def test_reminder_tracks_both_manual_destinations(http, tmp_path, monkeypatch):
     create(http)
     put(http)
 
@@ -180,8 +180,12 @@ def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, m
     assert http.post("/api/backup", json={"local": True}).status_code == 200
     name = next((tmp_path / "backups").glob("*-manual.wlb")).name
     manual = http.post("/api/backup", json={"name": name}).content
-    assert verify(manual).json()["matched"] == "untracked"
-    assert status() == initial
+    assert status()["filename"] == name and status()["destination"] == "folder"
+    assert not status()["latestVerified"]
+    monkeypatch.setattr(backup_status, "stamp", lambda: "2025-01-30T23:55:00+08:00")
+    assert verify(manual).json()["matched"] == "latest"
+    assert status()["latestVerified"]
+    initial = status()
     assert http.post("/api/backup", json={"password": "short"}).status_code == 422
     assert status() == initial
     monkeypatch.setattr(backup_status, "stamp", lambda: "2025-01-31T23:55:00+08:00")
@@ -189,7 +193,7 @@ def test_backup_reminder_matches_only_generated_portable_files(http, tmp_path, m
     assert not status()["latestVerified"]
     assert verify(first, "badpassword").status_code == 422
     assert verify(first[:-5]).status_code == 422
-    assert not status()["verified"]
+    assert status()["verified"] == initial["verified"] and not status()["latestVerified"]
     monkeypatch.setattr(backup_status, "stamp", lambda: "2025-02-01T00:05:00+08:00")
     assert verify(first).json()["matched"] == "latest"
     vault = http.app.state.runtime.vault

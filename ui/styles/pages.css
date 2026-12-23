@@ -1124,8 +1124,17 @@ select.smallSelect {
   background: var(--panel-faint);
   border-radius: 10px;
 }
+.backupFiles {
+  margin-top: 16px;
+}
+.backupDates > div {
+  display: flex;
+  flex-direction: column;
+}
+.backupDates small:first-child {
+  flex: 1;
+}
 .backupDates strong {
-  display: block;
   margin: 3px 0;
   font-size: 20px;
 }

@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import demo, markets, pricing, reports
+from . import backup_status, demo, markets, pricing, reports
 from .common import Issue, check, now, today, uid
 from .locations import CONFIG, LocalSettings
 from .profiles import Profiles
@@ -280,6 +280,7 @@ class Runtime:
             if upgrading:
                 storage.apply(v)
                 v.bind_login(username, password)
+                backup_status.mark_legacy(v.ledger)
                 # Keep the exact encrypted original, even when a custom location is in use.
                 v.backup("before-account", blob=blob)
                 v.persist()
