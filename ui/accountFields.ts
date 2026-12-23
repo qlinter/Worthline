@@ -1,5 +1,19 @@
-import { scopes } from './shared'
-import type { OptionMap } from './types'
+import type { OptionMap, Position, State } from './types'
+
+// Stored purpose IDs stay stable when a user renames either a book or an option.
+export const allocationPurpose = '教育基金'
+
+export function defaultOwner({ current, members, owners }: State) {
+  return current.scope === 'family' ? members[0] || Object.keys(owners)[0] : current.scope
+}
+
+export function categoryKey(row: Pick<Position, 'category' | 'categoryKey'>) {
+  return row.categoryKey || row.category
+}
+
+export function linkedSpecials(state: State, key: string) {
+  return state.specialLinks.filter((section) => section.categories.includes(key))
+}
 
 export function optionLabels(options: OptionMap, allow?: (base: string) => boolean) {
   return Object.fromEntries(
@@ -22,8 +36,8 @@ export function purposeFields(
 ) {
   let share = current.share ?? '0'
   if (current.use !== base) {
-    if (base === scopes.edu && current.book !== 'edu') share = '100'
-    else if (current.use === scopes.edu) share = '0'
+    if (base === allocationPurpose && current.book !== 'edu') share = '100'
+    else if (current.use === allocationPurpose) share = '0'
   }
   return { use: base, useKey: id === base ? '' : id, share }
 }

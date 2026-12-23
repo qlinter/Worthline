@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, ArrowLeftRight, Sigma } from 'lucide-react'
 import { useResource } from './useResource'
+import { defaultOwner } from './accountFields'
 import {
   Actions,
   Dialog,
@@ -20,11 +21,11 @@ import {
 import type { Change, ChangeSummary, Direction } from './types'
 
 export function EventEdit({ entry, seed }: { entry?: Change; seed?: Omit<Change, 'id'> }) {
-  const { state, scope, open, mutate } = useBook()
+  const { state, open, mutate } = useBook()
   const task = useTask()
   const [form, set] = useState({
     on: entry?.on || state.today,
-    book: entry?.book || (scope === 'family' ? state.members[0] || Object.keys(state.owners)[0] : scope),
+    book: entry?.book || defaultOwner(state),
     type: entry?.type || '收入',
     direction: entry?.direction || state.changeTypes['收入'],
     amount: entry?.amount || '',

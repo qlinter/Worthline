@@ -20,8 +20,7 @@ from release_files import (
     add_targets,
     check_versions,
     editions,
-    guide,
-    release_notes,
+    portable_documents,
 )
 
 
@@ -47,7 +46,8 @@ def verify(work: Path, edition: Edition):
     assert len(manifest) == 2 and set(hashes) == {exe_name, archive}
     for name, digest in hashes.items():
         assert hashlib.sha256((OUTPUT / name).read_bytes()).hexdigest() == digest
-    expected = {exe_name, "使用说明.txt", "RELEASE.md", "THIRD-PARTY.txt"}
+    documents = portable_documents()
+    expected = {exe_name, "THIRD-PARTY.txt", *documents}
 
     with ZipFile(OUTPUT / archive) as package:
         assert package.testzip() is None
@@ -56,10 +56,8 @@ def verify(work: Path, edition: Edition):
             data = package.read(name)
             if name in hashes:
                 assert hashlib.sha256(data).hexdigest() == hashes[name]
-            if name == "使用说明.txt":
-                assert data == guide()
-            if name == "RELEASE.md":
-                assert data == release_notes()
+            if name in documents:
+                assert data == documents[name], name
             if name == "THIRD-PARTY.txt":
                 assert "Python 3." in data.decode("utf-8-sig") and len(data) > 20000
                 assert str(ROOT).encode() not in data

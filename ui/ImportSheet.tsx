@@ -14,7 +14,7 @@ import {
   qty,
   useTask,
 } from './shared'
-import { optionLabels, purposeFields } from './accountFields'
+import { categoryKey, optionLabels, purposeFields } from './accountFields'
 import { api, download } from './api'
 import { useResource } from './useResource'
 import type { Summary } from './types'
@@ -429,8 +429,8 @@ export function ImportDialog() {
                     <td>
                       <Select
                         name={'分类 ' + r.source}
-                        values={includeMissing(categories, r.categoryKey || r.category, '已删除，请重选')}
-                        value={r.categoryKey || r.category}
+                        values={includeMissing(categories, categoryKey(r), '已删除，请重选')}
+                        value={categoryKey(r)}
                         onChange={(id) =>
                           patch(i, {
                             category: state.categoryOptions[id].base,

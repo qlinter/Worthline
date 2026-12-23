@@ -1,4 +1,5 @@
 import { RuleHint } from './Help'
+import { categoryKey, linkedSpecials } from './accountFields'
 import { useId, useState } from 'react'
 import { ChevronDown, RotateCcw, Trash2 } from 'lucide-react'
 import { Actions, debts, Dialog, Field, Note, Select, Tabs, useBook, useTask } from './shared'
@@ -21,7 +22,7 @@ function selectedKey(p: Position, kind: OptionKind) {
     if (debts.includes(p.category) && !p.useKey && p.use === '自由') return ''
     return p.useKey || p.use
   }
-  return p.categoryKey || p.category
+  return categoryKey(p)
 }
 
 export function RelatedAccounts({ accounts }: { accounts: Position[] }) {
@@ -34,7 +35,7 @@ export function RelatedAccounts({ accounts }: { accounts: Position[] }) {
           <small>
             {[
               state.bookNames[p.book],
-              state.categoryOptions[p.categoryKey || p.category]?.name,
+              state.categoryOptions[categoryKey(p)]?.name,
               p.unit,
               p.closed && '已关闭',
             ]
@@ -94,7 +95,7 @@ function OptionEditor({
   const affected = key ? state.positions.filter((p) => selectedKey(p, kind) === key) : []
   const count = affected.length
   const canLink = kind === 'category' && !adding && !debts.includes(base) && !!state.specialLinks.length
-  const linked = state.specialLinks.filter((row) => row.categories.includes(key))
+  const linked = linkedSpecials(state, key)
   const [selection, setSelection] = useState<string[]>()
   const selectedIds = selection ?? linked.map((r) => r.id)
   const linksChanged =

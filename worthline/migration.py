@@ -16,7 +16,16 @@ import openpyxl
 from defusedxml import ElementTree as ET
 
 from . import books, current_sheet
-from .accounts import BUILTINS, DEFAULT_RULE, RULES, SCOPES, AccountIndex, identity, pos_data
+from .accounts import (
+    BUILTINS,
+    DEFAULT_RULE,
+    RULES,
+    SCOPES,
+    AccountIndex,
+    category_key,
+    identity,
+    pos_data,
+)
 from .common import ZERO, Issue, check, day, dec, num, stamp, string, today, uid
 from .exports import COLS, CURRENT_SHEET, SHARE_COLUMN
 from .ledger import (
@@ -33,7 +42,7 @@ from .reports import refresh_estimates
 
 MAIN = "Blance Sheet"
 EDU = "Education Fund"
-# Only the two underlying books can own an account. Accept labels from earlier templates.
+# Aliases from older templates complement the current, editable book names.
 IMPORT_BOOKS = {
     SCOPES["main"]: "main",
     SCOPES["edu"]: "edu",
@@ -496,7 +505,7 @@ def preview(book, filename, blob):
         doc = sheet_preview("current", current_sheet.preview_rows(book, doc))
     else:
         for row in doc["rows"]:
-            if (row.get("categoryKey") or row["category"]) not in options:
+            if category_key(row) not in options:
                 row["categoryKey"] = ""
                 row["hint"] = "原分类已删除，请重新选择分类"
         mark_existing(book, doc["rows"])

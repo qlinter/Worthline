@@ -232,7 +232,7 @@ function DirectoryDialog({
 }
 
 export function StoragePanel() {
-  const { state, open, msg, reload, switchAccount } = useBook()
+  const { state, open, msg, reload, lockUser } = useBook()
   const [edit, target] = useState<Target>()
   const task = useTask()
   const { storage, backups } = state
@@ -268,7 +268,7 @@ export function StoragePanel() {
             type="button"
             className="link"
             aria-label="切换登录用户"
-            onClick={switchAccount}
+            onClick={lockUser}
             disabled={task.pending}
           >
             切换用户

@@ -1,0 +1,132 @@
+import {
+  Calculator,
+  ChartNoAxesCombined,
+  ClipboardCheck,
+  Database,
+  FileInput,
+  FolderHeart,
+  History,
+  LayoutDashboard,
+  ListChecks,
+  Plus,
+  RefreshCw,
+  Tags,
+  TrendingUp,
+  WalletCards,
+} from 'lucide-react'
+import { pageTitles, sections, type Page, type Section } from './pages'
+import { Select, useBook } from './shared'
+
+export const pageIcons = {
+  overview: LayoutDashboard,
+  accounts: WalletCards,
+  special: FolderHeart,
+  checklist: ClipboardCheck,
+  insights: ChartNoAxesCombined,
+  history: History,
+  activity: ListChecks,
+  data: Database,
+  markets: TrendingUp,
+  rules: Calculator,
+}
+export const nav = sections.map((entry) => ({ ...entry, icon: pageIcons[entry.page] }))
+
+type HeaderProps = {
+  section: Section
+  page: Page
+  navigate: (page: Page) => void
+  selectedSpecial: string
+  filterSpecial: (id: string) => void
+}
+
+export function PageHeader({ section, page, navigate, selectedSpecial, filterSpecial }: HeaderProps) {
+  const { state, open, refresh, refreshing } = useBook()
+  const { specialLinks } = state
+  return (
+    <>
+      <div className="pageHead">
+        <div className="pageTitle">
+          <h1>{section.label}</h1>
+          {page === 'special' && <span className="scopeLabel">跨账本 · 按分类汇总</span>}
+        </div>
+        <div
+          className={
+            'headActions' +
+            (page === 'accounts' ? ' accountActions' : page === 'special' ? ' specialActions' : '')
+          }
+        >
+          {page === 'special' && (specialLinks.length > 1 || selectedSpecial) && (
+            <Select
+              name="筛选专项"
+              values={{
+                '': '全部专项',
+                ...Object.fromEntries(specialLinks.map((s) => [s.id, s.name])),
+              }}
+              value={selectedSpecial}
+              onChange={filterSpecial}
+            />
+          )}
+          {(page === 'accounts' || page === 'special') && (
+            <button className="btn" onClick={() => open({ type: 'categories' })}>
+              <Tags size={16} /> 管理分类
+            </button>
+          )}
+          {page === 'accounts' && (
+            <button className="btn" onClick={() => open({ type: 'import' })}>
+              <FileInput size={16} /> 从表格导入
+            </button>
+          )}
+          {(page === 'accounts' || (page === 'overview' && !!state.current.count)) && (
+            <button
+              className={page === 'accounts' ? 'btn primary' : 'btn'}
+              onClick={() => open({ type: 'position' })}
+            >
+              <Plus size={17} />
+              添加账户
+            </button>
+          )}
+          {page === 'activity' && (
+            <button className="btn primary" onClick={() => open({ type: 'event' })}>
+              <Plus size={17} />
+              记录变动
+            </button>
+          )}
+          {page === 'markets' && (
+            <button
+              className="btn primary"
+              disabled={refreshing || state.market.offline}
+              onClick={() => refresh()}
+            >
+              <RefreshCw size={16} className={refreshing ? 'spin' : ''} />
+              立即刷新
+            </button>
+          )}
+          {page === 'data' && (
+            <button className="btn primary" onClick={() => open({ type: 'import' })}>
+              <Plus size={16} />
+              导入表格
+            </button>
+          )}
+          {page === 'special' && (
+            <button className="btn primary" onClick={() => open({ type: 'special' })}>
+              <Plus size={16} /> 新增专项
+            </button>
+          )}
+        </div>
+      </div>
+      {section.tabs && (
+        <nav className="sectionTabs" aria-label={section.label}>
+          {section.tabs.map((target) => (
+            <button
+              key={target}
+              aria-current={page === target ? 'page' : undefined}
+              onClick={() => navigate(target)}
+            >
+              {pageTitles[target]}
+            </button>
+          ))}
+        </nav>
+      )}
+    </>
+  )
+}

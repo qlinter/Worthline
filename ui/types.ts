@@ -1,3 +1,5 @@
+import type { Page } from './pages'
+
 export type Scope = string
 export type Book = {
   id: string
@@ -9,18 +11,12 @@ export type Book = {
   allocated: number
 }
 export type BookNames = Record<string, string>
-export const pageTitles = {
-  overview: '财务总览',
-  accounts: '账户与资产',
-  special: '专项资产',
-  checklist: '月度对账',
-  insights: '资产分析',
-  history: '历史分析',
-  activity: '重大资产变动',
-  data: '数据管理',
-  markets: '行情中心',
-} as const
-export type Page = keyof typeof pageTitles
+export type SpecialLink = {
+  id: string
+  name: string
+  kind: 'summary' | 'goal' | 'budget' | 'returns'
+  categories: string[]
+}
 export type OptionMap = Record<string, { name: string; base: string }>
 export type Modal =
   | { type: 'position'; id?: string; category?: string; line?: Line }
@@ -38,7 +34,6 @@ export type Modal =
   | { type: 'import' }
   | { type: 'batch'; id: string }
   | { type: 'snapshot'; id: string }
-  | { type: 'privacy' }
   | { type: 'lock' }
 export type Position = {
   id: string
@@ -299,7 +294,7 @@ export type State = {
   scopes: BookNames
   bookNames: BookNames
   members: string[]
-  specialLinks: { id: string; name: string; kind: string; categories: string[] }[]
+  specialLinks: SpecialLink[]
   withReturns: string[]
   analysis: Analysis
   version: string
@@ -378,7 +373,6 @@ export type Data = Record<string, unknown>
 export type Ctx = {
   state: State
   scope: Scope
-
   busy: boolean
   refreshing: boolean
   go: (page: Page, target?: string) => void
@@ -392,7 +386,5 @@ export type Ctx = {
     msg?: string,
   ) => Promise<{ id?: string; count?: number; warning?: string; rev: number }>
   refresh: (on?: string) => Promise<void>
-  auth: (a: Auth) => Promise<void>
-  lock: () => void
-  switchAccount: () => void
+  lockUser: () => void
 }

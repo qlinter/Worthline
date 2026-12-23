@@ -4,91 +4,42 @@ import { watchLauncher } from './launcher'
 import {
   PanelLeftClose,
   PanelLeftOpen,
-  type LucideIcon,
   BookOpen,
   Check,
   CalendarDays,
   ChevronsUpDown,
   SlidersHorizontal,
   CircleAlert,
-  ClipboardCheck,
-  Database,
   Eye,
   EyeOff,
-  Tags,
-  FileInput,
-  FolderHeart,
-  LayoutDashboard,
   LockKeyhole,
   Menu,
-  Plus,
   RefreshCw,
   ShieldCheck,
-  WalletCards,
   UserRound,
 } from 'lucide-react'
 import { api, remember, sessionToken, errorText } from './api'
-import {
-  pageTitles,
-  type Status,
-  type Auth,
-  type State,
-  type Page,
-  type Scope,
-  type Modal,
-  type Ctx,
-  type Market,
-} from './types'
-import { Brand, Context, Dialog, Select, Loading, monthEnd } from './shared'
-import { BookManager } from './BookManager'
+import type { Status, Auth, State, Scope, Modal, Ctx, Market } from './types'
+import { Brand, Context, Select, marketSymbols, Loading, monthEnd } from './shared'
+import { analysisPages, type Page } from './pages'
+import { nav, PageHeader } from './Navigation'
+import { AppDialogs } from './AppDialogs'
 import { Insights } from './Insights'
 import { Overview } from './Overview'
-import { Accounts, AccountDetail } from './Accounts'
-import { EditAccount } from './AccountEditor'
-import { Plans, PaymentEdit } from './Payments'
+import { Accounts } from './Accounts'
 import { Special } from './SpecialAssets'
-import { SpecialEditor } from './SpecialEditor'
-import { Categories } from './AccountOptions'
-import { ActivityPage, EventEdit } from './Activity'
-import { History, SnapshotDialog } from './Review'
+import { ActivityPage } from './Activity'
+import { History } from './Review'
 import { ThemePicker, useProfileTheme } from './Theme'
 import { Help } from './Help'
 import { MonthlyChecklist } from './MonthlyChecklist'
-import { Markets, Override } from './Markets'
-import { DataCenter, Backup, Restore } from './DataCenter'
-import { ImportDialog, BatchDetail } from './ImportSheet'
-import { ExportDialog } from './ExportDialog'
+import { Markets } from './Markets'
+import { DataCenter } from './DataCenter'
 import { Welcome } from './Welcome'
 import './style.css'
 
-type Section = {
-  page: Page
-  label: string
-  icon: LucideIcon
-  tabs?: readonly Page[]
-}
-
 const sessionChanges =
   typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('worthline.session-change')
-
-const analysisPages: readonly Page[] = ['checklist', 'insights', 'history', 'activity']
-const nav: Section[] = [
-  { page: 'overview', label: pageTitles.overview, icon: LayoutDashboard },
-  { page: 'accounts', label: pageTitles.accounts, icon: WalletCards },
-  { page: 'special', label: pageTitles.special, icon: FolderHeart },
-  {
-    page: 'checklist',
-    label: '盘点与分析',
-    icon: ClipboardCheck,
-    tabs: analysisPages,
-  },
-  {
-    page: 'data',
-    label: '数据与行情',
-    icon: Database,
-    tabs: ['data', 'markets'],
-  },
-]
 
 function App() {
   const [status, setStatus] = useState<Status | null>(null),
@@ -196,7 +147,7 @@ function App() {
       sessionChanges?.postMessage('changed')
     }
   }, [locked])
-  function switchAccount() {
+  function lockUser() {
     if (!busy && leave()) void lock()
   }
   async function auth(a: Auth) {
@@ -383,7 +334,6 @@ function App() {
   const ctx: Ctx = {
     scope,
     state,
-
     busy,
     refreshing,
     go,
@@ -393,9 +343,7 @@ function App() {
     reload,
     mutate,
     refresh,
-    auth,
-    lock,
-    switchAccount,
+    lockUser,
   }
   const view = state.current
   const section = nav.find((entry) => entry.page === page || entry.tabs?.includes(page))!
@@ -417,6 +365,7 @@ function App() {
     (q) => !q.stale && q.kind !== 'import' && q.kind !== 'manual',
   ).length
   const preview = state.demo && Object.values(view.prices).some((q) => q.kind === 'demo')
+  const lockLabel = status?.launcher ? '锁定或退出程序' : state.demo ? '退出演示' : '锁定账本'
   return (
     <Context.Provider value={ctx}>
       <div className={'shell' + (navOpen ? ' expanded' : '') + (collapsed ? ' collapsed' : '')}>
@@ -468,7 +417,7 @@ function App() {
                 className="profileSwitch"
                 aria-label="切换用户"
                 title={state.storage.username + ' · 切换用户'}
-                onClick={switchAccount}
+                onClick={lockUser}
                 disabled={busy}
               >
                 <UserRound size={17} />
@@ -489,8 +438,8 @@ function App() {
             </button>
             <button
               className="icon sessionControl"
-              title={status?.launcher ? '锁定或退出程序' : state.demo ? '退出演示' : '锁定账本'}
-              aria-label={status?.launcher ? '锁定或退出程序' : state.demo ? '退出演示' : '锁定账本'}
+              title={lockLabel}
+              aria-label={lockLabel}
               onClick={() => open({ type: 'lock' })}
             >
               <LockKeyhole size={17} />
@@ -544,7 +493,9 @@ function App() {
                       : state.settings.auto
                         ? '自动行情'
                         : '手动更新'}
-                <span className="desktop coverage">{latest}/15</span>
+                <span className="desktop coverage">
+                  {latest}/{marketSymbols.length}
+                </span>
               </button>
               {page !== 'markets' && !state.market.offline && (
                 <button
@@ -570,91 +521,13 @@ function App() {
             </div>
           </header>
           <div className="body">
-            <div className="pageHead">
-              <div className="pageTitle">
-                <h1>{section.label}</h1>
-                {page === 'special' && <span className="scopeLabel">跨账本 · 按分类汇总</span>}
-              </div>
-              <div
-                className={
-                  'headActions' +
-                  (page === 'accounts' ? ' accountActions' : page === 'special' ? ' specialActions' : '')
-                }
-              >
-                {page === 'special' && (specialLinks.length > 1 || selectedSpecial) && (
-                  <Select
-                    name="筛选专项"
-                    values={{
-                      '': '全部专项',
-                      ...Object.fromEntries(specialLinks.map((s) => [s.id, s.name])),
-                    }}
-                    value={selectedSpecial}
-                    onChange={filterSpecial}
-                  />
-                )}
-                {(page === 'accounts' || page === 'special') && (
-                  <button className="btn" onClick={() => open({ type: 'categories' })}>
-                    <Tags size={16} /> 管理分类
-                  </button>
-                )}
-                {page === 'accounts' && (
-                  <button className="btn" onClick={() => open({ type: 'import' })}>
-                    <FileInput size={16} /> 从表格导入
-                  </button>
-                )}
-                {(page === 'accounts' || (page === 'overview' && !!view.count)) && (
-                  <button
-                    className={page === 'accounts' ? 'btn primary' : 'btn'}
-                    onClick={() => open({ type: 'position' })}
-                  >
-                    <Plus size={17} />
-                    添加账户
-                  </button>
-                )}
-
-                {page === 'activity' && (
-                  <button className="btn primary" onClick={() => open({ type: 'event' })}>
-                    <Plus size={17} />
-                    记录变动
-                  </button>
-                )}
-                {page === 'markets' && (
-                  <button
-                    className="btn primary"
-                    disabled={refreshing || state.market.offline}
-                    onClick={() => refresh()}
-                  >
-                    <RefreshCw size={16} className={refreshing ? 'spin' : ''} />
-                    立即刷新
-                  </button>
-                )}
-                {page === 'data' && (
-                  <button className="btn primary" onClick={() => open({ type: 'import' })}>
-                    <Plus size={16} />
-                    导入表格
-                  </button>
-                )}
-
-                {page === 'special' && (
-                  <button className="btn primary" onClick={() => open({ type: 'special' })}>
-                    <Plus size={16} /> 新增专项
-                  </button>
-                )}
-              </div>
-            </div>
-            {section.tabs && (
-              <nav className="sectionTabs" aria-label={section.label}>
-                {section.tabs.map((target) => (
-                  <button
-                    key={target}
-                    aria-current={page === target ? 'page' : undefined}
-                    onClick={() => navigate(target)}
-                  >
-                    {pageTitles[target]}
-                  </button>
-                ))}
-              </nav>
-            )}
+            <PageHeader
+              section={section}
+              page={page}
+              navigate={navigate}
+              selectedSpecial={selectedSpecial}
+              filterSpecial={filterSpecial}
+            />
             {state.warning && <p className="error">{state.warning}</p>}
             {page === 'overview' && <Overview />}
             {page === 'insights' && <Insights key={scope} />}
@@ -669,70 +542,7 @@ function App() {
           </div>
         </main>
       </div>
-      {modal?.type === 'categories' && <Categories selected={modal.selected} />}
-      {modal?.type === 'position' && (
-        <EditAccount id={modal.id} category={modal.category} fallback={modal.line} />
-      )}
-      {modal?.type === 'detail' && <AccountDetail id={modal.id} holding={modal.holding} />}
-      {modal?.type === 'event' && <EventEdit entry={modal.entry} seed={modal.seed} />}
-      {modal?.type === 'plans' && <Plans />}
-      {modal?.type === 'payment' && <PaymentEdit />}
-      {modal?.type === 'books' && <BookManager />}
-      {modal?.type === 'special' && <SpecialEditor id={modal.id} />}
-      {modal?.type === 'price' && <Override symbol={modal.symbol} date={modal.date} quote={modal.quote} />}
-      {modal?.type === 'snapshot' && <SnapshotDialog id={modal.id} />}
-      {modal?.type === 'import' && <ImportDialog />}
-      {modal?.type === 'export' && <ExportDialog id={modal.id} />}
-      {modal?.type === 'backup' && <Backup />}
-      {modal?.type === 'restore' && (
-        <Restore
-          close={() => open(null)}
-          onAuth={auth}
-          onVerified={reload}
-          current={state.storage?.username}
-        />
-      )}
-      {modal?.type === 'batch' && <BatchDetail id={modal.id} />}
-      {modal?.type === 'lock' && (
-        <Dialog title={status?.launcher ? '锁定或退出' : state.demo ? '退出演示账本？' : '锁定当前账本？'}>
-          <p>
-            {state.demo
-              ? '退出后清空演示内容，正式账本不受影响。'
-              : status?.launcher
-                ? '关闭最后一个账本页面会自动退出。'
-                : '再次进入需要用户名和密码。'}
-          </p>
-          <div className="actions">
-            <button className="btn" disabled={busy} onClick={() => open(null)}>
-              取消
-            </button>
-            {status?.launcher && (
-              <button
-                type="button"
-                disabled={busy}
-                className="btn dangerText"
-                onClick={() =>
-                  void exit().catch((e) => {
-                    open(null)
-                    msg(errorText(e), true)
-                  })
-                }
-              >
-                退出程序
-              </button>
-            )}
-            <button
-              className="btn primary"
-              disabled={busy}
-              onClick={() => {
-                if (leave()) lock()
-              }}
-            >
-              {state.demo ? '退出演示' : '确认锁定'}
-            </button>
-          </div>
-        </Dialog>
-      )}
+      {modal && <AppDialogs modal={modal} launcher={!!status?.launcher} exit={exit} auth={auth} />}
       {toast && (
         <div className={'toast ' + (toast.err ? 'bad' : '')} role="status">
           {toast.err ? <CircleAlert /> : <Check />}

@@ -2,18 +2,22 @@
 
 import re
 
-from tools.release_files import ROOT, check_versions, guide, release_notes
+from tools.release_files import ROOT, check_versions, guide, portable_documents
 from worthline import VERSION
 from worthline.accounts import RULES
 
 
 def test_portable_release_uses_current_user_sections():
     check_versions()
-    notes = release_notes().decode()
+    documents = portable_documents()
+    assert set(documents) == {"使用说明.txt", "RELEASE.md"}
+    notes = documents["RELEASE.md"].decode()
     assert notes.startswith(f"# Worthline v{VERSION} · Windows x64")
     assert "启动与升级" in notes and "备份与恢复" in notes
     assert "本地开发" not in notes and "docs/" not in notes
-    assert guide().decode("utf-8-sig").startswith(f"# Worthline 使用说明\n\nv{VERSION} ")
+    manual = documents["使用说明.txt"].decode("utf-8-sig")
+    assert manual.startswith(f"# Worthline 使用说明\n\nv{VERSION} ")
+    assert manual == (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8")
 
 
 def test_every_rule_has_a_hint_and_an_explanation():

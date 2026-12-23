@@ -1,21 +1,22 @@
 """One monthly worksheet for drafts, partial balances and complete statements."""
 
-from calendar import monthrange
-from datetime import date
 from decimal import Decimal
 
 from . import insights, ledger, reports
-from .common import check, day, dec, num, stamp, string, today
+from .common import check, day, dec, is_month_end, num, stamp, string, today
 
 
 def require_open_month(book, on):
-    d = date.fromisoformat(day(on))
-    check(d.day == monthrange(d.year, d.month)[1], "月度对账仅限已到达的月末")
+    check(is_month_end(day(on)), "月度对账仅限已到达的月末")
     check(
         not any(s["kind"] == "month" and s["on"] == on for s in book.all("snapshot")),
         "该月已完成对账，请查看月报",
         409,
     )
+
+
+def _checked(observation, on, balance):
+    return observation["on"][:7] == on[:7] and observation["value"] == balance
 
 
 def rows(book, on):
@@ -34,17 +35,20 @@ def rows(book, on):
                 "base": base,
                 "checked": observation["on"],
                 "observation": observation["id"],
-                "done": observation["on"][:7] == on[:7] and base == observation["value"],
+                "done": _checked(observation, on, base),
             }
         )
     return result
 
 
-def progress(book, on):
-    accounts = rows(book, on)
+def progress(book, on, *, balances=None):
+    count = checked = 0
+    for _, observation, value in ledger.editable_balances(book, on, rows=balances):
+        count += 1
+        checked += _checked(observation, on, dec(value))
     return {
-        "count": len(accounts),
-        "checked": sum(r["done"] for r in accounts),
+        "count": count,
+        "checked": checked,
         "drafts": sorted((d["on"] for d in book.all("checklist")), reverse=True),
     }
 

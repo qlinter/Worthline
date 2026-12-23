@@ -19,7 +19,7 @@ import {
   tone,
   quoted,
   monthEnd,
-  scopes,
+  reportBookName,
 } from './shared'
 import type { Delta, Report, Snapshot } from './types'
 import { pointsOf } from './Overview'
@@ -263,8 +263,7 @@ function PrintReport({ report: r, masked }: { report: Snapshot; masked: boolean 
         <div>
           <b>Worthline</b>
           <h1>
-            {(masked ? scopes[r.scope] : r.bookNames?.[r.scope] || scopes[r.scope]) || '其他账本'} ·{' '}
-            {reportLabel(r)}
+            {reportBookName(r, { masked })} · {reportLabel(r)}
           </h1>
         </div>
         <div>
@@ -366,9 +365,7 @@ export function SnapshotDialog({ id }: { id: string }) {
     <Dialog
       large
       title={snap ? reportLabel(snap) : '已确认报表'}
-      desc={
-        snap ? (snap.bookNames?.[snap.scope] || scopes[snap.scope]) + ' · 确认于 ' + time(snap.created) : ''
-      }
+      desc={snap ? reportBookName(snap) + ' · 确认于 ' + time(snap.created) : ''}
     >
       {err ? (
         <Note warn>{err}</Note>

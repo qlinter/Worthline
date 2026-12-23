@@ -18,6 +18,7 @@ import {
   isCoin,
   fx,
   crypto,
+  marketSymbols,
   useTask,
   offset,
 } from './shared'
@@ -280,9 +281,9 @@ export function Markets() {
           ) : (
             <>
               <h3 className="topSpace">
-                {date} 可用行情 · {Object.keys(archive.prices).length}/15
+                {date} 可用行情 · {Object.keys(archive.prices).length}/{marketSymbols.length}
               </h3>
-              <Table symbols={[...fx, ...crypto]} prices={archive.prices} on={date} />
+              <Table symbols={marketSymbols} prices={archive.prices} on={date} />
             </>
           ))}
       </details>
@@ -363,7 +364,7 @@ export function Override({ symbol, date, quote }: { symbol?: string; date?: stri
       <form onSubmit={task.submit(() => save())}>
         <div className="formGrid">
           <Field label="品种">
-            <Select values={[...fx, ...crypto]} value={s} onChange={select} disabled={!!current} />
+            <Select values={marketSymbols} value={s} onChange={select} disabled={!!current} />
           </Field>
           <Field label={'每单位折合 ' + (isCoin(s) ? 'USD' : 'CNY')}>
             <input required inputMode="decimal" value={price} onChange={(e) => p(e.target.value)} />

@@ -26,7 +26,7 @@ import type { Scope, Entry, Evidence, Line, Position } from './types'
 import { useResource } from './useResource'
 import { Metrics } from './Overview'
 import { AccountTree } from './AccountTree'
-import { optionLabels } from './accountFields'
+import { categoryKey, linkedSpecials, optionLabels } from './accountFields'
 import { AccountEvidence } from './Evidence'
 
 function inScope(p: Position, scope: Scope, members: string[]) {
@@ -45,32 +45,32 @@ export function Accounts() {
   useEffect(() => {
     if (cat && !state.categoryOptions[cat]) filter('')
   }, [cat, state.categoryOptions])
+  const term = query.trim().toLowerCase()
   const list = v.lines
     .filter(
       (p) =>
         (tab === 'all' || (tab === 'asset' ? p.sign === 1 : p.sign < 0)) &&
-        (!cat || !state.categoryOptions[cat] || (p.categoryKey || p.category) === cat) &&
+        (!cat || !state.categoryOptions[cat] || categoryKey(p) === cat) &&
         (!unit || p.unit === unit) &&
-        [
-          p.name,
-          p.institution,
-          p.unit,
-          p.region,
-          p.useLabel || p.use,
-          p.note,
-          state.bookNames[p.book],
-          ...state.specialLinks
-            .filter((s) => s.categories.includes(p.categoryKey || p.category))
-            .map((s) => s.name),
-          p.categoryLabel || p.category,
-          p.area,
-          p.custodyLabel || p.custody,
-          p.wallet,
-          p.network,
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
+        (!term ||
+          [
+            p.name,
+            p.institution,
+            p.unit,
+            p.region,
+            p.useLabel || p.use,
+            p.note,
+            state.bookNames[p.book],
+            ...linkedSpecials(state, categoryKey(p)).map((s) => s.name),
+            p.categoryLabel || p.category,
+            p.area,
+            p.custodyLabel || p.custody,
+            p.wallet,
+            p.network,
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(term)),
     )
     .sort((a, b) =>
       sort === 'value'
@@ -171,7 +171,7 @@ export function Accounts() {
                           title={'管理分类 · ' + (p.categoryLabel || p.category)}
                           onClick={(e) => {
                             e.stopPropagation()
-                            open({ type: 'categories', selected: p.categoryKey || p.category })
+                            open({ type: 'categories', selected: categoryKey(p) })
                           }}
                         >
                           {p.categoryLabel || p.category}
@@ -266,8 +266,8 @@ type RecordRow = {
 export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
   const { state, open, mutate, go } = useBook()
   const p = state.positions.find((r) => r.id === id)!
-  const category = p.categoryKey || p.category
-  const linked = state.specialLinks.filter((s) => s.categories.includes(category))
+  const category = categoryKey(p)
+  const linked = linkedSpecials(state, category)
   // Special sections show the full holding, even outside the selected book or after a partial allocation.
   const line = holding ?? state.current.lines.find((l) => l.id === id)
   const rule = p.calcRule || state.categoryRules[p.category]

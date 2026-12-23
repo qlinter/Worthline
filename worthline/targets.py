@@ -1,8 +1,9 @@
-"""Education milestones and cumulative store returns are annotations, never cash postings."""
+"""Goal milestones, contributions and recoveries do not change account balances."""
 
 from decimal import Decimal as D
 
 from . import specials
+from .accounts import category_key
 from .common import ZERO, check, day, dec, money, num, stamp, string
 
 
@@ -89,7 +90,7 @@ def record_return(book, data):
     section = specials.require(book, data.get("section", "stores"), "returns")
     p = book.require("position", data["position"])
     check(
-        not p.get("closed") and (p.get("categoryKey") or p["category"]) in section["categories"],
+        not p.get("closed") and category_key(p) in section["categories"],
         "该账户已不在本专项内",
     )
     key = data.get("id")

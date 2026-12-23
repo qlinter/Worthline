@@ -16,8 +16,7 @@ from release_files import (
     add_targets,
     check_versions,
     editions,
-    guide,
-    release_notes,
+    portable_documents,
 )
 
 
@@ -90,18 +89,17 @@ def release(edition: Edition):
         result = subprocess.run([exe, "--version"], check=True, capture_output=True, text=True)
         assert result.stdout.strip() == VERSION, result.stdout
 
-    manual = guide()
-    notes = release_notes()
+    documents = portable_documents()
     with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=6) as package:
         package.write(exe, exe.name)
-        package.writestr("使用说明.txt", manual)
-        package.writestr("RELEASE.md", notes)
+        for name, content in documents.items():
+            package.writestr(name, content)
         package.write(OUTPUT / "THIRD-PARTY.txt", "THIRD-PARTY.txt")
     with ZipFile(archive) as package:
         assert package.testzip() is None
         assert package.read(exe.name) == exe.read_bytes()
-        assert package.read("使用说明.txt") == manual
-        assert package.read("RELEASE.md") == notes
+        for name, content in documents.items():
+            assert package.read(name) == content, name
     hashes = "".join(
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in (exe, archive)
     )

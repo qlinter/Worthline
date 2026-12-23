@@ -14,6 +14,7 @@ import {
   UnitAmount,
   monthEnd,
   previousMonthEnd,
+  reportBookName,
   qty,
   time,
   useBook,
@@ -215,8 +216,8 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
         <div className="row wrap spaced monthStatus">
           {latest && (
             <button className="link" onClick={() => open({ type: 'snapshot', id: latest.id })}>
-              {latest.bookNames?.[latest.scope] || state.bookNames[latest.scope]}月报 · {latest.on} · 第{' '}
-              {latest.version} 版
+              {reportBookName(latest, { fallback: state.bookNames })}月报 · {latest.on} · 第 {latest.version}{' '}
+              版
             </button>
           )}
           {future && <small>{on} 开放本月对账，往月可补办。</small>}
@@ -246,7 +247,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                 key={r.id}
                 onClick={() => open({ type: 'snapshot', id: r.id })}
               >
-                <small>{r.bookNames?.[r.scope] || state.bookNames[r.scope]}净资产</small>
+                <small>{reportBookName(r, { fallback: state.bookNames })}净资产</small>
                 <strong>{cash(r.net)}</strong>
               </button>
             ))}

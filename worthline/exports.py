@@ -21,7 +21,7 @@ from .accounts import (
     normalize_use,
     redemption,
 )
-from .common import REGIONS, region_name
+from .common import FORMULA_PREFIXES, REGIONS, region_name
 
 # Shared by blank templates, imported holdings and valuation exports.
 SHARE_COLUMN = "教育基金比例"
@@ -52,9 +52,7 @@ def clean(x):
     if x is None:
         return ""
     s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(x))
-    if s.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")) and not re.fullmatch(
-        r"-?\d+(\.\d+)?", s
-    ):
+    if s.lstrip().startswith(FORMULA_PREFIXES) and not re.fullmatch(r"-?\d+(\.\d+)?", s):
         s = "'" + s
     return s
 

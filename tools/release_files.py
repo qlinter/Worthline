@@ -64,3 +64,8 @@ def release_notes():
     if not section:
         raise ValueError("版本说明不能为空")
     return f"# Worthline v{VERSION} · Windows x64\n\n{section}\n".encode()
+
+
+def portable_documents():
+    """Both editions ship the same user-facing content from the working tree."""
+    return {"使用说明.txt": guide(), "RELEASE.md": release_notes()}

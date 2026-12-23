@@ -3,20 +3,16 @@ import { useId, useState, useEffect, useRef } from 'react'
 import { Plus } from 'lucide-react'
 import { BookManager } from './BookManager'
 import { Categories, type OptionKind } from './AccountOptions'
+import { useBook, Field, Dialog, Actions, Note, Select, isCoin, debts, UnitAmount, useTask } from './shared'
 import {
-  useBook,
-  Field,
-  Dialog,
-  Actions,
-  Note,
-  Select,
-  isCoin,
-  debts,
-  UnitAmount,
-  scopes,
-  useTask,
-} from './shared'
-import { optionLabels, preferredOption, purposeFields } from './accountFields'
+  allocationPurpose,
+  categoryKey,
+  defaultOwner,
+  linkedSpecials,
+  optionLabels,
+  preferredOption,
+  purposeFields,
+} from './accountFields'
 import type { Scope, Line } from './types'
 
 export function EditAccount({ id, category, fallback }: { id?: string; category?: string; fallback?: Line }) {
@@ -32,13 +28,11 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
     preferredOption(state.categoryOptions, preferred) ||
     (!category ? Object.keys(state.categoryOptions)[0] : undefined)
   const coinKey = preferredOption(state.categoryOptions, 'crypto')
-  const initialRule =
-    p?.calcRule ||
-    state.categoryRules[p?.category || (initial ? state.categoryOptions[initial].base : preferred)]
+  const initialCategory = p?.category || (initial ? state.categoryOptions[initial].base : preferred)
+  const initialRule = p?.calcRule || state.categoryRules[initialCategory]
+  const isCardDefault = (key?: string) => key === '球星卡' && state.categoryOptions[key]?.name === '球星卡'
   const [form, set] = useState({
-    name:
-      p?.name ||
-      (category === '球星卡' && state.categoryOptions[category]?.name === '球星卡' ? 'Card Vault' : ''),
+    name: p?.name || (isCardDefault(category) ? 'Card Vault' : ''),
     institution: p?.institution || '',
     area: p?.area || '',
     custody: p?.custody || '',
@@ -49,8 +43,8 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
     capitalBack: p?.capitalBack || '',
     dividendOn: p?.dividendOn || '',
     categoryKey: p ? p.categoryKey || '' : initial && !state.categories.includes(initial) ? initial : '',
-    category: p?.category || (initial ? state.categoryOptions[initial].base : preferred),
-    book: p?.book || (scope === 'family' ? state.members[0] || Object.keys(state.owners)[0] : scope),
+    category: initialCategory,
+    book: p?.book || defaultOwner(state),
     region: p?.region || 'Onshore',
     use: p ? p.use : defaultUse.use,
     useKey: p ? p.useKey || '' : defaultUse.useKey,
@@ -78,12 +72,11 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
   const hasAmount = !!form.value.trim()
   const earlier = hasAmount && line && form.on < line.checked
   const patch = (v: Partial<typeof form>) => set((f) => ({ ...f, ...v }))
-  const categoryId = form.categoryKey || form.category
-  const linked = state.specialLinks.filter((s) => s.categories.includes(categoryId))
+  const categoryId = categoryKey(form)
+  const linked = linkedSpecials(state, categoryId)
   const debt = debts.includes(form.category),
     store = linked.some((s) => s.kind === 'returns'),
-    cards =
-      (form.categoryKey || form.category) === '球星卡' && state.categoryOptions['球星卡']?.name === '球星卡'
+    cards = isCardDefault(categoryId)
   function ruleForCategory(next: string) {
     if (p && form.calcRule !== state.categoryRules[form.category]) return form.calcRule
     return state.categoryRules[next]
@@ -126,7 +119,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
       share:
         book === p?.book && form.use === p.use
           ? p.share
-          : book !== 'edu' && form.use === scopes.edu
+          : book !== 'edu' && form.use === allocationPurpose
             ? '100'
             : '0',
     })
@@ -136,9 +129,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
       categoryKey: id === next ? '' : id,
       category: next,
       calcRule: ruleForCategory(next),
-      ...(!p && !form.name && id === '球星卡' && state.categoryOptions[id]?.name === '球星卡'
-        ? { name: 'Card Vault' }
-        : {}),
+      ...(!p && !form.name && isCardDefault(id) ? { name: 'Card Vault' } : {}),
       ...(!p && cards && id !== '球星卡' && form.name === 'Card Vault' ? { name: '' } : {}),
       ...(debts.includes(next) ? { share: '0', use: '自由', useKey: '' } : debt ? defaultUse : {}),
       unit: isCoin(form.unit) && next !== 'crypto' ? 'CNY' : form.unit,
@@ -239,7 +230,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
               (scope === 'family' ? !state.members.includes(form.book) : scope !== form.book) &&
               !held
             )
-              setScope(form.book as Scope)
+              setScope(form.book)
             open(null)
           })}
         >
@@ -481,7 +472,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                       hint={
                         needUse
                           ? undefined
-                          : form.use === scopes.edu
+                          : form.use === allocationPurpose
                             ? '划拨至' + state.owners.edu
                             : state.ruleDefaults.use[form.use]
                       }
@@ -491,7 +482,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                     <Field label={state.owners.edu + '划拨比例 (%)'}>
                       <input
                         inputMode="decimal"
-                        disabled={form.use === scopes.edu}
+                        disabled={form.use === allocationPurpose}
                         value={form.share}
                         onChange={(e) => patch({ share: e.target.value })}
                       />

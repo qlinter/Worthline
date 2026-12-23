@@ -1,4 +1,4 @@
-"""Monthly CNY totals for sports cards, independent of positions and statements."""
+"""Monthly CNY totals per budget section. The original cards section keeps its legacy month keys."""
 
 from decimal import Decimal
 

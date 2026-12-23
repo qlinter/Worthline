@@ -361,18 +361,6 @@ td:last-child:has(> .lucide) {
 .comparison h2 {
   margin-right: auto;
 }
-.subHero {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 16px;
-}
-.subHero strong {
-  font-size: 27px;
-  overflow-wrap: anywhere;
-}
-.stack > .subHero {
-  margin-bottom: 0;
-}
 .autoCard .row {
   gap: 15px;
 }

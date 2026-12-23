@@ -3,41 +3,20 @@ import { createPortal } from 'react-dom'
 import {
   ArrowUpRight,
   BookOpen,
-  Calculator,
-  ChartNoAxesCombined,
   ChevronDown,
   CircleHelp,
-  ClipboardCheck,
-  Database,
   FolderHeart,
-  History,
   Info,
-  LayoutDashboard,
-  ListChecks,
   Search,
   Tags,
-  TrendingUp,
   WalletCards,
   X,
 } from 'lucide-react'
-import { pageTitles, type Page } from './types'
+import { pageIcons } from './Navigation'
+import { guideBasics as basics, guideTitles as titles, type Page } from './pages'
 import { Dialog, useBook } from './shared'
 import summaries from '../docs/使用说明.md?guide'
 
-const titles = { ...pageTitles, data: '数据管理与安全', rules: '计算规则详解' }
-const icons = {
-  overview: LayoutDashboard,
-  accounts: WalletCards,
-  special: FolderHeart,
-  checklist: ClipboardCheck,
-  insights: ChartNoAxesCombined,
-  history: History,
-  activity: ListChecks,
-  data: Database,
-  markets: TrendingUp,
-  rules: Calculator,
-}
-const basics = '账本、账户、分类与专项'
 const concepts = [
   { name: '账本', role: '归属与合并', icon: BookOpen, action: '管理账本', modal: 'books' },
   { name: '账户', role: '余额与数量', icon: WalletCards, action: '查看账户', page: 'accounts' },
@@ -48,7 +27,7 @@ const topics = (Object.keys(titles) as (keyof typeof titles)[]).map((key) => ({
   key,
   title: titles[key],
   items: summaries[titles[key]],
-  Icon: icons[key],
+  Icon: pageIcons[key],
 }))
 
 export function Help({ page, sidebar = false }: { page: Page; sidebar?: boolean }) {

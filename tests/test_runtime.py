@@ -6,7 +6,7 @@ from time import monotonic
 import pytest
 from local_api import client, sign_in
 
-from worthline import backup_status, reports, store
+from worthline import backup_status, ledger, reports, store
 from worthline.common import Issue, today
 from worthline.runtime import IDLE
 
@@ -138,6 +138,28 @@ def test_t22_transaction_rollback_on_disk_failure(tmp_path, monkeypatch):
     assert v.path.read_bytes() == old
     assert v.ledger.rev == 0 and not v.ledger.all("position")
     v.close()
+
+
+def test_state_reuses_one_balance_read_but_checks_all_accounts(http, monkeypatch):
+    create(http)
+    key = http.post("/api/mutate/book", json=dict(rev=0, name="单列", included=False)).json()["id"]
+    for rev, owner in enumerate(("main", key), start=1):
+        fields = dict(rev=rev, name=owner, book=owner, category="活期", unit="CNY", on=today(), value=100)
+        assert http.post("/api/mutate/position", json=fields).is_success
+
+    reads = []
+    balances = ledger.balances
+
+    def counted(book, on):
+        reads.append(on)
+        return balances(book, on)
+
+    monkeypatch.setattr(ledger, "balances", counted)
+    state = http.get("/api/state", params={"scope": "family"}).json()
+    assert reads.count(state["today"]) == 1
+    assert state["current"]["net"] == "100.00"
+    assert state["checklist"] == {"count": 2, "checked": 2, "drafts": []}
+    assert state["owners"][key] == "单列" and key not in state["members"]
 
 
 def test_monthly_checklist_api_rejects_outdated_or_invalid_writes(http):
@@ -296,19 +318,23 @@ def test_estimates_follow_backdated_balances_but_not_card_spending_or_frozen_his
     assert book.require("snapshot", snap["id"]) == snap
 
 
-def test_t17_conflict_and_pinned_quote(http):
+def review_request(http, item):
     create(http)
     put(http)
     packet = http.get("/api/review", params={"on": today(), "scope": "main", "kind": "point"}).json()
     pid = packet["view"]["lines"][0]["id"]
-    req = {
+    return {
         "on": today(),
         "scope": "main",
         "kind": "point",
-        "rev": 1,
+        "rev": packet["rev"],
         "pin": packet["pin"],
-        "items": {pid: {"mode": "keep"}},
+        "items": {pid: item},
     }
+
+
+def test_t17_conflict_and_pinned_quote(http):
+    req = review_request(http, {"mode": "keep"})
     res = http.post("/api/mutate/freeze", json=req)
     assert res.status_code == 200 and res.json()["net"] == "1357902468.13"
     assert http.post("/api/mutate/freeze", json=req).status_code == 409
@@ -316,18 +342,8 @@ def test_t17_conflict_and_pinned_quote(http):
 
 
 def test_exact_preview_never_mutates_state(http, tmp_path):
-    create(http)
-    put(http)
-    packet = http.get("/api/review", params={"on": today(), "scope": "main", "kind": "point"}).json()
-    pid = packet["view"]["lines"][0]["id"]
-    req = {
-        "on": today(),
-        "scope": "main",
-        "kind": "point",
-        "rev": 1,
-        "pin": packet["pin"],
-        "items": {pid: {"mode": "actual", "value": "12345.125"}},
-    }
+    req = review_request(http, {"mode": "actual", "value": "12345.125"})
+    pid = next(iter(req["items"]))
     before = (tmp_path / "worthline.wlv").read_bytes()
     assert http.post("/api/review/preview", json=req).status_code == 422
     req["note"] = "合成差额"

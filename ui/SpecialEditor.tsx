@@ -1,14 +1,12 @@
 import { useState } from 'react'
+import { categoryKey } from './accountFields'
+import type { SpecialLink } from './types'
 import { Categories, RelatedAccounts } from './AccountOptions'
 import { Actions, Dialog, Field, Loading, Note, Select, debts, useBook, useTask } from './shared'
 import { useResource } from './useResource'
 
 export const kinds = { summary: '账户汇总', goal: '目标管理', budget: '预算与消费', returns: '投入与回收' }
-export type Section = {
-  id: string
-  name: string
-  kind: keyof typeof kinds
-  categories: string[]
+export type Section = SpecialLink & {
   labels: Record<string, string>
   extras: { label: string; value: string }[]
   hidden: string[]
@@ -18,7 +16,7 @@ export type SpecialCatalog = {
   fields: Record<Section['kind'], Record<string, string>>
   rev: number
 }
-export type Metrics = { labels: Record<string, string>; hidden: string[] }
+export type Metrics = Pick<Section, 'labels' | 'hidden'>
 
 export function SpecialEditor({ id }: { id?: string }) {
   const { data, error } = useResource<SpecialCatalog>('special')
@@ -57,9 +55,7 @@ function Editor({ data, initial }: { data: SpecialCatalog; initial?: Section }) 
   const [rev, updateRev] = useState(data.rev)
   const defaults = data.fields[form.kind]
   const cats = Object.entries(state.categoryOptions).filter(([, c]) => !debts.includes(c.base))
-  const accounts = state.positions.filter(
-    (p) => !p.closed && form.categories.includes(p.categoryKey || p.category),
-  )
+  const accounts = state.positions.filter((p) => !p.closed && form.categories.includes(categoryKey(p)))
   function toggle(keys: string[], key: string) {
     return keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]
   }

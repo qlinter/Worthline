@@ -10,7 +10,21 @@ import {
   Scale,
   Wallet,
 } from 'lucide-react'
-import { Panel, Tabs, More, Secret, useBook, cash, fmt, tone, quoted, Empty, Note, shortDate } from './shared'
+import {
+  Panel,
+  Tabs,
+  More,
+  Secret,
+  useBook,
+  cash,
+  fmt,
+  tone,
+  quoted,
+  Empty,
+  Note,
+  shortDate,
+  marketSymbols,
+} from './shared'
 import { Trend, Donut, palette, Point } from './Charts'
 import { CashSummary } from './Insights'
 import { BackupReminder } from './BackupReminder'
@@ -93,7 +107,7 @@ function MarketPreview() {
     <section className="panel marketPreview">
       <div className="panelHead">
         <h2>行情速览</h2>
-        <More onClick={() => go('markets')}>全部 15 个品种</More>
+        <More onClick={() => go('markets')}>全部 {marketSymbols.length} 个品种</More>
       </div>
       <div className="quickPrices">
         {['USD', 'HKD', 'SGD', 'BTC', 'ETH', 'SOL'].map((k) => {

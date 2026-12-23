@@ -377,9 +377,6 @@
   .donutWrap {
     margin: auto;
   }
-  .subHero strong {
-    font-size: 23px;
-  }
   .dataCards {
     grid-template-columns: 1fr;
   }

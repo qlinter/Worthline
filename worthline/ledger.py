@@ -18,6 +18,7 @@ from .accounts import (
     UNITS,
     AccountIndex,
     calculation,
+    category_key,
     free_share,
     immediate,
     normalize_use,
@@ -33,6 +34,7 @@ from .common import (
     dec,
     money,
     num,
+    sheet_label,
     stamp,
     string,
     today,
@@ -106,11 +108,7 @@ def rule_names(book):
 def rename_rule(book, data):
     kind, base = data.get("kind"), data.get("base")
     check(kind in ("category", "use") and isinstance(base, str) and base in RULES[kind], "请选择计算规则")
-    name = string(data.get("name"), "计算规则名称", 16)
-    check(
-        name.isprintable() and not name.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")),
-        "计算规则名称无效",
-    )
+    name = sheet_label(data.get("name"), "计算规则名称")
     names = rule_names(book)[kind]
     check(
         all(
@@ -139,7 +137,7 @@ def option_key(pos, kind):
         if pos["category"] in DEBT and not pos.get("useKey") and pos["use"] == "自由":
             return ""
         return pos.get("useKey") or normalize_use(pos)["use"]
-    return pos.get("categoryKey") or pos["category"]
+    return category_key(pos)
 
 
 def manage_category(book, data):
@@ -210,11 +208,7 @@ def manage_option(book, kind, data):
         check(base in (tuple(RULES["use"]) if kind == "use" else builtins), "请选择计算规则")
     if kind == "use" and base == "教育基金":
         check("edu" in books.names(book, owners=True), "划拨账本已删除，请选择其他用途规则")
-    name = string(data.get("name"), title + "名称", 16)
-    check(
-        name.isprintable() and not name.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")),
-        title + "名称不能以公式符号开头",
-    )
+    name = sheet_label(data.get("name"), title + "名称")
     reserved = {
         x.casefold() for x in (*[b for b in builtins if b in options], *RESERVED[kind]) if x != key
     }
@@ -441,9 +435,10 @@ def balances(book, on):
     return [(labeled(p, catalogs), o, v) for p, o, v in rows], events
 
 
-def editable_balances(book, on):
+def editable_balances(book, on, *, rows=None):
     """Both the monthly worksheet and Excel edit whole, open accounts only."""
-    rows, _ = balances(book, on)
+    if rows is None:
+        rows, _ = balances(book, on)
     return ((p, o, qty) for p, o, qty in rows if not p.get("closed") and not p.get("transit"))
 
 
@@ -533,21 +528,21 @@ def valuation(book, on, scope="main", *, prices=None):
 def valuations(book, on, scopes=None, *, prices=None):
     """Value several scopes from one dated balance calculation and one set of quotes."""
     day(on)
-    available = books.names(book)
-    scopes = tuple(available if scopes is None else scopes)
-    check(all(scope in available for scope in scopes), "无效范围")
+    catalog = books.scope_info(book)
+    if scopes is None:
+        scopes = catalog["scopes"]
     prices = latest(book, on) if prices is None else prices
     rows, _ = balances(book, on)
-    members = books.members(book)
-    result = {}
-    for scope in scopes:
-        selected = rows if scope != "family" else (r for r in rows if r[0]["book"] in members)
-        result[scope] = {
-            **_value(selected, on, scope, prices),
-            "bookNames": available,
-            "members": members,
-        }
-    return result
+    return {scope: scope_value(rows, on, scope, prices, catalog) for scope in scopes}
+
+
+def scope_value(rows, on, scope, prices, catalog):
+    """Filter for display without changing the physical rows used by the checklist."""
+    check(scope in catalog["scopes"], "无效范围")
+    members = catalog["members"]
+    if scope == "family":
+        rows = (r for r in rows if r[0]["book"] in members)
+    return {**_value(rows, on, scope, prices), "bookNames": catalog["scopes"], "members": members}
 
 
 def all_accounts(book, on, *, prices=None):

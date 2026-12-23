@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, ReactNode, FormEvent } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight, Info, LoaderCircle, X } from 'lucide-react'
-import type { Ctx, Scope, Quote, Entry, Position } from './types'
+import type { BookNames, Ctx, Entry, Position, Quote, Report } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
 export const useBook = () => useContext(Context)!
@@ -19,9 +19,20 @@ export function useWindowGuard(dirty: boolean) {
     }
   }, [dirty])
 }
-export const scopes: Record<Scope, string> = { main: '个人', edu: '教育基金', family: '合并' }
+
+// Old snapshots predate custom names. Masked output must never reveal a user's labels.
+const originalNames: BookNames = { main: '个人', edu: '教育基金', family: '合并' }
+export function reportBookName(
+  { scope, bookNames }: Pick<Report, 'scope' | 'bookNames'>,
+  { masked = false, fallback }: { masked?: boolean; fallback?: BookNames } = {},
+) {
+  const name = !masked && (bookNames?.[scope] || fallback?.[scope])
+  return name || originalNames[scope] || '其他账本'
+}
+
 export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']
 export const crypto = ['BTC', 'ETH', 'BNB', 'SOL', 'HYPE', 'TRX', 'USDT', 'USDC', 'XUSD', 'XSGD']
+export const marketSymbols = [...fx, ...crypto]
 export const debts = ['借款', '信用卡', '应付']
 export const isCoin = (unit: string) => crypto.includes(unit)
 

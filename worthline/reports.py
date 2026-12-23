@@ -1,23 +1,19 @@
 """Reconciliation, immutable month-end versions, comparisons and liquidity."""
 
-import calendar
 from datetime import date, timedelta
 from decimal import Decimal as D
 from itertools import groupby
 
 from . import books, insights, specials, targets
-from .accounts import free_share
-from .common import ONE, ZERO, check, day, dec, money, num, stamp, string, today
+from .accounts import DEBT, calculation, category_key, free_share
+from .common import ONE, ZERO, check, day, dec, is_month_end, money, num, stamp, string, today
 from .ledger import (
-    DEBT,
     INCOME,
     OUTCOME,
     active_events,
     all_accounts,
-    calculation,
     category_options,
     observe,
-    option_key,
     validate_balances,
     valuation,
     valuations,
@@ -37,7 +33,7 @@ def special_assets(book, on):
     for section in specials.catalog(book).values():
         section["categories"] = [k for k in section["categories"] if k in options]
         sections.append(section)
-        matches = [p for p in lines if option_key(p, "category") in section["categories"]]
+        matches = [p for p in lines if category_key(p) in section["categories"]]
         total = None
         if section["categories"] and all(p["cny"] is not None for p in matches):
             total = money(sum((D(p["cny"]) * p["sign"] for p in matches), ZERO))
@@ -45,7 +41,7 @@ def special_assets(book, on):
         section["lines"] = matches
         if section["kind"] == "goal":
             section["plan"] = targets.progress(book, total, section["id"])
-        if section["kind"] == "returns":
+        elif section["kind"] == "returns":
             section["lines"] = [targets.store(p, entries.get(p["id"], [])) for p in matches]
     return {"sections": sections, "fields": specials.FIELDS}
 
@@ -88,8 +84,7 @@ def major_changes(book, scope, start="", end=""):
 def period_key(scope, on, kind):
     check(kind in ("month", "point"), "选择月报或时点")
     if kind == "month":
-        d = date.fromisoformat(on)
-        check(d.day == calendar.monthrange(d.year, d.month)[1], "月报请使用该月最后一天")
+        check(is_month_end(on), "月报请使用该月最后一天")
         return month_key(scope, on)
     return scope + ":point:" + on
 

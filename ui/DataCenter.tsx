@@ -13,7 +13,7 @@ import {
   Select,
   time,
   cash,
-  scopes,
+  reportBookName,
   useTask,
 } from './shared'
 import { api, download } from './api'
@@ -344,7 +344,7 @@ export function Restore({
             {result.reports.map((r) => (
               <div className="pair" key={r.id}>
                 <span>
-                  {r.on} · {r.bookNames?.[r.scope] || scopes[r.scope]} v{r.version}
+                  {r.on} · {reportBookName(r)} v{r.version}
                 </span>
                 <b>{cash(r.net)}</b>
               </div>

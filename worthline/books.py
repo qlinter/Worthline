@@ -1,7 +1,9 @@
 """Named account owners and one derived view, scoped to the unlocked vault."""
 
+from collections import Counter
+
 from .accounts import SCOPES
-from .common import check, string, uid
+from .common import check, sheet_label, uid
 
 
 def catalog(book):
@@ -14,38 +16,45 @@ def catalog(book):
     return entries
 
 
-def names(book, *, owners=False):
+def scope_info(book):
+    """Derive ownership, display labels and consolidation from the same catalog."""
     rows = catalog(book)
-    result = {k: r["name"] for k, r in rows.items() if k != "family" and not r["removed"]}
-    if not owners:
-        result["family"] = rows["family"]["name"]
-    return result
-
-
-def members(book):
-    return [k for k, r in catalog(book).items() if r["included"] and not r["removed"]]
-
-
-def state(book):
-    rows = catalog(book)
-    positions = [p for p in book.all("position") if not p.get("closed")]
-    changes = [c for c in book.all("change") if not c.get("void")]
-    plans = [p for p in book.all("plan") if not p.get("done")]
     active = [r for r in rows.values() if not r["removed"]]
-    for row in active:
-        key = row["id"]
-        row["accounts"] = sum(p["book"] == key for p in positions)
-        row["entries"] = sum(c["book"] == key for c in changes)
-        row["plans"] = sum(p.get("book", "main") == key for p in plans)
-        row["allocated"] = sum(key == "edu" and p["share"] != "0" for p in positions)
+    owners = {r["id"]: r["name"] for r in active if r["id"] != "family"}
     return dict(
         books=active,
         # Closed accounts and old reports can still use the original owner label.
         bookNames={k: r["name"] for k, r in rows.items()},
-        owners=names(book, owners=True),
-        scopes=names(book),
-        members=members(book),
+        owners=owners,
+        scopes={**owners, "family": rows["family"]["name"]},
+        members=[r["id"] for r in active if r["included"]],
     )
+
+
+def names(book, *, owners=False):
+    return scope_info(book)["owners" if owners else "scopes"]
+
+
+def members(book):
+    return scope_info(book)["members"]
+
+
+def state(book):
+    info = scope_info(book)
+    positions = [p for p in book.all("position") if not p.get("closed")]
+    accounts = Counter(p["book"] for p in positions)
+    allocated = sum(p["share"] != "0" for p in positions)
+    entries = Counter(c["book"] for c in book.all("change") if not c.get("void"))
+    plans = Counter(p.get("book", "main") for p in book.all("plan") if not p.get("done"))
+    for row in info["books"]:
+        key = row["id"]
+        row.update(
+            accounts=accounts[key],
+            entries=entries[key],
+            plans=plans[key],
+            allocated=allocated if key == "edu" else 0,
+        )
+    return info
 
 
 def manage(book, data):
@@ -57,17 +66,14 @@ def manage(book, data):
     removed = data.get("remove") is True
     if removed:
         check(key and key != "family", "请选择可删除的账本")
-        check(len(names(book, owners=True)) > 1, "请至少保留一个账本")
-        details = next(r for r in state(book)["books"] if r["id"] == key)
+        info = state(book)
+        check(len(info["owners"]) > 1, "请至少保留一个账本")
+        details = next(r for r in info["books"] if r["id"] == key)
         check(not details["accounts"], "请先将当前账户移至其他账本，或关闭余额为零的账户")
         check(not details["allocated"], "仍有账户划拨至此账本，请先调整划拨比例")
         check(not details["entries"], "请先调整重大资产变动的所属账本")
         check(not details["plans"], "请先处理未完成的收支计划")
-    name = string(old["name"] if removed else data.get("name", old.get("name")), "账本名称", 24)
-    check(
-        name.isprintable() and not name.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")),
-        "账本名称无效",
-    )
+    name = sheet_label(old["name"] if removed else data.get("name", old.get("name")), "账本名称", 24)
     check(
         all(r["removed"] or k == key or r["name"].casefold() != name.casefold() for k, r in rows.items()),
         "账本名称已存在",

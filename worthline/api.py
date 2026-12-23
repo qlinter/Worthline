@@ -210,7 +210,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             catalog = books.state(b)
             if scope not in catalog["scopes"] and scope in catalog["bookNames"]:
                 scope = next(iter(catalog["owners"]))
-            current = ledger.valuation(b, on, scope)
+            balances, events = ledger.balances(b, on)
+            current = ledger.scope_value(balances, on, scope, pricing.latest(b, on), catalog)
             plans = b.all("plan")
             history = reports.catalog(b)
             base = next((s for s in history if s["scope"] == scope and s["current"]), None)
@@ -218,7 +219,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             if base and not current["missing"]:
                 delta = reports.compare(
                     b.require("snapshot", base["id"]),
-                    {**current, "events": ledger.active_events(b, on)},
+                    {**current, "events": events},
                 )
             return {
                 "version": VERSION,
@@ -237,7 +238,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "positions": [ledger.normalize_use(p) for p in b.all("position")],
                 "legacyEvents": list(reversed(b.all("event"))),
                 "drafts": b.all("draft"),
-                "checklist": checklist.progress(b, current["on"]),
+                "checklist": checklist.progress(b, on, balances=balances),
                 "reports": history,
                 "estimates": b.all("estimate"),
                 "delta": delta,
@@ -299,11 +300,11 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         with session(request) as (_, b):
             on = today()
             data = reports.special_assets(b, on)
-            data["rev"] = b.rev
+            # Spending is only displayed alongside holdings, never included in financial reports.
             for section in data["sections"]:
                 if section["kind"] == "budget":
                     section["budget"] = card_budget.summary(b, on, section["id"])
-            return data
+            return {**data, "rev": b.rev}
 
     @app.get("/api/changes")
     def changes(request: Request, scope: str, start: str = "", end: str = ""):

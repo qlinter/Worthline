@@ -44,6 +44,11 @@ DEFAULT_RULE = {
 }
 
 
+def category_key(p):
+    """Custom categories share a calculation base, but never share its identity."""
+    return p.get("categoryKey") or p["category"]
+
+
 def calculation(p):
     return p.get("calcRule") or DEFAULT_RULE.get(p["category"], "其他资产")
 
