@@ -23,7 +23,6 @@ export type Modal =
   | { type: 'categories'; selected?: string }
   | { type: 'detail'; id: string; holding?: Line }
   | { type: 'event'; entry?: Change; seed?: Omit<Change, 'id'> }
-  | { type: 'plans' }
   | { type: 'payment' }
   | { type: 'books' }
   | { type: 'special'; id?: string }
@@ -51,9 +50,7 @@ export type Position = {
   calcRule?: string
   redeemConfirmed?: boolean
   redeemDays?: number
-  capitalBack?: string
-  dividends?: string
-  dividendOn?: string
+  recovered?: string
   use: string
   useKey?: string
   useLabel?: string
@@ -226,7 +223,16 @@ export type Liquidity = {
   low: string
   first: string | null
   gap: string
-  schedule: { name: string; cny: string; unit: string; value: string; due: string }[]
+  schedule: {
+    name: string
+    cny: string
+    unit: string
+    value: string
+    due: string
+    book: string
+    planId?: string
+    position?: string
+  }[]
   unknown: string[]
   timeline: { on: string; cash: string }[]
 }

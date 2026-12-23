@@ -26,6 +26,7 @@ import { nav, PageHeader } from './Navigation'
 import { AppDialogs } from './AppDialogs'
 import { Insights } from './Insights'
 import { Overview } from './Overview'
+import { Plans } from './Payments'
 import { Accounts } from './Accounts'
 import { Special } from './SpecialAssets'
 import { ActivityPage } from './Activity'
@@ -412,7 +413,11 @@ function App() {
             ))}
           </nav>
           <div className="sideAppearance">
-            {state.storage && (
+            <Help page={page} sidebar />
+            <ThemePicker />
+          </div>
+          <div className="sideBottom">
+            {state.storage ? (
               <button
                 className="profileSwitch"
                 aria-label="切换用户"
@@ -420,32 +425,27 @@ function App() {
                 onClick={lockUser}
                 disabled={busy}
               >
-                <UserRound size={17} />
-                <span>切换用户</span>
-                <small>{state.storage.username}</small>
+                <UserRound size={16} />
+                <span>{state.storage.username}</span>
+                <ChevronsUpDown size={13} />
               </button>
+            ) : (
+              <span className="demoProfile">演示账本</span>
             )}
-            <Help page={page} sidebar />
-            <ThemePicker />
-          </div>
-          <div className="sideBottom">
-            <button className="secure" title="打开数据管理" onClick={() => navigate('data')}>
-              <ShieldCheck size={18} />
-              <div>
-                <strong>{state.demo ? '退出即清空' : '本地加密'}</strong>
-                <small>v{state.version}</small>
-              </div>
-            </button>
             <button
               className="icon sessionControl"
               title={lockLabel}
               aria-label={lockLabel}
               onClick={() => open({ type: 'lock' })}
             >
-              <LockKeyhole size={17} />
-              {status?.launcher && <span>退出</span>}
+              <LockKeyhole size={15} />
+              <span>{status?.launcher || state.demo ? '退出' : '锁定'}</span>
             </button>
           </div>
+          <small className="sideVersion">
+            <ShieldCheck size={12} />
+            {state.demo ? '退出即清空' : '本地加密'} · v{state.version}
+          </small>
         </aside>
         <main className="main" inert={navOpen} data-page={page}>
           <header className="topline">
@@ -530,6 +530,7 @@ function App() {
             />
             {state.warning && <p className="error">{state.warning}</p>}
             {page === 'overview' && <Overview />}
+            {page === 'payments' && <Plans />}
             {page === 'insights' && <Insights key={scope} />}
             {page === 'accounts' && <Accounts key={scope + ':' + accountListVersion} />}
             {page === 'activity' && <ActivityPage />}

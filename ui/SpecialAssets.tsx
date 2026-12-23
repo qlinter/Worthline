@@ -240,7 +240,7 @@ function SpecialPanel({
       <div className="specialSummary">
         <div className="grow">
           <div className="categoryLinks">
-            <small>{kinds[row.kind]}</small>
+            {row.kind !== 'budget' && <small>{kinds[row.kind]}</small>}
             {categories.map((key) => (
               <button
                 key={key}

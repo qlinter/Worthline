@@ -414,6 +414,8 @@ def liquidity(view, plans, days=30):
                 dict(
                     name=p["name"],
                     due=p["due"],
+                    book=p["book"],
+                    position=p["id"],
                     cny=money(D(p["cny"]) * factor * p["sign"]),
                     unit=p["unit"],
                     value=dec(D(p["value"]) * factor),
@@ -429,6 +431,8 @@ def liquidity(view, plans, days=30):
                     name=p["name"],
                     due=p["due"],
                     unit="CNY",
+                    book=p.get("book", "main"),
+                    planId=p.get("id"),
                     value=p["amount"],
                     cny=money(D(p["amount"]) * (1 if p["income"] else -1)),
                 )

@@ -171,7 +171,7 @@ def checks(view, changes):
             warn(p, "环比", "与上月末相比原币余额或数量达到提醒幅度")
         if ledger.immediate(p) and p["use"] == "自由":
             if src == "Blance Sheet!G9" or re.search("养老金|不可支取|冻结|锁定|受限", name):
-                warn(p, "流动性", "可能误入自由现金，请将资金用途改为受限")
+                warn(p, "流动性", "可能误入自由现金，请将资金限制改为受限")
             if re.search(r"定存|定期|time[ -]?deposit", name) or src in ledger.DEPOSIT_SOURCES:
                 warn(p, "流动性", "疑似定期存款，请检查分类和到期日")
             if src == "Blance Sheet!G46":
@@ -263,10 +263,13 @@ def distribution(view):
         if share:
             destination = view.get("bookNames", {}).get("edu", "教育基金")
             education = p.get("useLabel", destination) if p["use"] == "教育基金" else destination
-            add("用途", education, p, None if amount is None else amount * share)
+            add("资金限制", education, p, None if amount is None else amount * share)
         if share < ONE:
             add(
-                "用途", p.get("useLabel", p["use"]), p, None if amount is None else amount * (ONE - share)
+                "资金限制",
+                p.get("useLabel", p["use"]),
+                p,
+                None if amount is None else amount * (ONE - share),
             )
         if p["category"] == "crypto":
             unit = p["unit"]

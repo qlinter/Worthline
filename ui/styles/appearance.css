@@ -30,7 +30,6 @@
     --shadow: 0 4px 18px #0001;
     --primary: #3169e8;
     --primary-hover: #285bd5;
-    --net-bg: linear-gradient(118deg, #142f66, #204ba9);
   }
   :root[data-theme='dark'] .side {
     background: linear-gradient(165deg, #0e192f, #060b16 80%);
@@ -273,7 +272,7 @@ dialog:has(.guide) .dialogBody {
   font-size: 15px;
   line-height: 1.5;
   font-weight: 600;
-  padding: 8px 5px;
+  padding: 7px 5px;
   color: var(--ink);
 }
 .guide summary small {

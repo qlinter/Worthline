@@ -1,5 +1,6 @@
 import {
   Calculator,
+  CalendarClock,
   ChartNoAxesCombined,
   ClipboardCheck,
   Database,
@@ -19,6 +20,7 @@ import { Select, useBook } from './shared'
 
 export const pageIcons = {
   overview: LayoutDashboard,
+  payments: CalendarClock,
   accounts: WalletCards,
   special: FolderHeart,
   checklist: ClipboardCheck,
@@ -83,6 +85,16 @@ export function PageHeader({ section, page, navigate, selectedSpecial, filterSpe
             >
               <Plus size={17} />
               添加账户
+            </button>
+          )}
+          {page === 'payments' && (
+            <button
+              className="btn primary"
+              disabled={state.current.scope === 'family' && !state.members.length}
+              onClick={() => open({ type: 'payment' })}
+            >
+              <Plus size={17} />
+              添加计划
             </button>
           )}
           {page === 'activity' && (

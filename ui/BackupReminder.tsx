@@ -9,6 +9,7 @@ export function backupLabel(name: string) {
     'before-restore': '恢复前',
     'before-move': '迁移前',
     'before-account': '绑定用户前',
+    'before-delete': '删除账户前',
     folder: '更改位置',
     manual: '手动备份',
     export: '手动备份',
@@ -62,10 +63,9 @@ function BackupFiles() {
   )
 }
 
-export function BackupReminder({ compact = false }: { compact?: boolean }) {
-  const { state, open, go } = useBook()
+export function BackupReminder() {
+  const { state, open } = useBook()
   const b = state.backupStatus
-  const action = b.exportDue ? '创建备份' : b.verifyDue ? '验证备份' : '查看备份'
   const status = !b.exported
     ? '尚无手动备份记录'
     : b.exportDue
@@ -76,32 +76,6 @@ export function BackupReminder({ compact = false }: { compact?: boolean }) {
           ? '建议重新验证'
           : '最新副本已验证'
   const badge = <Tag kind={b.exportDue || b.verifyDue ? 'warn' : 'ok'}>{status}</Tag>
-  if (compact) {
-    return (
-      <div className="monthSummary backupBrief">
-        <div className="backupInfo">
-          <div className="row wrap">
-            <b>备份</b>
-            {badge}
-          </div>
-          {(b.exported || b.verifyDays !== null) && (
-            <small>
-              上次手动备份 {age(b.exportDays)} · 上次验证 {age(b.verifyDays)}
-            </small>
-          )}
-        </div>
-        <button
-          className="btn smallBtn"
-          onClick={() =>
-            b.exportDue ? open({ type: 'backup' }) : b.verifyDue ? open({ type: 'restore' }) : go('data')
-          }
-        >
-          {action}
-        </button>
-      </div>
-    )
-  }
-
   return (
     <Panel className="backupReminder" title="备份与恢复" action={badge}>
       <div className="backupDates">

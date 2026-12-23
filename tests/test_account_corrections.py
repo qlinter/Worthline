@@ -1,11 +1,13 @@
 """Account corrections, editable labels and legacy categories with synthetic amounts."""
 
+from contextlib import closing
 from io import BytesIO
+from types import SimpleNamespace
 
 import openpyxl
 import pytest
 
-from worthline import checklist, current_sheet, exports, ledger, migration, reports
+from worthline import checklist, commands, current_sheet, evidence, exports, ledger, migration, reports
 from worthline.common import Issue, today
 from worthline.store import Vault
 
@@ -14,6 +16,46 @@ def account(book, **changes):
     return ledger.position(
         book, {**dict(name="测试", category="活期", unit="CNY", value="10", on=today()), **changes}
     )
+
+
+def test_only_closed_accounts_can_be_removed_and_history_survives(tmp_path):
+    end = "2024-01-31"
+    password = "synthetic-password"
+    with closing(Vault.create(tmp_path, password, "example")) as vault:
+        book = vault.ledger
+        with vault.change():
+            pid = account(book, on=end, value=100)["id"]
+            evidence.add(book, dict(position=pid, on=end, name="old.pdf", content="JVBERi0xLjQ="))
+            snap = reports.freeze(
+                book, dict(kind="month", on=end, scope="main", items={pid: {"mode": "keep"}})
+            )
+        with pytest.raises(Issue, match="已关闭"):
+            ledger.remove_closed(book, dict(id=pid, confirm=True))
+        with vault.change():
+            ledger.record_balance(book, dict(id=pid, on=today(), value="0"))
+            ledger.close_position(book, pid)
+        with pytest.raises(Issue, match="确认"):
+            ledger.remove_closed(book, dict(id=pid))
+        before = ledger.valuation(book, end)
+        api = commands.BookCommands(SimpleNamespace(queue_recent=lambda: None))
+        api.execute(vault, "remove_closed", dict(id=pid, confirm=True, rev=book.rev))
+        assert not book.all("position")
+        assert ledger.valuation(book, today())["count"] == 0
+        assert ledger.valuation(book, end) == before
+        assert before["net"] == "100.00"
+        assert book.require("snapshot", snap["id"]) == snap
+        assert not list(ledger.editable_balances(book, end))
+        evidence.verify(book)
+        backup = next(f for f in vault.backups() if f.endswith("before-delete.wlb"))
+        with closing(Vault.load(None, vault.backup_bytes(backup), password, vault.username)) as old:
+            assert old.ledger.require("position", pid)["closed"]
+        with pytest.raises(Issue, match="不存在"):
+            ledger.remove_closed(book, dict(id=pid, confirm=True))
+        assert account(book, on=today())["id"] != pid
+        with closing(Vault.load(None, vault.bytes(password), password, vault.username)) as restored:
+            assert restored.ledger.get("position", pid) is None
+            assert ledger.valuation(restored.ledger, end) == before
+            evidence.verify(restored.ledger)
 
 
 def test_correction_preserves_source_and_frozen_report(book):

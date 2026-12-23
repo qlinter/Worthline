@@ -207,7 +207,7 @@ function Distribution({ digital = false }: { digital?: boolean }) {
   const { state, open } = useBook()
   const options = digital
     ? ['数字币种', '保管位置', '网络']
-    : ['机构', '地区', '币种', '托管方式', '流动性', '用途']
+    : ['机构', '地区', '币种', '托管方式', '流动性', '资金限制']
   const [dim, choose] = useState(options[0])
   const { groups, prefs } = state.analysis
   const rows = groups[dim] || []

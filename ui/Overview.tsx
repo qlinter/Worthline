@@ -27,9 +27,7 @@ import {
 } from './shared'
 import { Trend, Donut, palette, Point } from './Charts'
 import { CashSummary } from './Insights'
-import { BackupReminder } from './BackupReminder'
 import type { View, State } from './types'
-import { Arrival } from './Payments'
 
 export function Metrics({ view }: { view: View }) {
   const [all, toggle] = useState(false)
@@ -304,11 +302,6 @@ export function Overview() {
   return (
     <div className="stack dashboard">
       {!!v.count && <Metrics view={v} />}
-      {!state.demo && (
-        <section className="panel monthOverview">
-          <BackupReminder compact />
-        </section>
-      )}
       {v.missing.length > 0 && (
         <Note warn>
           缺少 {v.missing.join('、')} 报价，已排除缺价项。
@@ -371,7 +364,6 @@ export function Overview() {
               </svg>
             </div>
           </section>
-          <Arrival short />
           <MarketPreview />
           {state.reports.some((r) => r.scope === v.scope) && <Net />}
         </>
@@ -382,10 +374,7 @@ export function Overview() {
             <Allocation view={v} />
           </div>
           <CashSummary />
-          <div className="split dashboardLists">
-            <Contributions />
-            <Arrival short />
-          </div>
+          <Contributions />
           <MarketPreview />
           {dates.length > 0 && (
             <div className="fresh">

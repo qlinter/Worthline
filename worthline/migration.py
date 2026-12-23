@@ -27,7 +27,7 @@ from .accounts import (
     pos_data,
 )
 from .common import ZERO, Issue, check, day, dec, num, stamp, string, today, uid
-from .exports import COLS, CURRENT_SHEET, SHARE_COLUMN
+from .exports import COLS, CURRENT_SHEET, LEGACY_USE_HEADERS, SHARE_COLUMN, USE_COLUMN
 from .ledger import (
     DEPOSIT_SOURCES,
     LEGACY_PARTS,
@@ -333,7 +333,8 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
         not set(headers).intersection({"账户编号", "余额记录", "原余额", "上次核对"}),
         "请使用完整的当前账户 Excel 模板，保留原工作表和列",
     )
-    headers = [SHARE_COLUMN if h == "教育金比例" else h for h in headers]
+    aliases = {"教育金比例": SHARE_COLUMN, **LEGACY_USE_HEADERS}
+    headers = [aliases.get(h, h) for h in headers]
     check(all(k in headers for k in COLS[:4]), "请使用模板，至少包含账户名称、分类、单位、余额或数量")
     check(all(headers) and len(set(headers)) == len(headers) and len(headers) <= 32, "存在重复或空白表头")
     rows = []
@@ -350,7 +351,7 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
         if "余额或数量" not in row:
             continue
         check(
-            row.get("计入方式", "完整持仓") == "完整持仓" and row.get("用途") != "在途",
+            row.get("计入方式", "完整持仓") == "完整持仓" and row.get(USE_COLUMN) != "在途",
             f"第 {n} 行是归属份额或在途金额，请只导入完整底层账户，避免重复计入",
         )
         book = by_book.get(row["账本"]) if "账本" in row else next(iter(owners))
@@ -362,8 +363,8 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
             book=book,
             institution=row.get("机构", ""),
             region=row.get("地区", "Onshore"),
-            use=row.get("用途", "自由"),
-            useKey=use_names.get(row.get("用途"), ""),
+            use=row.get(USE_COLUMN, "自由"),
+            useKey=use_names.get(row.get(USE_COLUMN), ""),
             custody=custody_names.get(row.get("托管方式"), row.get("托管方式", "")),
             share=row.get(SHARE_COLUMN, "0"),
             due=row.get("到期日", ""),

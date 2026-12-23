@@ -39,9 +39,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
     wallet: p?.wallet || '',
     redeemDays: p?.redeemDays || p?.redeemConfirmed ? String(p.redeemDays) : '',
     calcRule: initialRule,
-    dividends: p?.dividends || '',
-    capitalBack: p?.capitalBack || '',
-    dividendOn: p?.dividendOn || '',
+    recovered: p?.recovered || '',
     categoryKey: p ? p.categoryKey || '' : initial && !state.categories.includes(initial) ? initial : '',
     category: initialCategory,
     book: p?.book || defaultOwner(state),
@@ -369,47 +367,29 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                 {opening && (
                   <small className="wide">这里只填逐笔登记前的期初数，后续明细在专项内汇总。</small>
                 )}
-                <Field label={opening ? '期初已收分红' : '累计已收分红'}>
+                <Field label={opening ? '期初投入' : '累计投入'}>
                   <input
+                    value={form.cost}
                     inputMode="decimal"
-                    value={form.dividends}
-                    onChange={(e) => patch({ dividends: e.target.value })}
+                    onChange={(e) => patch({ cost: e.target.value })}
                   />
                 </Field>
-                <Field label="最近分红日期">
-                  <input
-                    type="date"
-                    max={state.today}
-                    value={form.dividendOn}
-                    onChange={(e) => patch({ dividendOn: e.target.value })}
-                  />
-                </Field>
-                <Field label={opening ? '期初已收回本金' : '累计已收回本金'}>
+                <Field label={opening ? '期初回收' : '累计回收'}>
                   <input
                     inputMode="decimal"
-                    value={form.capitalBack}
-                    onChange={(e) => patch({ capitalBack: e.target.value })}
+                    placeholder="本金与分红合计"
+                    value={form.recovered}
+                    onChange={(e) => patch({ recovered: e.target.value })}
+                  />
+                </Field>
+                <Field label="持股比例 (%)">
+                  <input
+                    value={form.equity}
+                    inputMode="decimal"
+                    onChange={(e) => patch({ equity: e.target.value })}
                   />
                 </Field>
               </>
-            )}
-            {store && (
-              <Field label={opening ? '期初累计投入' : '累计投入'}>
-                <input
-                  value={form.cost}
-                  inputMode="decimal"
-                  onChange={(e) => patch({ cost: e.target.value })}
-                />
-              </Field>
-            )}
-            {store && (
-              <Field label="持股比例 (%)">
-                <input
-                  value={form.equity}
-                  inputMode="decimal"
-                  onChange={(e) => patch({ equity: e.target.value })}
-                />
-              </Field>
             )}
             {form.category === 'crypto' && (
               <Field wide label="crypto 账户标识" hint="法币总值和代币明细只选一种">
@@ -463,7 +443,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                   />
                   {!debt && (
                     <ManagedSelect
-                      label="资金用途"
+                      label="资金限制"
                       options={optionLabels(state.useOptions)}
                       value={needUse ? '' : purposeKey}
                       required

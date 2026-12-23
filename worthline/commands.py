@@ -53,6 +53,13 @@ def save_balance(book, data):
     return result
 
 
+def update_returns(book, data):
+    """Save a single update in the same transaction, including the optional valuation."""
+    pid = targets.add_returns(book, data)
+    if data.get("value") not in (None, ""):
+        save_balance(book, dict(id=pid, on=data["on"], value=data["value"], basis=data.get("note", "")))
+
+
 def arrive(book, data):
     ledger.settle_legacy(book, data)
     reports.refresh_estimates(book, data["on"])
@@ -90,6 +97,9 @@ class BookCommands:
             "tree": Action("保存账户树视图", insights.save_tree),
             "rename_rule": Action("修改计算规则名称", ledger.rename_rule),
             "position": Action("维护账户", save_position, reply=True, refresh=True),
+            "remove_closed": Action(
+                "删除已关闭账户", ledger.remove_closed, before="before-delete", refresh=True
+            ),
             "close": Action("关闭账户", lambda b, d: ledger.close_position(b, d["id"])),
             "balance": Action("更新账户余额", save_balance, reply=True, refresh=True),
             "reconcile": Action(
@@ -105,8 +115,10 @@ class BookCommands:
                 lambda b, d: specials.manage(b, d, ledger.category_options(b)),
                 reply=True,
             ),
+            "update_returns": Action("更新投入与回收", update_returns, refresh=True),
             "return_entry": Action("管理投入与回收明细", targets.record_return, reply=True),
             "card_budget": Action("保存专项月度预算和消费", card_budget.save),
+            "budget_over": Action("调整专项总超支", card_budget.adjust_over),
             "card_budget_remove": Action("删除专项月度预算和消费", card_budget.remove),
             "event": Action("记录重大资产变动", ledger.add_event, reply=True),
             "event_update": Action("更新重大资产变动", ledger.update_event, reply=True),

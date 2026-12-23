@@ -242,15 +242,46 @@ export function Accounts() {
           <details>
             <summary>已关闭的账户 · {closed.length}</summary>
             {closed.map((p) => (
-              <button className="pair textBtn" key={p.id} onClick={() => open({ type: 'detail', id: p.id })}>
-                {p.name}
-                <span>{p.closed}</span>
-              </button>
+              <ClosedAccount key={p.id} account={p} />
             ))}
           </details>
         )}
       </Panel>
       {!!state.legacyEvents.length && <LegacyEvents key={v.scope} />}
+    </div>
+  )
+}
+function ClosedAccount({ account }: { account: Position }) {
+  const { open, mutate, state } = useBook()
+  const task = useTask()
+  const [confirm, ask] = useState(false)
+  const { id, name, closed } = account
+  return (
+    <div className="pair closedAccount">
+      <button className="textBtn" onClick={() => open({ type: 'detail', id })}>
+        {name}
+      </button>
+      <time>{closed}</time>
+      <button className="link dangerText" aria-label={'删除账户 ' + name} onClick={() => ask(true)}>
+        删除
+      </button>
+      {confirm && (
+        <Dialog title="删除已关闭的账户" close={() => ask(false)}>
+          <form
+            onSubmit={task.submit(async () => {
+              await mutate('remove_closed', { id, confirm: true }, '账户已删除')
+              ask(false)
+            })}
+          >
+            <Note warn>
+              确认删除「{state.bookNames[account.book]} · {name}
+              」？删除后无法撤销，历史核对、凭证和已确认报表仍会保留。
+            </Note>
+            {task.alert}
+            <Actions label="确认删除" cancel={() => ask(false)} disabled={task.pending} />
+          </form>
+        </Dialog>
+      )}
     </div>
   )
 }
@@ -377,7 +408,7 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
           </b>
           {!debts.includes(p.category) && (
             <>
-              <span>资金用途</span>
+              <span>资金限制</span>
               <b>{state.useOptions[p.useKey || p.use]?.name || p.use}</b>
             </>
           )}

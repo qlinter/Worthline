@@ -20,7 +20,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await page.getByPlaceholder('至少 8 个字符').fill(pw)
   await page.getByPlaceholder('再输入一次').fill(pw)
   await page.getByRole('button', { name: '创建并进入' }).click()
-  await expect(page.locator('h1')).toHaveText('财务总览')
+  await expect(page.locator('h1')).toHaveText('总览')
   const headers = async () => ({
     'X-Worthline': 'local',
     Authorization: 'Bearer ' + (await page.evaluate(() => sessionStorage.getItem('worthline.session'))),

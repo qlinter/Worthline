@@ -369,13 +369,6 @@
   gap: 10px;
   grid-template-rows: 24px auto;
 }
-.metric.net {
-  background: var(--net-bg);
-  border-radius: var(--radius) 0 0 var(--radius);
-}
-.metric.net + .metric:before {
-  display: none;
-}
 .metric .secret {
   font-variant-numeric: tabular-nums lining-nums;
 }
@@ -401,14 +394,6 @@
 .metricLabel small {
   font-size: var(--type-small);
   letter-spacing: 0.025em;
-}
-.metric.net .metricLabel,
-.metric.net .metricLabel svg,
-.metric.net .metricLabel small {
-  color: #d3e3ff;
-}
-.metric.net b {
-  color: #fff;
 }
 .metric b {
   font-size: clamp(20px, 2.35cqw, 32px);
@@ -611,13 +596,94 @@ select.smallSelect {
 .legend strong {
   font-weight: 600;
 }
-.dashboardLists .panelHead {
-  min-height: 34px;
-  margin-bottom: 13px;
+.paymentRow {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr) minmax(0, 1.45fr) minmax(0, 1.55fr) 92px;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.paymentRow + .paymentRow {
+  border-top: 1px solid var(--line);
+}
+.paymentHead {
+  background: var(--panel-faint);
+  color: var(--sub);
+  font-size: var(--type-caption);
+  border-radius: 8px;
+  padding-block: 9px;
+}
+.paymentRow > :nth-child(n + 3) {
+  text-align: right;
+}
+.paymentRow time {
+  color: var(--sub);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.paymentRow small,
+.otherPlans small {
+  display: block;
+  margin-top: 2px;
+}
+.paymentBalance small {
+  display: none;
+}
+.otherPlans {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding: 12px 14px 0;
+}
+.otherPlans .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.otherPlans .pair {
+  gap: 16px;
+  flex-wrap: wrap;
+}
+@media (max-width: 800px) {
+  .paymentRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 12px;
+    padding: 14px 0;
+  }
+  .paymentHead {
+    display: none;
+  }
+  .paymentRow time {
+    grid-column: 1/-1;
+    font-size: var(--type-caption);
+  }
+  .paymentAction {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: start;
+  }
+  .paymentBalance {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .paymentBalance small {
+    display: block;
+  }
+  .paymentRow .paymentAction {
+    text-align: left;
+  }
+  .otherPlans {
+    padding-inline: 0;
+  }
+  .otherPlans .grow {
+    flex-basis: 100%;
+  }
 }
 .cashStrip {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--panel-faint);
   border-radius: 9px;
   padding: 13px 16px;
@@ -630,11 +696,36 @@ select.smallSelect {
   font-size: 18px;
   margin-top: 4px;
 }
-.footLink {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: auto;
-  padding-top: 10px;
+@media (max-width: 800px) {
+  .cashStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.paymentPage .entryList > div {
+  align-items: center;
+}
+.paymentPage .entryList b {
+  overflow-wrap: anywhere;
+}
+.paymentPage .entryList .cal {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: auto;
+}
+.paymentPage .entryList strong {
+  white-space: nowrap;
+}
+@media (max-width: 620px) {
+  .paymentPage .entryList > div {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .paymentPage .entryList .cal {
+    flex-basis: 100%;
+  }
+  .paymentPage .entryList .grow {
+    min-width: 80px;
+  }
 }
 .changeHead,
 .moves > button,
@@ -879,9 +970,6 @@ select.smallSelect {
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-.returnBox .lastDividend {
-  white-space: nowrap;
-}
 .returnBox .insightStats {
   margin-top: 12px;
 }
@@ -923,8 +1011,11 @@ select.smallSelect {
   margin-top: 0;
   background: var(--panel-faint);
 }
+.storeReturns .insightStats > div > small:first-child {
+  flex: none;
+}
 .storeReturns .insightStats {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
   margin-bottom: 0;
 }
 .storeReturns .stageBox > small {
@@ -934,15 +1025,17 @@ select.smallSelect {
   flex-wrap: wrap;
 }
 
+@container (min-width:521px) and (max-width:927px) {
+  .storeReturns .insightStats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 @container (max-width:520px) {
   .storeReturns .insightStats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 800px) {
-  .metric.net {
-    border-bottom-left-radius: 0;
-  }
   .specialPanel .entryList .cardBalance .textBtn {
     min-width: 100%;
   }
@@ -1067,7 +1160,6 @@ select.smallSelect {
   min-width: 0;
 }
 .budgetStats > div > small:first-child,
-.budgetTotals > div > small:first-child,
 .insightStats > div > small:first-child {
   flex: 1;
 }
@@ -1091,6 +1183,13 @@ select.smallSelect {
   background: var(--panel-faint);
   border-radius: 10px;
   padding: 14px 16px;
+}
+.budgetTotals > div {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  align-items: start;
 }
 .budgetTotals strong {
   font-size: 19px;
@@ -1144,53 +1243,9 @@ select.smallSelect {
 }
 
 /* Monthly reconciliation and portable backup reminders */
-.monthSummary > .meter {
-  flex: 1 2 125px;
-  min-width: 28px;
-  height: 6px;
-}
-.monthSummary:not(.backupBrief) > .grow {
-  flex: 0 1 auto;
-}
-.monthSummary:not(.backupBrief) b {
-  white-space: nowrap;
-}
-.monthSummary > .link {
-  margin-left: auto;
-  min-height: 36px;
-}
-.monthSummary > .link:hover {
-  background: var(--soft);
-}
-.panel.monthOverview:has(.backupBrief:only-child) {
-  width: fit-content;
-  max-width: 100%;
-  margin-left: auto;
-}
-.monthSummary.backupBrief {
-  flex: 0 1 auto;
-  margin-left: auto;
-  justify-content: flex-end;
-  gap: 16px;
-}
-.backupInfo small {
-  display: block;
-}
-.backupBrief > button {
-  flex: none;
-}
 @media (max-width: 980px) {
   .sideAppearance > button.sideHelp {
     display: none;
-  }
-  .monthSummary.backupBrief {
-    width: 100%;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .monthSummary + .backupBrief {
-    border-top: 1px solid var(--line);
-    padding-top: 12px;
   }
 }
 .monthStatus {
@@ -1224,26 +1279,6 @@ select.smallSelect {
   .insightBox .insightStats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .monthSummary > .meter {
-    display: none;
-  }
-}
-.panel.monthOverview {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px 32px;
-  padding-block: 15px;
-}
-.monthSummary {
-  display: flex;
-  align-items: center;
-  flex: 1 1 320px;
-  min-width: 0;
-  gap: 16px;
-  font-size: 13px;
-}
-.monthSummary small {
-  margin-top: 3px;
 }
 .backupDates {
   display: grid;
@@ -1438,7 +1473,6 @@ select.smallSelect {
   }
 }
 @media (max-width: 680px) {
-  .monthSummary,
   .monthSelect {
     gap: 9px;
   }
@@ -1461,4 +1495,34 @@ select.smallSelect {
   .backupDates {
     padding: 12px;
   }
+}
+
+.closedAccount.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: clamp(10px, 2vw, 24px);
+  align-items: center;
+}
+.closedAccount .textBtn {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.closedAccount time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--type-caption);
+}
+.closedAccount .link {
+  min-height: 32px;
+}
+
+.budgetTotals .editOver {
+  justify-self: start;
+  justify-content: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--type-caption);
+  font-weight: 500;
+  line-height: 1.5;
 }

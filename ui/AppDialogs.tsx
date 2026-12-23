@@ -5,7 +5,7 @@ import type { Auth, Modal } from './types'
 import { BookManager } from './BookManager'
 import { AccountDetail } from './Accounts'
 import { EditAccount } from './AccountEditor'
-import { Plans, PaymentEdit } from './Payments'
+import { PaymentEdit } from './Payments'
 import { SpecialEditor } from './SpecialEditor'
 import { Categories } from './AccountOptions'
 import { EventEdit } from './Activity'
@@ -30,11 +30,15 @@ export function AppDialogs({ modal, launcher, exit, auth }: Props): ReactElement
     case 'position':
       return <EditAccount id={modal.id} category={modal.category} fallback={modal.line} />
     case 'detail':
+      if (!state.positions.some((p) => p.id === modal.id))
+        return (
+          <Dialog title="账户已删除">
+            <p>该账户已从列表删除。</p>
+          </Dialog>
+        )
       return <AccountDetail id={modal.id} holding={modal.holding} />
     case 'event':
       return <EventEdit entry={modal.entry} seed={modal.seed} />
-    case 'plans':
-      return <Plans />
     case 'payment':
       return <PaymentEdit />
     case 'books':

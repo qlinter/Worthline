@@ -5,7 +5,7 @@ import { ChevronDown, RotateCcw, Trash2 } from 'lucide-react'
 import { Actions, debts, Dialog, Field, Note, Select, Tabs, useBook, useTask } from './shared'
 import type { Position } from './types'
 
-const titles = { category: '分类', custody: '托管方式', use: '资金用途' }
+const titles = { category: '分类', custody: '托管方式', use: '资金限制' }
 export type OptionKind = keyof typeof titles
 type Props = {
   kind?: OptionKind
@@ -264,7 +264,7 @@ function OptionEditor({
             {withRule && (
               <div className="field">
                 <span className="optionFieldHead">
-                  {kind === 'category' ? '默认计算规则' : '计算规则'}
+                  {kind === 'category' ? '默认计算规则' : '支配规则'}
                   {!adding && (
                     <button
                       type="button"
@@ -280,7 +280,13 @@ function OptionEditor({
                     </button>
                   )}
                 </span>
-                <Select name="计算规则" disabled={!!key} values={rules} value={rule} onChange={choose} />
+                <Select
+                  name={kind === 'category' ? '计算规则' : '支配规则'}
+                  disabled={!!key}
+                  values={rules}
+                  value={rule}
+                  onChange={choose}
+                />
                 <RuleHint name={original} />
               </div>
             )}
@@ -353,11 +359,14 @@ function OptionEditor({
         </form>
       </Dialog>
       {editingRule && (
-        <Dialog title="修改计算规则名称" close={() => editRule(false)}>
+        <Dialog
+          title={kind === 'use' ? '修改支配规则名称' : '修改计算规则名称'}
+          close={() => editRule(false)}
+        >
           <form
             className="stack compact"
             onSubmit={ruleTask.submit(async () => {
-              await mutate('rename_rule', { kind, base: rule, name: alias }, '计算规则名称已更新')
+              await mutate('rename_rule', { kind, base: rule, name: alias }, '规则名称已更新')
               editRule(false)
             })}
           >

@@ -25,6 +25,8 @@ from .common import FORMULA_PREFIXES, REGIONS, region_name
 
 # Shared by blank templates, imported holdings and valuation exports.
 SHARE_COLUMN = "教育基金比例"
+USE_COLUMN = "资金限制"
+LEGACY_USE_HEADERS = {"用途": USE_COLUMN, "资金用途": USE_COLUMN}
 COLS = (
     "账户名称",
     "分类",
@@ -33,7 +35,7 @@ COLS = (
     "账本",
     "机构",
     "地区",
-    "用途",
+    USE_COLUMN,
     SHARE_COLUMN,
     "到期日",
     "备注",
@@ -188,6 +190,8 @@ def card_budget_tables(summary, *, masked):
             ["净额为正", "净超支"],
             ["净额为负", "净节余"],
             ["统计范围", "两项均已填的月份"],
+            ["月度超支合计（元）", amount(summary["calculatedOver"])],
+            ["总超支调整（元）", amount(summary["overAdjustment"])],
         ],
     }
 

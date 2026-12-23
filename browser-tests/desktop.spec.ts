@@ -26,15 +26,27 @@ test('demo, pages and responsive layout', async ({ page }) => {
   }
   await openDemo(page)
   await expect(page.locator('.side nav button span')).toHaveText([
-    '财务总览',
+    '总览',
     '账户与资产',
     '专项资产',
+    '资金安排',
     '盘点与分析',
     '数据与行情',
   ])
   await expect(page.locator('.bigNet')).toContainText('¥')
   await expect(page.locator('.trendWrap svg').first()).toBeVisible()
   await screenshot(page, 'overview')
+  await expect(page.locator('main')).not.toContainText(/备份|资金安排/)
+  for (const selector of ['.metric', '.metricLabel', '.metric b']) {
+    const colors = await page.locator(selector).evaluateAll((rows) =>
+      rows.map((row) => {
+        const css = getComputedStyle(row)
+        return [css.color, css.backgroundColor, css.backgroundImage].join('/')
+      }),
+    )
+    expect(colors).toHaveLength(4)
+    expect(new Set(colors).size).toBe(1)
+  }
   await expect(page.locator('.metricRow')).toContainText('自由现金')
   await expect(page.locator('.cashMode')).toHaveCount(0)
   await click(page, '隐藏财务信息')
@@ -56,7 +68,7 @@ test('demo, pages and responsive layout', async ({ page }) => {
     }
     await screenshot(page, key)
   }
-  await click(page, '财务总览')
+  await click(page, '总览')
   await page.setViewportSize({ width: 390, height: 840 })
   await expect(page.locator('.trendWrap svg').first()).toBeVisible()
   for (const [key, label] of Object.entries(pageTitles)) {
@@ -85,7 +97,7 @@ test('book names in switching, account purposes, special assets and printed repo
   const dialog = page.getByRole('dialog')
   const owner = dialog.getByLabel('所属账本')
   await expect(owner.locator('option')).toHaveText(['个人', '教育基金'])
-  const purpose = dialog.getByLabel('资金用途', { exact: true })
+  const purpose = dialog.getByLabel('资金限制', { exact: true })
   await expect(purpose).toBeHidden()
   await dialog.locator('.optionalAccount > summary').click()
   await purpose.selectOption({ label: '教育基金' })
@@ -133,7 +145,7 @@ const checkFit = async (page: Page, name: string) => {
   )
   const problems = await page.evaluate(() => {
     const selectors =
-      'html,.topline,.body,.metric,.metricLabel,.metric b,.panel,.tableScroll,.settlement,.monthSave,.dialogBody,.dataTile,.legend,.field,.periodGrid button,.moves,.quickPrices>div,.changeHead,.cashStrip,.headActions,.sectionTabs,.sectionTabs button,.insightStats,.insightStats > div,.stageBox,.budgetStats,.monthSummary,.pageTitle,.side nav'
+      'html,.topline,.body,.metric,.metricLabel,.metric b,.panel,.tableScroll,.settlement,.monthSave,.dialogBody,.dataTile,.legend,.field,.periodGrid button,.moves,.quickPrices>div,.changeHead,.cashStrip,.headActions,.sectionTabs,.sectionTabs button,.insightStats,.insightStats > div,.stageBox,.budgetStats,.budgetTotals,.paymentRow,.pageTitle,.side nav'
     const errors = Array.from(document.querySelectorAll<HTMLElement>(selectors))
       .filter((el) => el.clientWidth && el.scrollWidth - el.clientWidth > 1)
       .map((el) => [el.className || el.tagName, el.clientWidth, el.scrollWidth])
@@ -150,7 +162,7 @@ const checkFit = async (page: Page, name: string) => {
 test('grouped navigation keeps the selected day and protects unsaved checklist edits', async ({ page }) => {
   await openDemo(page)
   const nav = page.getByRole('navigation', { name: '主导航' })
-  await expect(nav.getByRole('button')).toHaveCount(5)
+  await expect(nav.getByRole('button')).toHaveCount(6)
   await click(page, '账户与资产')
   const accountRows = page.locator('.accountTable tbody tr')
   await expect(accountRows.first()).toContainText('已记录')
@@ -197,7 +209,7 @@ test('grouped navigation keeps the selected day and protects unsaved checklist e
   await click(page, '月度对账')
   await expect(page.getByLabel('对账月份')).toHaveValue(earlier.slice(0, 7))
   await expect(page.locator('.monthlyPage h2').first()).toContainText(earlier.slice(0, 7))
-  await click(page, '财务总览')
+  await click(page, '总览')
   await expect(page.getByRole('button', { name: '月度对账' })).toHaveCount(0)
   await click(page, '盘点与分析')
   await click(page, '月度对账')
@@ -220,7 +232,7 @@ test('grouped navigation keeps the selected day and protects unsaved checklist e
   await page.setViewportSize({ width: 320, height: 780 })
   await checkFit(page, '展开历史行情')
   await click(page, '展开导航')
-  await expect(nav.getByRole('button')).toHaveCount(5)
+  await expect(nav.getByRole('button')).toHaveCount(6)
   await click(page, '盘点与分析')
   await click(page, '月度对账')
   await click(page, '上月')
@@ -243,19 +255,20 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
   await checkPage(page, '账户与资产')
   await click(page, '编辑 日常账户')
   await page.locator('.optionalAccount > summary').click()
-  await click(page, '管理资金用途')
-  const purpose = page.getByRole('dialog', { name: '管理资金用途' })
-  await purpose.getByLabel('选择资金用途').selectOption('')
-  await purpose.getByLabel('资金用途名称').fill('旅行预留')
-  await purpose.getByLabel('计算规则').selectOption({ label: '专项预留' })
-  await click(page, '添加资金用途')
+  await click(page, '管理资金限制')
+  const purpose = page.getByRole('dialog', { name: '管理资金限制' })
+  await purpose.getByLabel('选择资金限制').selectOption('')
+  await purpose.getByLabel('资金限制名称').fill('旅行预留')
+  await purpose.getByLabel('支配规则').selectOption({ label: '专项预留' })
+  await click(page, '添加资金限制')
   await expect(purpose).toHaveCount(0)
   await click(page, '保存修改')
   await expect(page.locator('.accountEditor')).toHaveCount(0)
   for (const label of [
-    '财务总览',
+    '总览',
     '账户与资产',
     '专项资产',
+    '资金安排',
     '月度对账',
     '资产分析',
     '历史分析',
@@ -273,7 +286,7 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
     for (const width of [320, 360, 390, 600, 621, 768, 801, 981, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 880 })
       await checkFit(page, label + ' ' + width)
-      if (label === '财务总览') {
+      if (label === '总览') {
         if (width === 320) {
           const free = await page.locator('.metric.available b').innerText()
           await click(page, '含专项现金')
@@ -390,7 +403,7 @@ test('market default, fixed comparison, frozen version and drill down by currenc
   await page.locator('.bucket summary').filter({ hasText: 'Bitcoin' }).click()
   await expect(page.locator('.bucket[open]')).toContainText('长期钱包')
   await widths(page)
-  await click(page, '财务总览')
+  await click(page, '总览')
   await expect(page.locator('.bigNet')).toHaveText(net)
 })
 
@@ -414,7 +427,7 @@ test('tree remembers its expansion and monthly comparison records only an indepe
   await click(page, '取消')
   await widths(page)
   await page.screenshot({ path: 'tmp/screens/tree.png', fullPage: true })
-  await click(page, '财务总览')
+  await click(page, '总览')
   await checkPage(page, '月度对账')
   await click(page, '上月')
   await click(page, '查看月度环比')
@@ -432,7 +445,7 @@ test('tree remembers its expansion and monthly comparison records only an indepe
   await click(page, '保存变动')
   await checkPage(page, '重大资产变动')
   await expect(page.locator('main')).toContainText('宽基组合 · 对比')
-  await click(page, '财务总览')
+  await click(page, '总览')
   await expect(page.locator('.bigNet')).toHaveText(net)
 })
 
@@ -453,14 +466,14 @@ test('education goals and store distributions do not post cash', async ({ page }
   await click(page, '保存设置')
   await expect(page.locator('.stageBox').first()).toContainText('阶段一')
   await expect(page.locator('main')).toContainText('累计净变化')
-  await click(page, '更新经营回报')
-  await dialog.getByLabel('累计已收分红').fill('9000')
-  await dialog.getByLabel('累计已收回本金').fill('20000')
-  await click(page, '保存修改')
+  await page.getByRole('button', { name: /更新投入与回收/ }).click()
+  await dialog.getByLabel('本次回收').fill('22800')
+  await click(page, '保存更新')
+  await expect(page.locator('.returnBox')).toContainText('29,000')
   await expect(page.locator('.stageBox').last()).toContainText('39,000')
   await expect(page.locator('.stageBox').last()).toContainText('26.00%')
   await widths(page)
-  await click(page, '财务总览')
+  await click(page, '总览')
   await expect(page.locator('.bigNet')).toHaveText(net)
 })
 
@@ -525,7 +538,7 @@ test('card spending replaces month totals without changing assets or confirmed d
   await click(page, '删除该月')
   await expect(rows).toHaveCount(1)
   await expect(totals).toContainText('净超支 ¥50.01')
-  await checkPage(page, '财务总览')
+  await checkPage(page, '总览')
   await expect(net).toHaveText(start)
   await expect(page.locator('nav i')).toHaveCount(0)
   await page.getByLabel('切换账本').selectOption('edu')
@@ -594,7 +607,7 @@ test('monthly checklist spans both books, saves drafts and updates only selected
   await click(page, '随身现金 未变')
   await click(page, '暂存草稿')
   await expect(page.getByText(/已读取 .* 暂存的草稿/)).toBeVisible()
-  await checkPage(page, '财务总览')
+  await checkPage(page, '总览')
   expect(await amount()).toBeCloseTo(start, 2)
   await expect(page.locator('.monthOverview')).toHaveCount(0)
   await checkPage(page, '月度对账')
@@ -628,7 +641,7 @@ test('monthly checklist spans both books, saves drafts and updates only selected
   await click(page, '本月')
   await click(page, '上月')
   await expect(page.getByRole('button', { name: '完成对账' })).toHaveCount(0)
-  await checkPage(page, '财务总览')
+  await checkPage(page, '总览')
   expect(await amount()).toBeCloseTo(start + 100.25 + 8200, 2)
   await expect(page.locator('.monthOverview')).toHaveCount(0)
   await page.getByLabel('切换账本').selectOption('edu')
@@ -665,11 +678,10 @@ test('Card Vault and debts are updated by full account balance in both views', a
   await dialog.getByLabel('账户总估值').fill('100')
   await click(page, '保存账户')
   await expect(cards.locator('.specialSummary')).toContainText('39,800.45')
-  await checkPage(page, '财务总览')
+  await checkPage(page, '总览')
   expect(await amount()).toBeCloseTo(start + 5100.45, 2)
-  await click(page, '查看安排与收支计划')
-  await expect(dialog).toContainText('年度保费')
-  await click(page, '关闭')
+  await checkPage(page, '资金安排')
+  await expect(page.locator('main')).toContainText('年度保费')
   await checkPage(page, '账户与资产')
   await expect(
     page.locator('.accountTable').getByRole('row').filter({ hasText: 'Card Vault' }),
@@ -680,7 +692,7 @@ test('Card Vault and debts are updated by full account balance in both views', a
   await dialog.getByLabel(/未偿余额/).fill('80000')
   await click(page, '保存修改')
   await expect(page.locator('.metric.debt')).toContainText('88,200.00')
-  await checkPage(page, '财务总览')
+  await checkPage(page, '总览')
   expect(await amount()).toBeCloseTo(start + 15100.45, 2)
 })
 
@@ -722,7 +734,7 @@ test('change analysis by period and book stays independent through edits and voi
   await expect(active).toContainText('重复登记')
   await picker.selectOption('main')
   await expect(page.locator('.switcher strong')).toHaveText('个人')
-  await checkPage(page, '财务总览')
+  await checkPage(page, '总览')
   await expect(page.locator('.bigNet')).toHaveText(before)
 })
 
@@ -744,7 +756,7 @@ test('long account names, large amounts and high-precision units fit without cli
     await expect(form).toBeHidden()
   }
   await expect(page.locator('.accountTable')).toContainText('0.025000000000000001')
-  for (const label of ['账户与资产', '财务总览', '月度对账']) {
+  for (const label of ['账户与资产', '总览', '月度对账']) {
     await page.setViewportSize({ width: 1366, height: 940 })
     await checkPage(page, label)
     if (label === '月度对账') {
@@ -758,7 +770,7 @@ test('long account names, large amounts and high-precision units fit without cli
   }
 })
 
-test('contextual help is searchable on all nine pages and preserves unsaved balances', async ({ page }) => {
+test('contextual help is searchable on every page and preserves unsaved balances', async ({ page }) => {
   await openDemo(page)
   const topics = Object.values(pageTitles).filter((title) => title !== '月度对账')
   for (const title of [...topics, '月度对账']) {
@@ -772,7 +784,7 @@ test('contextual help is searchable on all nine pages and preserves unsaved bala
     const help = page.getByRole('dialog', { name: '使用说明' })
     await expect(help.locator('details[open]')).toHaveCount(0)
     await expect(help.locator('.concepts button[aria-expanded="true"]')).toHaveCount(0)
-    await expect(help.locator('summary').first()).toContainText('财务总览')
+    await expect(help.locator('summary').first()).toContainText('总览')
     const current = help.locator('summary').filter({ hasText: '当前页' })
     await expect(current).toContainText(topic)
     await current.click()
@@ -791,7 +803,7 @@ test('contextual help is searchable on all nine pages and preserves unsaved bala
       await search.fill('恢复')
       await expect(help).toContainText('保留原登录密码')
       await search.fill('球星卡')
-      await expect(help).toContainText('总超支只累加各月超支')
+      await expect(help).toContainText('总超支默认累加各月超支')
       await search.fill('分类 删除')
       await expect(help.locator('dt mark').first()).toBeVisible()
       await expect(help.locator('details[open]')).not.toHaveCount(0)

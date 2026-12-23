@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from decimal import Decimal as D
 
-from . import books, specials, targets
+from . import books, specials
 from .accounts import (
     BUILTINS,
     CATEGORIES,
@@ -207,7 +207,7 @@ def manage_option(book, kind, data):
     else:
         check(base in (tuple(RULES["use"]) if kind == "use" else builtins), "请选择计算规则")
     if kind == "use" and base == "教育基金":
-        check("edu" in books.names(book, owners=True), "划拨账本已删除，请选择其他用途规则")
+        check("edu" in books.names(book, owners=True), "划拨账本已删除，请选择其他资金限制规则")
     name = sheet_label(data.get("name"), title + "名称")
     reserved = {
         x.casefold() for x in (*[b for b in builtins if b in options], *RESERVED[kind]) if x != key
@@ -273,6 +273,8 @@ def add_position(book, fields, index, *, on, value, batch="", source="", note=""
 def position(book, data, *, batch="", source=""):
     current = book.require("position", data["id"]) if data.get("id") else None
     merged = {**(current or {}), **data}
+    if "recovered" not in data and ("capitalBack" in data or "dividends" in data):
+        merged.pop("recovered", None)
     key = data.get("categoryKey") or merged["category"]
     if key == "数字资产":
         key = "crypto"
@@ -325,17 +327,12 @@ def position(book, data, *, batch="", source=""):
     check(sign(fields) == sign(current), "不能变更资产负债方向")
     if fields["unit"] != current["unit"] or fields["book"] != current["book"]:
         check(data.get("confirmCorrection") is True, "请确认更正账户归属或计价单位")
+        require_settled(book, current["id"])
+    if fields["unit"] != current["unit"]:
         check(
-            not any(
-                e.get("pending") and current["id"] in (e["src"], e["dst"])
-                for e in active_events(book, today())
-            ),
-            "请先完成在途款核对",
+            not any(r["position"] == current["id"] for r in book.all("return_entry")),
+            "已有投入与回收明细，不能更改计价单位",
         )
-    returns = [r for r in book.all("return_entry") if r["position"] == current["id"]]
-    if returns:
-        check(fields["unit"] == current["unit"], "已有投入与回收明细，不能更改计价单位")
-        targets.accumulate(fields, returns)
     AccountIndex(book.all("position"), exclude=current["id"]).check_unique(fields)
     pos = book.put("position", {**current, **fields, "changed": stamp()})
     book.put("metadata_history", {"before": current, "at": stamp(), "position": current["id"]})
@@ -346,16 +343,33 @@ def position(book, data, *, batch="", source=""):
     return pos
 
 
-def close_position(book, key):
-    p = book.require("position", key)
-    check(not p.get("closed"), "账户已关闭")
-    check(balance(book, key, today()) == 0, "请先清零或转移剩余余额")
+def require_settled(book, key):
+    """Pending transfers depend on both the source and destination accounts."""
     check(
         not any(e.get("pending") and key in (e["src"], e["dst"]) for e in active_events(book, today())),
         "请先确认在途款",
     )
+
+
+def close_position(book, key):
+    p = book.require("position", key)
+    check(not p.get("closed"), "账户已关闭")
+    check(balance(book, key, today()) == 0, "请先清零或转移剩余余额")
+    require_settled(book, key)
     observe(book, p, today(), 0, mode="关闭")
     book.put("position", {**p, "closed": today()})
+
+
+def remove_closed(book, data):
+    """Remove the account from current catalogs without changing historical valuations."""
+    key = string(data.get("id"), "账户编号")
+    p = book.require("position", key)
+    check(p.get("closed"), "只能删除已关闭的账户")
+    check(data.get("confirm") is True, "请确认删除已关闭的账户")
+    require_settled(book, key)
+    # Keep the original identity for pre-closure balances, old transfers and evidence only.
+    book.put("position_history", p)
+    book.remove("position", key)
 
 
 def active_events(book, on):
@@ -372,10 +386,11 @@ def balances(book, on):
         if key not in obs or o["on"] >= obs[key]["on"]:
             obs[key] = o
     events = active_events(book, on)
+    accounts = book.all("position")
+    if on < today():
+        accounts.extend(book.all("position_history"))
     positions = {
-        p["id"]: p
-        for p in book.all("position")
-        if p["start"] <= on and (not p.get("closed") or p["closed"] > on)
+        p["id"]: p for p in accounts if p["start"] <= on and (not p.get("closed") or p["closed"] > on)
     }
     adjustments = defaultdict(lambda: ZERO)
     for e in events:
@@ -417,7 +432,7 @@ def balances(book, on):
             rows.append((p, base, qty))
     for e in events:
         if e.get("pending") or (e.get("arrived") and e["arrived"] > on):
-            p = book.require("position", e["src"])
+            p = book.get("position", e["src"]) or book.require("position_history", e["src"])
             temp = {
                 **p,
                 "id": "transit-" + e["id"],

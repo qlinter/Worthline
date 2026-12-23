@@ -53,7 +53,7 @@ def test_windows_do_not_mix_stores_credit_or_reserved_cash(book, vault):
     assert data["layers"]["受限或在途"] == "200.00"
     assert data["layers"]["非流动资产"] == "100.00"
     assert inspect(book, scope="edu")["available"]["90"] == "0.00"
-    assert next(g for g in data["groups"]["用途"] if g["name"] == "教育基金")["amount"] == "175.00"
+    assert next(g for g in data["groups"]["资金限制"] if g["name"] == "教育基金")["amount"] == "175.00"
     assert {a["name"] for a in data["checks"] if a["kind"] == "到期"} == {
         "已过期",
         "展期",
@@ -202,12 +202,12 @@ def test_store_income_never_adds_cash(book, vault):
         p = add(book, "门店", "门店权益", value=120, cost=100, equity=20)
         L.position(book, dict(id=p["id"], dividends="10", capitalBack="15", dividendOn=JAN))
     row = reports.special_assets(book, FEB)["sections"][2]["lines"][0]
-    assert (row["remaining"], row["returnAmount"], row["returnRate"]) == ("85", "45", "45")
+    assert (row["remaining"], row["returnAmount"], row["returnRate"]) == ("75", "45", "45")
     assert L.valuation(book, FEB)["cash"] == "0.00"
     assert L.valuation(book, FEB)["net"] == "120.00"
     assert not book.all("event") and not book.all("change")
     with pytest.raises(Issue), vault.change():
-        L.position(book, dict(id=p["id"], capitalBack=110))
+        L.position(book, dict(id=p["id"], recovered=-1))
 
 
 def test_legacy_institutions_are_not_section_names(book, vault):
@@ -329,7 +329,7 @@ def test_legacy_zero_needs_explicit_confirmation(book, vault):
 @pytest.mark.parametrize("category", [c for c in L.CATEGORIES if c not in L.DEBT])
 def test_existing_assets_can_switch_every_rule_without_repricing(book, category):
     coin = category == "crypto"
-    special = {"cost": 80, "dividends": 10, "capitalBack": 5} if category == "门店权益" else {}
+    special = {"cost": 80, "recovered": 15} if category == "门店权益" else {}
     pos = add(
         book,
         "已录入资产",

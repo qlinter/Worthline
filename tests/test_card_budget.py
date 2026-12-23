@@ -6,7 +6,7 @@ import pytest
 from openpyxl import load_workbook
 
 from worthline import card_budget as cards
-from worthline import exports, ledger, reports
+from worthline import exports, ledger, reports, specials
 from worthline.common import Issue
 from worthline.store import Vault
 
@@ -36,6 +36,54 @@ def test_totals_replace_each_month_and_recalculate_after_edits(book):
     assert cards.summary(book, END)["totalOver"] == "199.99"
     with pytest.raises(Issue):
         cards.remove(book, dict(month="2025-01", confirm=True))
+
+
+def test_overage_adjustment_follows_later_spending_and_is_private(book, vault, monkeypatch):
+    on = "2025-02-28"
+    monkeypatch.setattr(cards, "today", lambda: on)
+    month = on[:7]
+    other = specials.manage(book, dict(name="其他预算", kind="budget"), ledger.category_options(book))[
+        "id"
+    ]
+
+    def adjust(total):
+        cards.adjust_over(book, dict(month=month, totalOver=total))
+
+    def summary():
+        return cards.summary(book, on)
+
+    for invalid in ["", "-1", "0.001"]:
+        with pytest.raises(Issue):
+            adjust(invalid)
+    with pytest.raises(Issue, match="月份"):
+        cards.adjust_over(book, dict(month="1999-01", totalOver="5"))
+    adjust("0")
+    assert summary()["manualOver"] and summary()["totalOver"] == "0.00"
+    adjust("15.25")
+    assert summary()["totalOver"] == "15.25" and not summary()["rows"]
+    cards.save(book, dict(month=month, budget=1000, spent=1500))
+    original = summary()["rows"]
+    adjust("600")
+    assert summary()["rows"] == original
+    assert cards.summary(book, on, other)["totalOver"] == "0.00"
+    assert cards.summary(book, END)["totalOver"] == "0.00"
+    cards.save(book, dict(month=month, spent="1550"))
+    assert summary()["totalOver"] == summary()["net"] == "650.00"
+    assert summary()["calculatedOver"] == "550.00" and summary()["overAdjustment"] == "100.00"
+    for masked in [True, False]:
+        stats = dict(exports.card_budget_tables(summary(), masked=masked)["累计统计"])
+        assert stats["总超支调整（元）"] == ("已隐藏" if masked else "100.00")
+        assert stats["总超支（元）"] == ("已隐藏" if masked else "650.00")
+    backup = Vault.load(None, vault.bytes("synthetic-password"), "synthetic-password", vault.username)
+    try:
+        assert cards.summary(backup.ledger, on) == summary()
+    finally:
+        backup.close()
+    adjust("0")
+    cards.save(book, dict(month=month, spent=1200))
+    assert summary()["totalOver"] == "0.00"
+    cards.adjust_over(book, dict(month=month, reset=True))
+    assert summary()["totalOver"] == "200.00" and summary()["overAdjustment"] == "0.00"
 
 
 def test_blank_is_not_zero_and_amounts_are_exact(book):

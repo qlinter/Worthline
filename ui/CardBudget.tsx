@@ -33,6 +33,9 @@ export type CardBudgetSummary = {
   complete: number
   totalBudget: string
   totalSpent: string
+  calculatedOver: string
+  overAdjustment: string
+  manualOver: boolean
   totalOver: string
   totalSurplus: string
   net: string
@@ -51,10 +54,12 @@ export function CardBudget({
 }) {
   const { labels, hidden } = metrics
   const [editing, edit] = useState<{ data: CardBudgetSummary; month: string }>()
+  const [adjusting, adjust] = useState<CardBudgetSummary>()
   const [exporting, showExport] = useState(false)
 
   const { month, rows, complete, totalOver, totalSurplus, net } = data
   const current = rows.find((r) => r.month === month)
+  const hasTotals = complete > 0 || data.manualOver
   const pending = rows.length - complete
   const ratio =
     current?.budget && +current.budget > 0 && current.spent != null
@@ -111,7 +116,7 @@ export function CardBudget({
       ) : current?.over != null ? (
         <p className="small muted budgetUsage">零预算 · 全额超支</p>
       ) : null}
-      <div className="budgetTotals" title="总超支按各月超支相加，净额已抵扣节余">
+      <div className="budgetTotals" title="总超支包含手动调整，净额已抵扣节余">
         {!hidden.includes('months') && (
           <div className="budgetRule">
             <small>{labels.months}</small>
@@ -121,21 +126,29 @@ export function CardBudget({
         )}
         {!hidden.includes('totalOver') && (
           <div>
-            <small>{labels.totalOver}</small>
-            <strong className={+totalOver > 0 ? 'negative' : ''}>{complete ? cash(totalOver) : '—'}</strong>
+            <button
+              className="link editOver"
+              aria-label={'编辑' + labels.totalOver}
+              onClick={() => adjust(data)}
+            >
+              {labels.totalOver}
+              <PencilLine size={13} />
+            </button>
+            <strong className={+totalOver > 0 ? 'negative' : ''}>{hasTotals ? cash(totalOver) : '—'}</strong>
+            {Number(data.overAdjustment) !== 0 && <small>已调整 {cash(data.overAdjustment, 2, true)}</small>}
           </div>
         )}
         {!hidden.includes('totalSurplus') && (
           <div>
             <small>{labels.totalSurplus}</small>
-            <strong>{complete ? cash(totalSurplus) : '—'}</strong>
+            <strong>{hasTotals ? cash(totalSurplus) : '—'}</strong>
           </div>
         )}
         {!hidden.includes('net') && (
           <div>
             <small>{labels.net}</small>
             <strong className={+net > 0 ? 'negative' : +net < 0 ? 'positive' : ''}>
-              {complete
+              {hasTotals
                 ? (+net > 0 ? '净超支 ' : +net < 0 ? '净节余 ' : '已持平 ') + cash(net.replace(/^-/, ''))
                 : '—'}
             </strong>
@@ -146,7 +159,7 @@ export function CardBudget({
         <button className="link" onClick={() => edit({ data, month: previousMonthEnd(month).slice(0, 7) })}>
           补录往月
         </button>
-        {!!rows.length && (
+        {(!!rows.length || data.manualOver) && (
           <button className="link" onClick={() => showExport(true)}>
             <Download size={14} />
             导出预算与消费
@@ -217,11 +230,74 @@ export function CardBudget({
           </div>
         </details>
       )}
+      {adjusting && (
+        <OverEditor
+          data={adjusting}
+          section={section}
+          label={labels.totalOver}
+          close={() => adjust(undefined)}
+        />
+      )}
       {editing && <BudgetEditor {...editing} section={section} close={() => edit(undefined)} />}
       {exporting && (
         <ExportDialog budget section={section.id} name={section.name} close={() => showExport(false)} />
       )}
     </div>
+  )
+}
+
+function OverEditor({
+  data,
+  section,
+  label,
+  close,
+}: {
+  data: CardBudgetSummary
+  section: Section
+  label: string
+  close: () => void
+}) {
+  const { mutate } = useBook()
+  const task = useTask()
+  const [amount, set] = useState(data.totalOver)
+  async function save(reset = false) {
+    await mutate(
+      'budget_over',
+      { section: section.id, month: data.month, rev: data.rev, totalOver: amount, reset },
+      reset ? '已按月汇总' : '总超支已更新',
+    )
+    close()
+  }
+  return (
+    <Dialog title={'编辑' + label} desc={section.name} close={close}>
+      <form className="stack" onSubmit={task.submit(() => save())}>
+        <Field label={label + '（元）'}>
+          <input
+            inputMode="decimal"
+            autoFocus
+            required
+            value={amount}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => set(e.target.value)}
+          />
+        </Field>
+        <small>按月合计 {cash(data.calculatedOver)}。修改只调整差额，之后仍随月度记录变化。</small>
+        {task.alert}
+        <Actions label="保存" cancel={close} disabled={task.pending}>
+          {data.manualOver && (
+            <button
+              type="button"
+              className="link"
+              disabled={task.pending}
+              onClick={() => task.run(() => save(true))}
+            >
+              恢复按月计算
+            </button>
+          )}
+          <span className="grow" />
+        </Actions>
+      </form>
+    </Dialog>
   )
 }
 

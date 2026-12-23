@@ -46,7 +46,7 @@ def test_purpose_is_a_label_not_a_new_calculation(book, vault, base, cash, educa
     assert view["lines"][0]["use"] == base
     assert ledger.option_list(book, "use")[use]["base"] == base
     groups = insights.distribution(view)
-    assert groups["用途"][0]["name"] == "新用途"
+    assert groups["资金限制"][0]["name"] == "新用途"
     assert groups["托管方式"][0]["name"] == "新托管"
     assert book.require("snapshot", snap["id"]) == snap
     assert before == book.all("observation")
@@ -145,7 +145,7 @@ def test_custom_choices_round_trip_in_template_exports_and_balance_edits(book, v
         "分类": "活期",
         "单位": "CNY",
         "余额或数量": "12.5",
-        "用途": "用途,甲",
+        "资金限制": "用途,甲",
         "托管方式": "托管,甲",
     }.items():
         sheet.cell(2, slots[k], v)

@@ -29,14 +29,12 @@ FIELDS = {
     },
     "returns": {
         "cost": "累计投入",
-        "capitalBack": "已收回本金",
-        "dividends": "已收分红",
         "collected": "累计回收",
-        "remaining": "剩余成本",
+        "remaining": "待回收金额",
         "value": "当前权益",
         "returnAmount": "累计回报",
         "returnRate": "累计回报率",
-        "recoveryRate": "本金回收率",
+        "recoveryRate": "回收率",
     },
 }
 
@@ -53,6 +51,10 @@ def catalog(book):
             # A deleted preset must override the built-in default even after upgrading.
             rows.pop(section["id"], None)
         else:
+            if section["kind"] == "returns":
+                fields = FIELDS["returns"]
+                section["labels"] = {k: v for k, v in section["labels"].items() if k in fields}
+                section["hidden"] = [k for k in section["hidden"] if k in fields]
             rows[section["id"]] = section
     return rows
 
@@ -113,7 +115,7 @@ def manage(book, data, options):
         "专项名称已存在",
     )
     kind = data.get("kind", old.get("kind", "summary"))
-    check(isinstance(kind, str) and kind in FIELDS, "请选择管理方式")
+    check(isinstance(kind, str) and kind in FIELDS, "请选择专项功能")
     keys = data.get("categories", old.get("categories", []))
     check(
         isinstance(keys, list)

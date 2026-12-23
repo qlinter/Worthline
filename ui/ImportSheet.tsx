@@ -439,8 +439,8 @@ export function ImportDialog() {
                         }
                       />
                       <Select
-                        name={'用途 ' + r.source}
-                        values={includeMissing(purposes, r.useKey || r.use, '用途已删除，请重选')}
+                        name={'资金限制 ' + r.source}
+                        values={includeMissing(purposes, r.useKey || r.use, '资金限制已删除，请重选')}
                         value={r.useKey || r.use}
                         onChange={(id) => patch(i, purposeFields(r, id, state.useOptions[id].base))}
                       />

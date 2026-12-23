@@ -120,19 +120,20 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(page.getByLabel('切换账本')).not.toContainText('甲的专项储蓄')
   for (const width of [981, 1100, 1440]) {
     await page.setViewportSize({ width, height: 800 })
-    const labels = await page
-      .locator(
-        '.side nav button:not(.active) > span, .sideAppearance > :is(button,.themePicker) > span, .sideBottom .secure strong',
-      )
-      .evaluateAll((rows) =>
-        rows.map((el) => {
-          const style = getComputedStyle(el)
-          return [el.getBoundingClientRect().x, style.fontSize, style.fontWeight, style.lineHeight]
-        }),
-      )
-    expect(labels).toHaveLength(8)
+    const sizes = await page.locator('.side').evaluate((el) => {
+      const size = (selector: string) => parseFloat(getComputedStyle(el.querySelector(selector)!).fontSize)
+      return {
+        nav: size('nav button span'),
+        tools: ['.sideHelp span', '.themePicker span', '.profileSwitch span', '.sessionControl span'].map(
+          size,
+        ),
+        version: size('.sideVersion'),
+      }
+    })
+    expect(new Set(sizes.tools).size).toBe(1)
+    expect(sizes.tools[0]).toBeLessThan(sizes.nav)
+    expect(sizes.version).toBeLessThan(sizes.tools[0])
     await expect(page.locator('.bookDock').getByRole('button', { name: '管理账本' })).toBeVisible()
-    for (const label of labels) expect(label).toEqual(labels[0])
     expect(await page.locator('.side').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
   }
   await page.locator('.side').screenshot({ path: 'tmp/screens/side-user.png' })

@@ -256,36 +256,82 @@ def test_returns_carry_forward_opening_and_validate_after_every_edit(book, vault
     def save(**values):
         with vault.change():
             return targets.record_return(
-                book, dict(position=p["id"], on=END, field="capitalBack", amount="25") | values
+                book, dict(position=p["id"], on=END, field="recovered", amount="25") | values
             )["id"]
 
     def summary():
         return sections(book)["stores"]["lines"][0]
 
-    cost = save(field="cost", amount="20", on="2024-02-14")
+    save(field="cost", amount="20", on="2024-02-14")
     back = save(amount="100")
-    paid = save(field="dividends", amount="8")
+    paid = save(amount="8")
     row = summary()
-    assert (row["remaining"], row["collected"], row["returnAmount"]) == ("10", "123", "128")
-    assert row["dividendOn"] == END
-    for bad in [
-        dict(id=cost, remove=True),
-        dict(id=back, on="2024-02-10", amount="95"),
-        dict(amount="0"),
-        dict(amount="15"),
-    ]:
+    assert (row["remaining"], row["collected"], row["returnAmount"]) == ("0", "123", "128")
+    assert row["recoveryRate"] == "102.5"
+    for bad in [dict(field="other"), dict(amount="0"), dict(amount="-1")]:
         with pytest.raises(Issue):
             save(**bad)
     assert summary() == row
     with pytest.raises(Issue), vault.change():
-        ledger.position(book, dict(id=p["id"], cost="80"))
-    with pytest.raises(Issue), vault.change():
         ledger.position(book, dict(id=p["id"], unit="USD", confirmCorrection=True))
     save(id=back, amount="40")
     save(id=paid, remove=True)
-    assert summary()["dividends"] == "5" and summary()["remaining"] == "70"
+    assert summary()["collected"] == "55" and summary()["remaining"] == "65"
     assert ledger.valuation(book, END, "family")["net"] == "125.00"
     assert not book.all("change") and len(book.all("observation")) == 1
+
+
+def test_legacy_receipts_are_counted_once_and_separate_from_balance(book, vault):
+    with vault.change():
+        pos = account(book, "样例", "门店权益", cost=80)
+        pos.pop("recovered")
+        book.put("position", dict(pos, capitalBack="15", dividends="10", dividendOn=END))
+        old = specials.catalog(book)["stores"]
+        book.put(
+            "special",
+            dict(
+                old, labels={"capitalBack": "旧名", "collected": "总回收"}, hidden=["dividends", "value"]
+            ),
+        )
+        for k in ["capitalBack", "dividends"]:
+            book.put(
+                "return_entry", dict(position=pos["id"], field=k, on=END, amount="5", updated=END, note=k)
+            )
+
+    def store():
+        return sections(book)["stores"]
+
+    section = store()
+    assert section["labels"] == {"collected": "总回收"} and section["hidden"] == ["value"]
+    row = section["lines"][0]
+    assert row["collected"] == "35" and row["remaining"] == "45"
+    assert {r["field"] for r in row["entries"]} == {"recovered"}
+    assert {r["note"] for r in row["entries"]} == {"capitalBack", "dividends"}
+    with vault.change():
+        ledger.position(book, dict(id=pos["id"], name="新店名"))
+    assert store()["lines"][0]["collected"] == "35"
+    update = dict(position=pos["id"], on=END, cost="20", recovered="85", value="-1")
+    with pytest.raises(Issue), vault.change():
+        commands.update_returns(book, update)
+    assert len(book.all("return_entry")) == 2
+    assert store()["lines"][0]["cost"] == "80"
+    with vault.change():
+        commands.update_returns(book, dict(update, value="106"))
+    row = store()["lines"][0]
+    assert (row["cost"], row["collected"], row["remaining"], row["recoveryRate"]) == (
+        "100",
+        "120",
+        "0",
+        "120",
+    )
+    assert row["returnAmount"] == "126" and row["returnRate"] == "126"
+    assert ledger.valuation(book, END)["net"] == "106.00"
+    assert ledger.valuation(book, END)["cash"] == "0.00"
+    with pytest.raises(Issue), vault.change():
+        commands.update_returns(book, dict(position=pos["id"], on=END))
+    with pytest.raises(Issue), vault.change():
+        commands.update_returns(book, dict(update, section="cards", value="105"))
+    assert store()["lines"][0] == row
 
 
 def test_per_login_state_and_month_end_guards(tmp_path):
@@ -366,13 +412,26 @@ def test_plans_follow_their_owner_and_legacy_plans_stay_in_main(book, vault):
         reports.plan_payment(book, dict(id=p["id"], done=False))
 
 
+def test_payment_source_and_period_do_not_duplicate_items(book):
+    p = account(book, "定存", "定存", due="2024-03-12")
+    plan = reports.plan_payment(book, dict(due="2024-04-30", name="汇款", amount="30"))
+    view = ledger.valuation(book, END)
+    short = reports.liquidity(view, book.all("plan"), 30)
+    long = reports.liquidity(view, book.all("plan"), 90)
+    assert len(short["schedule"]) == 1 and short["schedule"][0]["position"] == p["id"]
+    assert len(long["schedule"]) == 2 and long["schedule"][1]["planId"] == plan["id"]
+    assert short["end"] == "100.00" and long["end"] == "70.00"
+    reports.plan_payment(book, dict(id=plan["id"], done=True))
+    assert reports.liquidity(view, book.all("plan"), 90)["end"] == "100.00"
+
+
 def test_renaming_or_removing_allocation_owner_preserves_separate_goal(book, vault):
     with vault.change():
         books.manage(book, dict(id="edu", name="进修"))
         p = account(book, "储备", share=20)
     assert ledger.account_options(book)["useOptions"]["教育基金"]["name"] == "进修"
     assert {
-        r["name"]: r["amount"] for r in insights.distribution(ledger.valuation(book, END))["用途"]
+        r["name"]: r["amount"] for r in insights.distribution(ledger.valuation(book, END))["资金限制"]
     } == {"进修": "20.00", "自由": "80.00"}
     view = ledger.valuation(book, END, "edu")
     assert "进修份额" in exports.tables(view, [], False)["持仓"][1]

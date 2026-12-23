@@ -6,6 +6,12 @@ import { Actions, Dialog, Field, Loading, Note, Select, debts, useBook, useTask 
 import { useResource } from './useResource'
 
 export const kinds = { summary: '账户汇总', goal: '目标管理', budget: '预算与消费', returns: '投入与回收' }
+const effects = {
+  summary: '汇总关联账户的价值。',
+  goal: '跟踪目标金额、进度和缺口。',
+  budget: '按月记录预算、消费和超支。',
+  returns: '按账户记录投入与回收，计算回报。',
+}
 export type Section = SpecialLink & {
   labels: Record<string, string>
   extras: { label: string; value: string }[]
@@ -95,9 +101,9 @@ function Editor({ data, initial }: { data: SpecialCatalog; initial?: Section }) 
               onChange={(e) => patch({ name: e.target.value })}
             />
           </Field>
-          <Field label="管理方式">
+          <Field label="专项功能" hint={effects[form.kind]}>
             <Select
-              name="管理方式"
+              name="专项功能"
               values={kinds}
               value={form.kind}
               onChange={(v) =>
@@ -110,7 +116,7 @@ function Editor({ data, initial }: { data: SpecialCatalog; initial?: Section }) 
             />
           </Field>
         </div>
-        {initial && initial.kind !== form.kind && <small>原有记录会保留，切回原管理方式即可查看。</small>}
+        {initial && initial.kind !== form.kind && <small>原有记录会保留，切回原功能即可查看。</small>}
         <div className="stack compact">
           <div className="row spaced wrap">
             <div className="row wrap">

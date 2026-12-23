@@ -48,7 +48,7 @@
   --shadow: 0 2px 5px #0b214807, 0 1px 1px #0b214803;
   --primary: #255ddd;
   --primary-hover: #184cc3;
-  --net-bg: linear-gradient(110deg, #0f2245, #183e83 78%, #1e4eac);
+
   font-synthesis: none;
   font-variant-numeric: tabular-nums lining-nums;
   -webkit-font-smoothing: antialiased;
@@ -497,7 +497,6 @@ textarea {
 
 /* Navigation and page frame */
 .brand,
-.secure,
 .sideBottom,
 .switcher,
 .stampDate,
@@ -631,7 +630,7 @@ textarea {
 }
 .side nav button,
 .sideAppearance > :is(button, .themePicker),
-.sideBottom .secure {
+.profileSwitch {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -649,10 +648,10 @@ textarea {
   border-radius: 10px;
   color: #c7d4ea;
 }
-.side nav button:nth-child(4) {
+.side nav button:nth-child(5) {
   margin-top: 21px;
 }
-.side nav button:nth-child(4)::before {
+.side nav button:nth-child(5)::before {
   content: '';
   position: absolute;
   inset: -14px 8px auto;
@@ -661,7 +660,7 @@ textarea {
 }
 .side nav button > svg,
 .sideAppearance > :is(button, .themePicker) > svg,
-.sideBottom .secure > svg {
+.profileSwitch > svg {
   width: 18px;
   height: 18px;
   flex: none;
@@ -688,60 +687,76 @@ textarea {
   padding-top: 10px;
 }
 .sideAppearance > :is(button, .themePicker),
-.sideBottom .secure {
-  min-width: 0;
-  width: 100%;
-  min-height: 40px;
-  padding-block: 6px;
+.profileSwitch,
+.side .sessionControl {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  min-height: 36px;
+  padding-block: 5px;
+  color: #c6d3e9;
   border-radius: 8px;
-  color: #d5e1f5;
 }
-.sideAppearance > :is(button, .themePicker) > span,
-.secure strong {
-  flex: none;
-  font-size: inherit;
-  font-weight: inherit;
-  line-height: inherit;
+.sideAppearance > :is(button, .themePicker) {
+  width: 100%;
+}
+.sideAppearance > :is(button, .themePicker) > svg,
+.profileSwitch > svg:first-child {
+  width: 16px;
+  height: 16px;
 }
 .sideAppearance > button:hover,
-.sideBottom .secure:hover {
+.profileSwitch:hover,
+.side .sessionControl:hover {
   background: #ffffff12;
   color: white;
 }
-.profileSwitch > small {
-  margin-left: auto;
-  min-width: 0;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.sideBottom .secure > svg {
-  align-self: flex-start;
-  margin-top: 2px;
-}
-.sideBottom .secure {
-  width: auto;
-  padding-right: 0;
-}
-
 .sideBottom {
   gap: 4px;
-  padding-top: 4px;
-  justify-content: space-between;
+  padding-top: 6px;
+  margin-top: 6px;
+  border-top: 1px solid #ffffff14;
 }
-.secure small {
-  margin-top: 0;
-  font-size: 11px;
+.profileSwitch,
+.demoProfile {
+  min-width: 0;
+  flex: 1;
+  gap: 7px;
+  padding-inline: 10px 4px;
 }
-.side .icon {
-  color: #c7d6ee;
+.profileSwitch span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.side .sessionControl:has(span) {
+.profileSwitch > svg:last-child {
+  width: 12px;
+  height: 12px;
+  color: #97aac7;
+}
+.demoProfile {
+  color: #c6d3e9;
+  font-size: var(--type-caption);
+}
+.side .sessionControl {
   width: auto;
-  min-width: 35px;
+  flex: none;
   gap: 5px;
-  padding: 0 5px;
-  font-size: var(--type-control);
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.side .sessionControl svg {
+  width: 15px;
+  height: 15px;
+}
+.side .sideVersion {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #92a6c6;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 6px 12px 0;
   white-space: nowrap;
 }
 .side button:focus-visible {
@@ -883,8 +898,9 @@ textarea {
   .collapsed .switcher > :is(div, svg),
   .collapsed .manageBooks span,
   .collapsed .sideHelp span,
-  .collapsed .profileSwitch > :is(span, small),
-  .collapsed .secure > div,
+  .collapsed .profileSwitch > :is(span, svg:last-child),
+  .collapsed .sideVersion,
+  .collapsed .demoProfile,
   .collapsed .sessionControl span,
   .collapsed .side nav button span {
     display: none;
@@ -892,16 +908,16 @@ textarea {
   .collapsed .switcher,
   .collapsed .manageBooks,
   .collapsed .sideAppearance > :is(button, .themePicker),
-  .collapsed .sideBottom .secure,
+  .collapsed .profileSwitch,
   .collapsed .side nav button {
     justify-content: center;
     padding: 0;
     min-height: 46px;
   }
 
-  .collapsed .sideBottom .secure > svg {
-    align-self: center;
-    margin-top: 0;
+  .collapsed .profileSwitch {
+    flex: none;
+    width: 100%;
   }
   .collapsed .sideBottom {
     flex-direction: column;

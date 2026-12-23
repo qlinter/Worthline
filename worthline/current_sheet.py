@@ -3,7 +3,7 @@
 from . import books
 from .accounts import normalize_use
 from .common import check, dec, num, region_name, today
-from .exports import COLS, CURRENT_SHEET, SHARE_COLUMN, clean, workbook
+from .exports import COLS, CURRENT_SHEET, LEGACY_USE_HEADERS, SHARE_COLUMN, USE_COLUMN, clean, workbook
 from .ledger import editable_balances, option_catalogs
 
 COLUMNS = (
@@ -11,7 +11,7 @@ COLUMNS = (
     "网络",
     "上次核对",
     "地区",
-    "用途",
+    USE_COLUMN,
     SHARE_COLUMN,
     "到期日",
     "托管方式",
@@ -107,7 +107,8 @@ def generate(book):
 
 
 def parse(table):
-    check(tuple(next(table, [])) == COLUMNS, "当前账户模板的列已更改，请重新下载后只修改 D 列")
+    headers = tuple(LEGACY_USE_HEADERS.get(h, h) for h in next(table, []))
+    check(headers == COLUMNS, "当前账户模板的列已更改，请重新下载后只修改 D 列")
     edits = []
     seen = set()
     for n, raw in enumerate(table, 2):

@@ -85,7 +85,8 @@ def verify(book):
     records = book.all("evidence")
     check(book.counts().get("file", 0) == len(records), "附件索引不完整")
     for f in records:
-        book.require("position", f["position"])
+        if not book.get("position", f["position"]):
+            book.require("position_history", f["position"])
         read(book, f["id"])
     for snap in book.all("snapshot"):
         for item in snap.get("evidence", []):

@@ -121,8 +121,7 @@ def seed(vault):
             160000,
             cost=150000,
             equity=15,
-            dividends=6200,
-            dividendOn=today(),
+            recovered=6200,
             note="本人持有份额，按季复核",
         )
         put("collect", "Card Vault", "球星卡", 32000)

@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from . import specials
-from .common import ZERO, check, day, money, num, stamp, string
+from .common import ZERO, check, day, money, num, stamp, string, today
 
 
 def _month(data):
@@ -49,6 +49,27 @@ def remove(book, data):
     book.remove("card_budget", key)
 
 
+def adjust_over(book, data):
+    """Preserve the user's correction as a difference so later months still count."""
+    section = specials.require(book, data.get("section", "cards"), "budget")["id"]
+    on = today()
+    check(data.get("month") == on[:7], "月份已变化，请刷新后再修改", 409)
+    if data.get("reset") is True:
+        book.remove("budget_adjustment", section)
+        return
+    total = _amount(data.get("totalOver"), "总超支")
+    check(total is not None, "请填写总超支")
+    current = summary(book, on, section)
+    delta = Decimal(total) - Decimal(current["calculatedOver"])
+    # Before the first completed month an explicit zero is different from no entry.
+    if delta or not current["complete"]:
+        book.put(
+            "budget_adjustment", dict(month=on[:7], delta=money(delta), updated=stamp()), key=section
+        )
+    else:
+        book.remove("budget_adjustment", section)
+
+
 def summary(book, on, section="cards"):
     """Count only months with both totals. Never offset one month's overage against another's."""
     month = on[:7]
@@ -71,14 +92,21 @@ def summary(book, on, section="cards"):
             row["over"], row["surplus"] = money(excess), money(remaining)
             complete += 1
         rows.append(row)
+    correction = book.get("budget_adjustment", section)
+    manual = correction is not None and correction["month"] <= month
+    delta = Decimal(correction["delta"]) if manual else ZERO
+    adjusted = max(ZERO, over + delta)
     return {
         "month": month,
+        "calculatedOver": money(over),
+        "overAdjustment": money(delta),
+        "manualOver": manual,
         "rev": book.rev,
         "rows": rows,
         "complete": complete,
         "totalBudget": money(budget),
         "totalSpent": money(spent),
-        "totalOver": money(over),
+        "totalOver": money(adjusted),
         "totalSurplus": money(surplus),
-        "net": money(over - surplus),
+        "net": money(adjusted - surplus),
     }

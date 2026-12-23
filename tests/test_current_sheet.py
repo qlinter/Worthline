@@ -250,3 +250,16 @@ def test_region_labels_legacy_vault_sheet_and_tree(book, vault, old, new):
             read(wb, b)
     finally:
         other.close()
+
+
+@pytest.mark.parametrize("heading", ["用途", "资金用途", "资金限制"])
+def test_old_purpose_headings_work_in_both_templates(book, vault, heading):
+    ids = accounts(book, vault)
+    wb = openpyxl.load_workbook(BytesIO(current_sheet.generate(book)))
+    ws = wb["当前账户"]
+    assert ws["J1"].value == "资金限制"
+    ws["J1"] = heading
+    ws["D2"] = "251"
+    assert read(wb, book)["rows"][0]["match"] == ids[0]
+    table = [["账户名称", "分类", "单位", "余额或数量", heading], ["备用", "活期", "CNY", "250", "受限"]]
+    assert migration.standardized(iter(table))["rows"][0]["use"] == "受限"

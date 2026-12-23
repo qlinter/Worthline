@@ -23,7 +23,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 from . import evidence
-from .common import Issue, check, dump, now, region_name, stamp, uid
+from .accounts import opening_recovery
+from .common import Issue, check, dec, dump, now, region_name, stamp, uid
 
 LEGACY_MAGIC = b"WORTHLINE\x01"
 MAGIC = b"WORTHLINE\x02"
@@ -134,10 +135,17 @@ def connect():
 def decode_record(kind, raw):
     row = json.loads(raw)
     # Translate schema fields only. Never rewrite saved snapshots, names or notes.
-    if kind == "position" and "region" in row:
-        row["region"] = region_name(row["region"])
-    if kind == "position" and row.get("category") == "数字资产":
-        row["category"] = "crypto"
+    if kind in ("position", "position_history"):
+        if "region" in row:
+            row["region"] = region_name(row["region"])
+        if row.get("category") == "数字资产":
+            row["category"] = "crypto"
+        if "capitalBack" in row or "dividends" in row:
+            row["recovered"] = dec(opening_recovery(row))
+            row.pop("capitalBack", None)
+            row.pop("dividends", None)
+    if kind == "return_entry" and row.get("field") in ("capitalBack", "dividends"):
+        row["field"] = "recovered"
     if kind in ("snapshot", "estimate", "import", "checklist"):
         for item in [*row.get("lines", []), *row.get("rows", []), *row.get("references", {}).values()]:
             if isinstance(item, dict) and item.get("category") == "数字资产":
@@ -348,7 +356,7 @@ class Vault:
         pattern = re.compile(
             r"\d{4}-\d\d-\d\d-(?:\d{6}-[a-f0-9]{6}-)?"
             + tag
-            + r"(?:daily|hourly|once|weekly|monthly|save|folder|manual|independent|export|report|before-restore|before-move|before-account|import|undo)\.wlb"
+            + r"(?:daily|hourly|once|weekly|monthly|save|folder|manual|independent|export|report|before-restore|before-move|before-account|before-delete|import|undo)\.wlb"
         )
         try:
             if not folder.is_dir() or folder.resolve() != folder.absolute():
