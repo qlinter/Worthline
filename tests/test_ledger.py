@@ -91,9 +91,9 @@ def test_scopes_share_one_balance_read_per_valuation(book, monkeypatch):
     reads = []
     balances = L.balances
 
-    def counted(book, on):
+    def counted(book, on, **kwargs):
         reads.append(on)
-        return balances(book, on)
+        return balances(book, on, **kwargs)
 
     monkeypatch.setattr(L, "balances", counted)
     views = L.valuations(book, JAN)
@@ -336,6 +336,64 @@ def test_t18_t19_t24_two_month_synthetic(vault, book):
     assert book.require("snapshot", end["id"]) == end
     assert R.catalog(book)[0]["review"]
     assert R.compare(corrected, end)["parts"]["unexplained"] == "800.00"
+
+
+def test_catalog_reuses_frozen_headers_and_rechecks_scope_date_and_version(vault, book, monkeypatch):
+    with vault.change():
+        create(book, "储蓄", 100)
+        start = R.freeze(book, review(book, JAN))
+    with vault.change():
+        R.freeze(book, review(book, FEB))
+        R.freeze(book, review(book, FEB, scope="family"))
+    reads = []
+    require = book.require
+
+    def tracked(kind, key):
+        if kind == "snapshot":
+            reads.append(key)
+        return require(kind, key)
+
+    monkeypatch.setattr(book, "require", tracked)
+    first = R.catalog(book)
+    assert len(reads) == 3 and all(s["current"] and not s["review"] for s in first)
+    assert all(not {"rev", "lines", "evidenceIds", "prices"}.intersection(s) for s in first)
+    first[0]["bookNames"]["main"] = "不可写回"
+    first[0]["net"] = "0"
+    assert R.catalog(book)[0]["net"] == "100.00"
+    assert R.catalog(book)[0]["bookNames"]["main"] == "个人"
+    assert len(reads) == 3
+    with vault.change():
+        R.freeze(book, review(book, JAN, baseId=start["id"], reason="更正"))
+    rows = R.catalog(book)
+    assert len(reads) == 4
+    assert [(s["scope"], s["on"], s["version"], s["current"], s["review"]) for s in rows] == [
+        ("main", FEB, 1, True, True),
+        ("family", FEB, 1, True, False),
+        ("main", JAN, 2, True, False),
+        ("main", JAN, 1, False, False),
+    ]
+
+
+def test_snapshot_index_never_reuses_a_preview_or_another_vault(vault, book):
+    with vault.change():
+        create(book, "账户", 35)
+    with book.preview():
+        test = R.freeze(book, review(book, JAN))
+        assert R.catalog(book)[0]["net"] == "35.00"
+    assert R.catalog(book) == []
+    with vault.change():
+        book.put("snapshot", {**test, "net": "42.00"})
+    assert R.catalog(book)[0]["net"] == "42.00"
+    from worthline.store import Vault
+
+    other = Vault.create(None)
+    try:
+        other.ledger.put("snapshot", test)
+        assert R.catalog(other.ledger)[0]["net"] == "35.00"
+        assert R.catalog(book)[0]["net"] == "42.00"
+    finally:
+        other.close()
+    assert not other.ledger._snapshot_headers
 
 
 def test_t20_exchange_fee_and_broker_change(vault, book):

@@ -241,9 +241,6 @@
   .autoCard {
     padding: 17px 16px;
   }
-  .overviewGrid {
-    grid-template-columns: minmax(0, 1.35fr) minmax(313px, 1fr);
-  }
   .legend > div {
     gap: 6px;
     grid-template-columns: minmax(0, 1fr) auto 46px;
@@ -307,13 +304,6 @@
   .topline > .inline {
     margin-left: -8px;
   }
-  .intro {
-    padding: 40px;
-  }
-
-  .welcome {
-    grid-template-columns: 44% 1fr;
-  }
 }
 @media (max-width: 800px) {
   :root {
@@ -322,10 +312,6 @@
   }
   .shell {
     --gutter: 16px;
-  }
-  .split,
-  .overviewGrid {
-    grid-template-columns: 1fr;
   }
   .metricRow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -377,9 +363,6 @@
   .donutWrap {
     margin: auto;
   }
-  .dataCards {
-    grid-template-columns: 1fr;
-  }
   .decisionList {
     grid-template-columns: 1fr;
   }
@@ -394,26 +377,6 @@
   }
 }
 @media (max-width: 680px) {
-  .welcome {
-    display: flex;
-    min-height: 100dvh;
-    align-items: center;
-    justify-content: center;
-  }
-  .access {
-    padding: 36px 24px;
-    width: 100%;
-  }
-  .intro {
-    display: none;
-  }
-  .mobileBrand {
-    display: block;
-    margin-bottom: 35px;
-  }
-  .accessInner h2 {
-    font-size: 24px;
-  }
   .body {
     padding-block: 16px 24px;
   }
@@ -695,10 +658,6 @@
   }
   .cashStrip strong {
     font-size: 15px;
-  }
-  .scopeLabel {
-    font-size: 12px;
-    padding-left: 7px;
   }
 }
 @media (max-width: 360px) {

@@ -6,6 +6,16 @@ from .accounts import SCOPES
 from .common import check, sheet_label, uid
 
 
+def initialize(book):
+    # Older vaults implicitly own both books, even when they have no rows yet.
+    # Only a newly created login may opt into the built-in allocation book later.
+    book.put(
+        "book",
+        dict(name=SCOPES["edu"], included=False, removed=True, optional=True),
+        key="edu",
+    )
+
+
 def catalog(book):
     entries = {
         key: dict(id=key, name=name, included=key != "family", removed=False)
@@ -24,7 +34,8 @@ def scope_info(book):
     return dict(
         books=active,
         # Closed accounts and old reports can still use the original owner label.
-        bookNames={k: r["name"] for k, r in rows.items()},
+        bookNames={k: r["name"] for k, r in rows.items() if not r.get("optional")},
+        canAddEducation=bool(rows["edu"].get("optional")),
         owners=owners,
         scopes={**owners, "family": rows["family"]["name"]},
         members=[r["id"] for r in active if r["included"]],
@@ -39,19 +50,27 @@ def members(book):
     return scope_info(book)["members"]
 
 
-def state(book):
+def pending_plan(plan):
+    return not plan.get("done") and not plan.get("cancelled")
+
+
+def state(book, *, positions=None, plans=None):
     info = scope_info(book)
-    positions = [p for p in book.all("position") if not p.get("closed")]
+    if positions is None:
+        positions = book.all("position")
+    if plans is None:
+        plans = book.all("plan")
+    positions = [p for p in positions if not p.get("closed")]
     accounts = Counter(p["book"] for p in positions)
     allocated = sum(p["share"] != "0" for p in positions)
     entries = Counter(c["book"] for c in book.all("change") if not c.get("void"))
-    plans = Counter(p.get("book", "main") for p in book.all("plan") if not p.get("done"))
+    pending = Counter(p.get("book", "main") for p in plans if pending_plan(p))
     for row in info["books"]:
         key = row["id"]
         row.update(
             accounts=accounts[key],
             entries=entries[key],
-            plans=plans[key],
+            plans=pending[key],
             allocated=allocated if key == "edu" else 0,
         )
     return info
@@ -74,6 +93,9 @@ def manage(book, data):
         check(not details["entries"], "请先调整重大资产变动的所属账本")
         check(not details["plans"], "请先处理未完成的收支计划")
     name = sheet_label(old["name"] if removed else data.get("name", old.get("name")), "账本名称", 24)
+    if data.get("education") is True:
+        check(not key and rows["edu"].get("optional"), "划拨账本已设置，请刷新后重试", 409)
+        key = "edu"
     check(
         all(r["removed"] or k == key or r["name"].casefold() != name.casefold() for k, r in rows.items()),
         "账本名称已存在",

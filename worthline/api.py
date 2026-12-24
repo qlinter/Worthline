@@ -16,6 +16,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import (
     VERSION,
+    ai_provider,
+    ai_settings,
     backup_status,
     books,
     card_budget,
@@ -32,7 +34,7 @@ from . import (
     specials,
 )
 from .commands import BookCommands
-from .common import Issue, check, day, today
+from .common import Issue, check, day, dec, today
 from .runtime import IDLE, Runtime, settings
 from .store import MAX_SIZE, login_name
 
@@ -81,6 +83,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     )
     app.state.runtime = runtime
     app.state.exit_launcher = None
+    app.state.build = ""
     app.state.pages = None
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     if dev:
@@ -155,6 +158,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             unlocked = bool(runtime.token and token(request) == runtime.token)
             return {
                 "version": VERSION,
+                "build": app.state.build,
                 "exists": bool(runtime.storage_error or runtime.has_book),
                 "storageError": runtime.storage_error,
                 "needsAccount": runtime.needs_account,
@@ -183,7 +187,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             check(data.get("confirm") is True, "请确认退出")
             runtime.expire()
             if runtime.token:
-                check(token(request) == runtime.token, "账本仍在使用，请先解锁或在原窗口退出", 409)
+                check(token(request) == runtime.token, "账本仍在使用，请先登录或在原窗口退出", 409)
             runtime.end()
             app.state.exit_launcher()
             return {"ok": True}
@@ -207,12 +211,18 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def state(request: Request, scope: str = "main"):
         with session(request) as (v, b):
             on = today()
-            catalog = books.state(b)
+            inputs = ledger.ValuationInputs(b)
+            plans = b.all("plan")
+            catalog = books.state(b, positions=inputs.positions, plans=plans)
             if scope not in catalog["scopes"] and scope in catalog["bookNames"]:
                 scope = next(iter(catalog["owners"]))
-            balances, events = ledger.balances(b, on)
-            current = ledger.scope_value(balances, on, scope, pricing.latest(b, on), catalog)
-            plans = b.all("plan")
+            balances, events = ledger.balances(b, on, inputs=inputs)
+            # A backdated write can change history without changing today's balance.
+            # The editor can also open from a special holding outside the selected scope.
+            last_write = {o["position"]: o["id"] for o in inputs.observations}
+            current = ledger.scope_value(
+                balances, on, scope, pricing.latest(b, on, quotes=inputs.quotes), catalog
+            )
             history = reports.catalog(b)
             base = next((s for s in history if s["scope"] == scope and s["current"]), None)
             delta = None
@@ -227,26 +237,34 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "today": on,
                 "rev": b.rev,
                 "current": current,
-                "analysis": insights.overview(b, current),
+                "analysis": insights.overview(b, current, inputs=inputs),
                 "settings": settings(b),
                 "market": runtime.status(),
                 "specialLinks": specials.links(b),
                 "withReturns": sorted({r["position"] for r in b.all("return_entry")}),
                 **catalog,
-                **ledger.account_options(b),
+                **ledger.account_options(b, catalogs=inputs.options),
                 "changeTypes": ledger.CHANGE_DIRECTIONS,
-                "positions": [ledger.normalize_use(p) for p in b.all("position")],
-                "legacyEvents": list(reversed(b.all("event"))),
+                "positions": [ledger.normalize_use(p) for p in inputs.positions],
+                "positionBalances": {
+                    p["id"]: dict(
+                        checked=o["on"], base=dec(value), observation=o["id"], last=last_write[p["id"]]
+                    )
+                    for p, o, value in ledger.editable_balances(b, on, rows=balances)
+                },
+                "legacyEvents": inputs.events[::-1],
                 "drafts": b.all("draft"),
                 "checklist": checklist.progress(b, on, balances=balances),
                 "reports": history,
-                "estimates": b.all("estimate"),
+                "estimates": [
+                    {"on": row["on"], "net": row["net"]}
+                    for row in b.all("estimate")
+                    if row["scope"] == scope
+                ],
                 "delta": delta,
-                "plans": reports.plans_for(current, plans),
-                "liquidity": [reports.liquidity(current, plans, n) for n in (30, 90)],
+                **reports.cash_outlook(current, plans),
                 "backups": v.backups()[:60],
                 "backupStatus": backup_status.status(b, current["on"]),
-                "folder": str(v.path.parent) if v.root else "",
                 "storage": {
                     **runtime.storage.state(),
                     "username": v.username,
@@ -275,6 +293,50 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     for r in b.all("import")
                 ][::-1],
             }
+
+    @app.get("/api/tree-year")
+    def tree_year(request: Request, scope: str, on: str, rev: int, market: int):
+        with session(request) as (_, b):
+            check(rev == b.rev and on == today(), "账本已更新，请刷新后重试", 409)
+            check(market == runtime.market_rev, "行情已更新，请刷新后重试", 409)
+            return insights.tree_year(b, scope, on)
+
+    @app.get("/api/ai/settings")
+    def ai_options(request: Request):
+        with session(request) as (v, _):
+            return ai_settings.public(ai_settings.read(v))
+
+    @app.post("/api/ai/settings")
+    def ai_configure(request: Request, data: dict):
+        with session(request) as (v, _):
+            return ai_settings.save(v, data)
+
+    @app.post("/api/ai/preview")
+    def ai_preview(request: Request, data: dict):
+        with session(request) as (v, _):
+            return runtime.ai.preview(v, data, runtime.offline)
+
+    @app.post("/api/ai/discard")
+    def ai_discard(request: Request, data: dict):
+        with session(request):
+            runtime.ai.discard(data["ticket"])
+            return {"ok": True}
+
+    @app.post("/api/ai/analyze")
+    async def ai_analyze(request: Request, data: dict):
+        def prepare():
+            with session(request) as (v, _):
+                return runtime.ai, runtime.ai.begin(v, data, runtime.offline)
+
+        analysis, (item, body) = await run_in_threadpool(prepare)
+        try:
+            # Keep the ledger available for edits and locking during a provider request.
+            text = await ai_provider.complete(item, body)
+            with session(request):
+                return {"text": text}
+        finally:
+            with runtime.lock:
+                analysis.running = False
 
     @app.get("/api/checklist")
     def monthly_checklist(request: Request, on: str):
@@ -324,6 +386,11 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "history": [o for o in reversed(b.all("observation")) if o["position"] == pid],
                 "evidence": [f for f in reversed(b.all("evidence")) if f["position"] == pid],
             }
+
+    @app.get("/api/evidence")
+    def evidence_catalog(request: Request):
+        with session(request) as (_, b):
+            return evidence.catalog(b)
 
     @app.get("/api/evidence/{fid}")
     def attachment(request: Request, fid: str):
@@ -527,7 +594,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     runtime.allow_new()
                 else:
                     active = runtime.require(token(request))
-                    check(active.root, "请先解锁正式账本")
+                    check(active.root, "请先登录正式账本")
                 candidate = runtime.inspect(blob, meta["password"], meta.get("username"))
                 try:
                     if active:

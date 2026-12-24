@@ -2,7 +2,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 
 import { pageTitles } from '../ui/pages'
-export { pageTitles }
 const titles: Record<string, string> = { ...pageTitles, welcome: '新建用户' }
 
 // Only the isolated, offline release test can create the preview. Never use a personal vault.

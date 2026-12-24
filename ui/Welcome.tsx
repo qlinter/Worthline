@@ -1,9 +1,55 @@
-import { useState } from 'react'
-import { ArrowRight, Power, Plus } from 'lucide-react'
+import { useEffect, useId, useState, type ComponentProps } from 'react'
+import { ArrowRight, Eye, EyeOff, History, Power } from 'lucide-react'
 import { api } from './api'
 import type { Status, Auth } from './types'
-import { Brand, Field, LoginName, useTask } from './shared'
+import { Brand, LoginName, useTask } from './shared'
 import { Restore } from './DataCenter'
+
+function PasswordField({ label, ...props }: ComponentProps<'input'> & { label: string }) {
+  const id = useId()
+  const [visible, show] = useState(false)
+  const action = (visible ? '隐藏' : '显示') + label
+  useEffect(() => {
+    if (!visible) return
+    const hide = () => show(false)
+    window.addEventListener('blur', hide)
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      window.removeEventListener('blur', hide)
+      document.removeEventListener('visibilitychange', hide)
+    }
+  }, [visible])
+  return (
+    <div
+      className="field passwordField"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) show(false)
+      }}
+    >
+      <label htmlFor={id}>{label}</label>
+      <input
+        {...props}
+        id={id}
+        type={visible ? 'text' : 'password'}
+        required
+        maxLength={256}
+        spellCheck={false}
+        autoCapitalize="none"
+        autoCorrect="off"
+      />
+      <button
+        type="button"
+        className="icon"
+        title={action}
+        aria-label={action}
+        disabled={props.disabled}
+        onClick={() => show(!visible)}
+      >
+        {visible ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+      </button>
+    </div>
+  )
+}
 
 export function Welcome({
   status,
@@ -39,156 +85,155 @@ export function Welcome({
   }
   return (
     <main className="welcome">
-      <section className="intro">
-        <Brand />
-        <svg
-          className="horizon"
-          viewBox="0 0 640 820"
-          preserveAspectRatio="xMidYMid slice"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="sky" x2="0" y2="1">
-              <stop stopColor="#081a3c" />
-              <stop offset=".38" stopColor="#3565b7" />
-              <stop offset=".62" stopColor="#a7d6f7" />
-              <stop offset="1" stopColor="#163870" />
-            </linearGradient>
-            <radialGradient id="glow">
-              <stop stopColor="#ffefca" stopOpacity=".8" />
-              <stop offset="1" stopColor="#fff1c6" stopOpacity="0" />
-            </radialGradient>
-            <linearGradient id="lake" x2="0" y2="1">
-              <stop stopColor="#accff5" />
-              <stop offset="1" stopColor="#123269" />
-            </linearGradient>
-          </defs>
-          <path fill="url(#sky)" d="M0 0H640V820H0Z" />
-          <circle cx="392" cy="341" r="260" fill="url(#glow)" />
-          <circle cx="392" cy="341" r="57" fill="#fff4d6" />
-          <path
-            fill="#799dd7"
-            d="M0 420L95 355 147 371 223 316 248 334 258 332 342 392 370 384 415 409 514 346 538 352 640 284V550H0Z"
-          />
-          <path
-            fill="#4b78bf"
-            d="M0 319L87 376 112 373 175 402 201 398 308 451 422 405 464 413 563 374 640 362V538H0Z"
-          />
-          <path fill="#285598" d="M0 382Q74 385 166 443L238 459 339 503 463 448 502 449 640 388V524H0Z" />
-          <path fill="url(#lake)" d="M0 514H640V820H0Z" />
-          {Array.from({ length: 45 }, (_, i) => (
-            <path
-              key={i}
-              stroke="#fff2ca"
-              opacity={0.76 - i * 0.016}
-              strokeWidth={1 + i * 0.025}
-              d={`M${392 - 34 - Math.sin(i * 4) * 32 - i * 0.8} ${516 + i * 3 + i * i * 0.05}h${68 + Math.cos(i * 5) * 38 + i}`}
-            />
-          ))}
-          <path fill="#143772" d="M640 431Q539 449 458 503L384 516 640 531Z" />
-          <path fill="#132f63" d="M0 414Q110 438 191 507L297 533 0 563Z" />
-          <path fill="#0a234e" d="M0 548L129 579 245 624 384 659 640 707V820H0Z" />
-          <path fill="#081b3c" d="M640 559Q551 624 433 651L335 688 0 734V820H640Z" />
-          {Array.from({ length: 20 }, (_, i) => (
-            <path
-              key={i}
-              fill="none"
-              stroke="#78acff"
-              strokeOpacity=".26"
-              d={`M-5 ${748 + i * 6} Q370 ${718 + i * 5} 650 ${591 + i * 11}`}
-            />
-          ))}
-        </svg>
-      </section>
-      <section className="access">
-        <div className="accessInner">
-          <div className="mobileBrand">
-            <Brand />
-          </div>
-          <div className="accessTitle">
-            <h2>{upgrade ? '设置用户名' : exists ? '解锁账本' : '新建用户'}</h2>
-            {status.canAddAccount && (
-              <button className="link" disabled={task.pending} onClick={toggleCreate}>
-                {!adding && <Plus size={15} />}
-                {adding ? '返回登录' : '新建用户'}
-              </button>
-            )}
-          </div>
-          {upgrade && <p className="accountUpgrade">首次升级会自动备份，原密码不变。</p>}
-          {exists && !upgrade && !status.canAddAccount && !status.storageError && (
-            <p className="accountUpgrade">首次使用多用户，请先登录原账本。</p>
-          )}
-          {adding && <p className="accountUpgrade">每位用户的账本和备份相互独立。</p>}
-          <form
-            key={adding ? 'new' : 'main'}
-            onSubmit={task.submit(() => auth(upgrade ? 'bind' : exists ? 'unlock' : 'create'))}
+      <div className="welcomeCard">
+        <section className="intro">
+          <Brand />
+          <svg
+            className="horizon"
+            viewBox="0 0 640 820"
+            preserveAspectRatio="xMidYMid slice"
+            aria-hidden="true"
           >
-            <LoginName
-              label={upgrade ? '新用户名' : '用户名'}
-              value={username}
-              onChange={setUsername}
-              autoFocus
-              disabled={task.pending}
+            <defs>
+              <linearGradient id="sky" x2="0" y2="1">
+                <stop stopColor="#081a3c" />
+                <stop offset=".38" stopColor="#3565b7" />
+                <stop offset=".62" stopColor="#a7d6f7" />
+                <stop offset="1" stopColor="#163870" />
+              </linearGradient>
+              <radialGradient id="glow">
+                <stop stopColor="#ffefca" stopOpacity=".8" />
+                <stop offset="1" stopColor="#fff1c6" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id="lake" x2="0" y2="1">
+                <stop stopColor="#accff5" />
+                <stop offset="1" stopColor="#123269" />
+              </linearGradient>
+            </defs>
+            <path fill="url(#sky)" d="M0 0H640V820H0Z" />
+            <circle cx="392" cy="341" r="260" fill="url(#glow)" />
+            <circle cx="392" cy="341" r="57" fill="#fff4d6" />
+            <path
+              fill="#799dd7"
+              d="M0 420L95 355 147 371 223 316 248 334 258 332 342 392 370 384 415 409 514 346 538 352 640 284V550H0Z"
             />
-            <Field label={upgrade ? '原密码' : '密码'}>
-              <input
-                type="password"
+            <path
+              fill="#4b78bf"
+              d="M0 319L87 376 112 373 175 402 201 398 308 451 422 405 464 413 563 374 640 362V538H0Z"
+            />
+            <path fill="#285598" d="M0 382Q74 385 166 443L238 459 339 503 463 448 502 449 640 388V524H0Z" />
+            <path fill="url(#lake)" d="M0 514H640V820H0Z" />
+            {Array.from({ length: 45 }, (_, i) => (
+              <path
+                key={i}
+                stroke="#fff2ca"
+                opacity={0.76 - i * 0.016}
+                strokeWidth={1 + i * 0.025}
+                d={`M${392 - 34 - Math.sin(i * 4) * 32 - i * 0.8} ${516 + i * 3 + i * i * 0.05}h${68 + Math.cos(i * 5) * 38 + i}`}
+              />
+            ))}
+            <path fill="#143772" d="M640 431Q539 449 458 503L384 516 640 531Z" />
+            <path fill="#132f63" d="M0 414Q110 438 191 507L297 533 0 563Z" />
+            <path fill="#0a234e" d="M0 548L129 579 245 624 384 659 640 707V820H0Z" />
+            <path fill="#081b3c" d="M640 559Q551 624 433 651L335 688 0 734V820H640Z" />
+            {Array.from({ length: 20 }, (_, i) => (
+              <path
+                key={i}
+                fill="none"
+                stroke="#78acff"
+                strokeOpacity=".26"
+                d={`M-5 ${748 + i * 6} Q370 ${718 + i * 5} 650 ${591 + i * 11}`}
+              />
+            ))}
+          </svg>
+        </section>
+        <section className="access" aria-labelledby="welcome-title">
+          <div className="accessInner">
+            <header className="accessTitle">
+              <h1 id="welcome-title">{upgrade ? '设置用户名' : exists ? '欢迎回来' : '新建用户'}</h1>
+              {!status.storageError && (upgrade || !exists || !status.canAddAccount) && (
+                <p>
+                  {upgrade
+                    ? '首次升级会自动备份，原密码不变。'
+                    : !exists
+                      ? '每位用户的账本和备份相互独立。'
+                      : '首次使用多用户功能，请先用原用户名和密码登录。'}
+                </p>
+              )}
+            </header>
+            <form
+              key={adding ? 'new' : 'main'}
+              onSubmit={task.submit(() => auth(upgrade ? 'bind' : exists ? 'unlock' : 'create'))}
+            >
+              <LoginName
+                label={upgrade ? '新用户名' : '用户名'}
+                value={username}
+                onChange={setUsername}
+                autoFocus
+                disabled={task.pending}
+              />
+              <PasswordField
+                label={upgrade ? '原密码' : '密码'}
                 name="password"
                 disabled={task.pending}
                 autoComplete={exists ? 'current-password' : 'new-password'}
                 minLength={8}
-                maxLength={256}
                 placeholder={upgrade ? '请输入原账本密码' : exists ? '请输入密码' : '至少 8 个字符'}
-                required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-            </Field>
-            {!exists && (
-              <Field label="确认密码">
-                <input
-                  type="password"
+              {!exists && (
+                <PasswordField
+                  label="确认密码"
                   name="confirmPassword"
-                  maxLength={256}
                   autoComplete="new-password"
                   disabled={task.pending}
-                  required
                   placeholder="再输入一次"
                   value={repeat}
                   onChange={(e) => setRepeat(e.target.value)}
                 />
-              </Field>
-            )}
-            {status.storageError && (
-              <p role="alert" className="error">
-                {status.storageError}
-              </p>
-            )}
-            {task.alert}
-            {(!exists || upgrade) && <small>用户名区分大小写，请妥善保管。登录信息无法在线找回。</small>}
-            <button className="btn primary big" disabled={task.pending || !!status.storageError}>
-              {upgrade ? '绑定并解锁' : exists ? '解锁账本' : '创建并进入'}
-              <ArrowRight size={17} />
-            </button>
-          </form>
-          <div className="accessBottom">
-            {!exists || status.canAddAccount ? (
-              <button className="link" disabled={task.pending} onClick={() => setRestore(true)}>
-                从备份恢复
+              )}
+              {status.storageError && (
+                <p role="alert" className="error">
+                  {status.storageError}
+                </p>
+              )}
+              {task.alert}
+              {(!exists || upgrade) && <small>用户名区分大小写，登录信息无法在线找回。</small>}
+              <button className="btn primary big" disabled={task.pending || !!status.storageError}>
+                {upgrade ? '绑定并登录' : exists ? '登录' : '创建并进入'}
+                <ArrowRight size={17} aria-hidden />
               </button>
-            ) : (
-              <span>v{status.version}</span>
+            </form>
+            {status.canAddAccount && (
+              <div className="accessSwitch">
+                {adding ? '已有用户名？' : '第一次使用？'}
+                <button className="link" disabled={task.pending} onClick={toggleCreate}>
+                  {adding ? '返回登录' : '新建用户'}
+                </button>
+              </div>
             )}
-            {!status.launcher && (!exists || status.canAddAccount) && <span>v{status.version}</span>}
-            {status.launcher && (
-              <button className="exitApp" disabled={task.pending} onClick={() => task.run(exit)}>
-                <Power size={15} />
-                退出程序
-              </button>
-            )}
+            <div className="accessBottom">
+              {!exists || status.canAddAccount ? (
+                <button className="link" disabled={task.pending} onClick={() => setRestore(true)}>
+                  <History aria-hidden />
+                  从备份恢复
+                </button>
+              ) : (
+                <span>v{status.version}</span>
+              )}
+              {!status.launcher && (!exists || status.canAddAccount) && <span>v{status.version}</span>}
+              {status.launcher && status.build && <span>构建 {status.build}</span>}
+              {status.launcher && (
+                <button className="exitApp" disabled={task.pending} onClick={() => task.run(exit)}>
+                  <Power size={15} />
+                  退出程序
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
       {restore && <Restore close={() => setRestore(false)} onAuth={onAuth} />}
     </main>
   )

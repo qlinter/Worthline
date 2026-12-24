@@ -36,6 +36,31 @@ def put(http, on=None):
     return http.post("/api/mutate/position", json=data)
 
 
+def test_tree_comparisons_require_the_displayed_ledger_day_and_quotes(http):
+    params = dict(scope="main", on=today(), rev=0, market=0)
+
+    def load(**changes):
+        return http.get("/api/tree-year", params=params | changes)
+
+    assert load().status_code == 401
+    create(http)
+    assert load().json()["rows"] == {}
+    assert load(scope="edu").status_code == 422
+    assert load(on="2020-01-01").status_code == 409
+    assert put(http, "2020-01-01").is_success
+    assert load().status_code == 409
+    assert load(rev=1, market=1).status_code == 409
+    assert (
+        http.post("/api/mutate/tree", json=dict(rev=1, scope="main", order=[], expanded=[])).status_code
+        == 422
+    )
+    state = http.get("/api/state").json()
+    response = load(rev=state["rev"], market=state["market"]["revision"])
+    row = response.json()["rows"][state["positions"][0]["id"]]
+    assert row["beforeCny"] == "1357902468.13" and row["delta"] == "0.00"
+    assert http.get("/api/state").json()["rev"] == state["rev"]
+
+
 def test_browser_exit_is_launcher_only_and_respects_current_session(http):
     calls = []
     assert not http.get("/api/status").json()["launcher"]
@@ -149,17 +174,53 @@ def test_state_reuses_one_balance_read_but_checks_all_accounts(http, monkeypatch
 
     reads = []
     balances = ledger.balances
+    ledger_reads = []
+    book = http.app.state.runtime.vault.ledger
+    original_read = book.all
 
-    def counted(book, on):
+    def counted_read(kind):
+        ledger_reads.append(kind)
+        return original_read(kind)
+
+    def counted(book, on, **kwargs):
         reads.append(on)
-        return balances(book, on)
+        return balances(book, on, **kwargs)
 
     monkeypatch.setattr(ledger, "balances", counted)
+    monkeypatch.setattr(book, "all", counted_read)
     state = http.get("/api/state", params={"scope": "family"}).json()
     assert reads.count(state["today"]) == 1
+    for kind in ("position", "observation", "event", "quote", "plan", "category", "use", "custody"):
+        assert ledger_reads.count(kind) == 1, kind
     assert state["current"]["net"] == "100.00"
     assert state["checklist"] == {"count": 2, "checked": 2, "drafts": []}
     assert state["owners"][key] == "单列" and key not in state["members"]
+    assert set(state["positionBalances"]) == {p["id"] for p in state["positions"]}
+    assert all(r["base"] == "100" for r in state["positionBalances"].values())
+
+
+def test_trend_only_returns_dates_and_totals_for_the_selected_book(http):
+    create(http)
+    vault = http.app.state.runtime.vault
+    with vault.change() as book:
+        for scope, net in (("main", "80.00"), ("family", "125.00")):
+            book.put("estimate", dict(on="2024-01-08", scope=scope, net=net, count=7, checked=2))
+    for scope, net in (("family", "125.00"), ("main", "80.00")):
+        state = http.get("/api/state", params={"scope": scope}).json()
+        assert state["estimates"] == [{"on": "2024-01-08", "net": net}]
+    assert [row["checked"] for row in vault.ledger.all("estimate")] == [2, 2]
+
+
+def test_editor_detects_a_backfill_even_if_current_value_has_not_changed(http):
+    create(http)
+    fields = dict(rev=0, name="跨日", category="活期", unit="CNY", on="2024-01-01", value=10)
+    pid = http.post("/api/mutate/position", json=fields).json()["id"]
+    for rev, on in enumerate(("2024-03-01", "2024-02-01"), start=1):
+        data = dict(rev=rev, on=on, value=rev * 100, id=pid)
+        assert http.post("/api/mutate/balance", json=data).is_success
+        balance = http.get("/api/state").json()["positionBalances"][pid]
+        assert balance["checked"] == "2024-03-01" and balance["base"] == "100"
+        assert (balance["last"] == balance["observation"]) == (rev == 1)
 
 
 def test_monthly_checklist_api_rejects_outdated_or_invalid_writes(http):

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from decimal import Decimal as D
+from functools import cached_property
+from itertools import chain
 
 from . import books, specials
 from .accounts import (
@@ -80,7 +82,9 @@ def option_catalogs(book):
     return {kind: option_list(book, kind) for kind in BUILTINS}
 
 
-def account_options(book):
+def account_options(book, *, catalogs=None):
+    if catalogs is None:
+        catalogs = option_catalogs(book)
     rules = rule_names(book)
     if "edu" not in books.names(book, owners=True):
         rules["use"].pop("教育基金")
@@ -92,7 +96,7 @@ def account_options(book):
         "uses": BUILTINS["use"],
         "custodies": CUSTODIES,
         "units": UNITS,
-        **{kind + "Options": choices for kind, choices in option_catalogs(book).items()},
+        **{kind + "Options": choices for kind, choices in catalogs.items()},
     }
 
 
@@ -346,7 +350,10 @@ def position(book, data, *, batch="", source=""):
 def require_settled(book, key):
     """Pending transfers depend on both the source and destination accounts."""
     check(
-        not any(e.get("pending") and key in (e["src"], e["dst"]) for e in active_events(book, today())),
+        not any(
+            e.get("pending") and key in (e["src"], e["dst"])
+            for e in active_events(book.all("event"), today())
+        ),
         "请先确认在途款",
     )
 
@@ -372,23 +379,51 @@ def remove_closed(book, data):
     book.remove("position", key)
 
 
-def active_events(book, on):
+def active_events(events, on):
     """Only postings saved by previous releases affect balances and frozen comparisons."""
-    return [e for e in book.all("event") if not e.get("void") and e["on"] <= on]
+    return [e for e in events if not e.get("void") and e["on"] <= on]
 
 
-def balances(book, on):
+class ValuationInputs:
+    """Reuse source records for several dates within one locked read or recalculation.
+
+    Each date still selects its own observations and valid quotes. The inputs
+    must not outlive the operation or span any changes to the source records.
+    """
+
+    def __init__(self, book):
+        self._book = book
+        self.observations = book.all("observation")
+        self.positions = book.all("position")
+        self.events = book.all("event")
+        self.options = option_catalogs(book)
+
+    @cached_property
+    def history(self):
+        return self._book.all("position_history")
+
+    @cached_property
+    def quotes(self):
+        return self._book.all("quote")
+
+    @cached_property
+    def scopes(self):
+        return books.scope_info(self._book)
+
+
+def balances(book, on, *, inputs=None):
+    inputs = inputs or ValuationInputs(book)
     obs = {}
-    for o in book.all("observation"):
+    for o in inputs.observations:
         if o["on"] > on:
             continue
         key = o["position"]
         if key not in obs or o["on"] >= obs[key]["on"]:
             obs[key] = o
-    events = active_events(book, on)
-    accounts = book.all("position")
+    events = active_events(inputs.events, on)
+    accounts = inputs.positions
     if on < today():
-        accounts.extend(book.all("position_history"))
+        accounts = chain(accounts, inputs.history)
     positions = {
         p["id"]: p for p in accounts if p["start"] <= on and (not p.get("closed") or p["closed"] > on)
     }
@@ -446,8 +481,7 @@ def balances(book, on):
                 "transit": True,
             }
             rows.append((temp, {"on": e["on"], "value": e["amount"], "id": e["id"]}, D(e["amount"])))
-    catalogs = option_catalogs(book)
-    return [(labeled(p, catalogs), o, v) for p, o, v in rows], events
+    return [(labeled(p, inputs.options), o, v) for p, o, v in rows], events
 
 
 def editable_balances(book, on, *, rows=None):
@@ -514,9 +548,10 @@ def validate_balances(book, dates):
     if not boundaries:
         return
     first = min(boundaries)
-    boundaries.update(e["on"] for e in book.all("event") if e["on"] >= first and not e.get("void"))
+    inputs = ValuationInputs(book)
+    boundaries.update(e["on"] for e in inputs.events if e["on"] >= first and not e.get("void"))
     for d in sorted(boundaries):
-        for p, _, value in balances(book, d)[0]:
+        for p, _, value in balances(book, d, inputs=inputs)[0]:
             check(value >= 0, f"{p['name']} 的余额将为负，请核对该日实数与后续旧版流水")
 
 
@@ -536,18 +571,20 @@ def settle_legacy(book, data):
     validate_balances(book, [today(), e["on"]])
 
 
-def valuation(book, on, scope="main", *, prices=None):
-    return valuations(book, on, (scope,), prices=prices)[scope]
+def valuation(book, on, scope="main", *, prices=None, inputs=None):
+    return valuations(book, on, (scope,), prices=prices, inputs=inputs)[scope]
 
 
-def valuations(book, on, scopes=None, *, prices=None):
+def valuations(book, on, scopes=None, *, prices=None, inputs=None):
     """Value several scopes from one dated balance calculation and one set of quotes."""
     day(on)
-    catalog = books.scope_info(book)
+    inputs = inputs or ValuationInputs(book)
+    catalog = inputs.scopes
     if scopes is None:
         scopes = catalog["scopes"]
-    prices = latest(book, on) if prices is None else prices
-    rows, _ = balances(book, on)
+    if prices is None:
+        prices = latest(book, on, quotes=inputs.quotes)
+    rows, _ = balances(book, on, inputs=inputs)
     return {scope: scope_value(rows, on, scope, prices, catalog) for scope in scopes}
 
 
@@ -560,10 +597,13 @@ def scope_value(rows, on, scope, prices, catalog):
     return {**_value(rows, on, scope, prices), "bookNames": catalog["scopes"], "members": members}
 
 
-def all_accounts(book, on, *, prices=None):
+def all_accounts(book, on, *, prices=None, inputs=None):
     """Accounts are reconciled and classified even if excluded from the consolidated view."""
-    rows, _ = balances(book, day(on))
-    return _value(rows, on, "family", latest(book, on) if prices is None else prices)
+    inputs = inputs or ValuationInputs(book)
+    rows, _ = balances(book, day(on), inputs=inputs)
+    if prices is None:
+        prices = latest(book, on, quotes=inputs.quotes)
+    return _value(rows, on, "family", prices)
 
 
 def _value(rows, on, scope, prices):

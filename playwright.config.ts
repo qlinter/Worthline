@@ -55,5 +55,10 @@ export default defineConfig({
   },
   webServer: live
     ? server(port, path)
-    : [server(port, path), server(18765, path + '-upgrade', true), server(18766, path + '-profiles')],
+    : [
+        server(port, path),
+        server(18765, path + '-upgrade', true),
+        server(18766, path + '-profiles'),
+        server(18767, path + '-ai'),
+      ],
 })

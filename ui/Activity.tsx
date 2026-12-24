@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Module, PageLayout } from './PageLayout'
 import { ArrowDownRight, ArrowUpRight, ArrowLeftRight, Sigma } from 'lucide-react'
 import { useResource } from './useResource'
 import { defaultOwner } from './accountFields'
@@ -134,43 +135,44 @@ function Summary({ data }: { data: ChangeSummary }) {
     ['内部调整', data.internal, ArrowLeftRight, ''],
   ] as const
   const digits = Math.max(...metrics.map(([, value]) => value.split('.')[0].length))
+  return (
+    <div className="metricRow" data-length={digits > 11 ? 'extra' : digits > 8 ? 'long' : 'normal'}>
+      {metrics.map(([name, value, Icon, color]) => (
+        <div className="metric" key={name}>
+          <div className="metricLabel">
+            <Icon size={16} aria-hidden />
+            {name}
+          </div>
+          <b className={color}>{cash(value, 2, name === '增减差额')}</b>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ChangeGroups({ data }: { data: ChangeSummary }) {
   const highest = Number(data.groups[0]?.amount)
   return (
-    <>
-      <div className="metricRow" data-length={digits > 11 ? 'extra' : digits > 8 ? 'long' : 'normal'}>
-        {metrics.map(([name, value, Icon, color]) => (
-          <div className="metric" key={name}>
-            <div className="metricLabel">
-              <Icon size={16} aria-hidden />
-              {name}
+    <Panel title="按类型汇总" action={<small>人民币</small>}>
+      <div className="changeGroups">
+        {data.groups.map((g) => (
+          <div key={g.type + g.direction}>
+            <div className="pair">
+              <span>
+                <b>{g.type}</b> · {g.direction} · {g.count} 笔
+              </span>
+              <strong>{cash(g.amount)}</strong>
             </div>
-            <b className={color}>{cash(value, 2, name === '增减差额')}</b>
+            <span className="meter">
+              <i
+                className={g.direction === '减少' ? 'down' : g.direction === '内部调整' ? 'internal' : ''}
+                style={{ width: (Number(g.amount) / highest) * 100 + '%' }}
+              />
+            </span>
           </div>
         ))}
       </div>
-      {!!data.groups.length && (
-        <Panel title="按类型汇总" action={<small>人民币</small>}>
-          <div className="changeGroups">
-            {data.groups.map((g) => (
-              <div key={g.type + g.direction}>
-                <div className="pair">
-                  <span>
-                    <b>{g.type}</b> · {g.direction} · {g.count} 笔
-                  </span>
-                  <strong>{cash(g.amount)}</strong>
-                </div>
-                <span className="meter">
-                  <i
-                    className={g.direction === '减少' ? 'down' : g.direction === '内部调整' ? 'internal' : ''}
-                    style={{ width: (Number(g.amount) / highest) * 100 + '%' }}
-                  />
-                </span>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      )}
-    </>
+    </Panel>
   )
 }
 
@@ -274,10 +276,19 @@ export function ActivityPage() {
       {!result.data && !result.error ? (
         <Loading />
       ) : result.data ? (
-        <>
-          <Summary data={result.data} />
-          <ChangeList data={result.data} key={query} />
-        </>
+        <PageLayout page="activity">
+          <Module id="summary" label="变动概览">
+            <Summary data={result.data} />
+          </Module>
+          {!!result.data.groups.length && (
+            <Module id="groups" label="按类型汇总">
+              <ChangeGroups data={result.data} />
+            </Module>
+          )}
+          <Module id="entries" label="变动明细">
+            <ChangeList data={result.data} key={query} />
+          </Module>
+        </PageLayout>
       ) : (
         <div role="alert" className="error">
           {result.error}

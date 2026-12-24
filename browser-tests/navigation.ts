@@ -4,6 +4,33 @@ import { sections, pageTitles } from '../ui/pages'
 export const btn = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true })
 export const click = (page: Page, label: string) => btn(page, label).click()
 
+// These checks leave an unsaved balance on the worksheet. Visit it last.
+export const pagesWithChecklistLast = [
+  ...Object.values(pageTitles).filter((title) => title !== pageTitles.checklist),
+  pageTitles.checklist,
+]
+
+// Use the isolated browser session for fixtures and edits from a second window.
+export async function request<T>(page: Page, path: string, body?: object): Promise<T> {
+  return page.evaluate(
+    async ({ path, body }) => {
+      const response = await fetch('/api/' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          'X-Worthline': 'local',
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + sessionStorage.getItem('worthline.session'),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      if (response.status !== 200)
+        throw new Error(path + ' returned ' + response.status + ' ' + (await response.text()))
+      return response.json()
+    },
+    { path, body },
+  )
+}
+
 export async function lastMonth(page: Page) {
   const today = (await page.locator('.stampDate').innerText()).trim()
   const date = new Date(today.slice(0, 7) + '-01T00:00:00Z')

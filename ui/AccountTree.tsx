@@ -1,22 +1,56 @@
 import { useState } from 'react'
-import { ChevronRight, ChevronDown, ArrowUp, ArrowDown } from 'lucide-react'
-import type { Line } from './types'
-import { cash, previousMonthEnd, UnitAmount, useBook, useTask } from './shared'
+import { ChevronRight, ChevronDown, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
+import type { ChangeDetail, Line } from './types'
+import { MoveButtons, cash, previousMonthEnd, monthEnd, UnitAmount, useBook, tone, Note } from './shared'
+import { useResource } from './useResource'
+import { sumValues } from './amounts'
 
-// Sum unrounded decimal strings before formatting a group subtotal, including small crypto balances.
-export function sumValues(values: string[]) {
-  const scale = values.reduce((n, s) => Math.max(n, s.split('.')[1]?.length || 0), 0)
-  const sum = values.reduce((n, v) => {
-    const [a, b = ''] = v.split('.')
-    return n + BigInt(a + b.padEnd(scale, '0'))
-  }, 0n)
-  if (!scale) return String(sum)
-  const digits = (sum < 0n ? -sum : sum).toString().padStart(scale + 1, '0')
-  return (sum < 0n ? '-' : '') + digits.slice(0, -scale) + '.' + digits.slice(-scale)
+type Year = { on: string; rows: Record<string, ChangeDetail> }
+
+function Reference({
+  on,
+  item,
+  pending,
+  error,
+}: {
+  on: string
+  item?: ChangeDetail
+  pending?: boolean
+  error?: boolean
+}) {
+  const known = item && item.before !== null
+  return (
+    <div className="treeReference" title={known ? '余额核对日 ' + item.previousChecked : undefined}>
+      <time dateTime={on}>{on}</time>
+      <span>{known ? cash(item.beforeCny) : '—'}</span>
+      <small className={item?.delta ? tone(item.delta) : ''}>
+        {error
+          ? '读取失败'
+          : pending
+            ? '读取中…'
+            : !known
+              ? '无记录'
+              : item.delta === null
+                ? '缺价'
+                : '变化 ' + cash(item.delta, 2, true)}
+        {known && item.delayed && <em> · 延迟</em>}
+      </small>
+    </div>
+  )
 }
+
 export function AccountTree({ list }: { list: Line[] }) {
-  const { state, scope, open, mutate } = useBook()
+  const { state, scope, open } = useBook()
   const { changes, tree, institutions } = state.analysis
+  const month = previousMonthEnd(state.today)
+  const year = monthEnd(state.today, 12)
+  const query = new URLSearchParams({
+    scope,
+    on: state.today,
+    rev: String(state.rev),
+    market: String(state.market.revision),
+  })
+  const { data: annual, error } = useResource<Year>('tree-year?' + query)
   function branch(p: Line) {
     const category =
       p.sign < 0
@@ -29,8 +63,8 @@ export function AccountTree({ list }: { list: Line[] }) {
   function path(p: Line, depth: number) {
     return JSON.stringify(branch(p).slice(0, depth + 1))
   }
-  const [expanded, set] = useState(tree.expanded)
-  const [hide, zero] = useState(tree.hideZero)
+  const [expanded, setExpanded] = useState(() => new Set<string>())
+  const [hide, zero] = useState(false)
   const ids = new Set(state.current.lines.filter((p) => !p.transit).map((p) => p.id))
   const [savedOrder, order] = useState(tree.order)
   const all = [...new Set([...savedOrder, ...ids])].filter((id) => ids.has(id))
@@ -38,7 +72,6 @@ export function AccountTree({ list }: { list: Line[] }) {
   const rows = list
     .filter((p) => !hide || Number(p.value) !== 0)
     .sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
-  const task = useTask()
   function move(id: string, other: string) {
     const next = [...all],
       i = next.indexOf(id),
@@ -49,6 +82,8 @@ export function AccountTree({ list }: { list: Line[] }) {
       order(next)
     }
   }
+  // Only count rendered branches. A single account without an institution skips levels.
+  let allOpen = rows.length > 0
   function level(items: Line[], depth: number): React.ReactNode {
     if (depth === 3) {
       const movable = items.filter((p) => !p.transit).map((p) => p.id)
@@ -69,24 +104,12 @@ export function AccountTree({ list }: { list: Line[] }) {
             </button>
             <span>
               {!p.transit && movable.length > 1 && (
-                <>
-                  <button
-                    className="icon"
-                    disabled={i <= 0}
-                    aria-label={'上移 ' + p.name}
-                    onClick={() => move(p.id, movable[i - 1])}
-                  >
-                    <ArrowUp size={14} />
-                  </button>
-                  <button
-                    className="icon"
-                    disabled={i === movable.length - 1}
-                    aria-label={'下移 ' + p.name}
-                    onClick={() => move(p.id, movable[i + 1])}
-                  >
-                    <ArrowDown size={14} />
-                  </button>
-                </>
+                <MoveButtons
+                  index={i}
+                  count={movable.length}
+                  label={p.name}
+                  onMove={(next) => move(p.id, movable[next])}
+                />
               )}
             </span>
             <button
@@ -98,13 +121,8 @@ export function AccountTree({ list }: { list: Line[] }) {
               <UnitAmount value={p.value} unit={p.unit} />
               <small>折合 {cash(p.cny)}</small>
             </button>
-            <span>
-              上月 {cash(c.beforeCny)}
-              <small>
-                {c.before === null ? '无上月记录' : '变化 ' + cash(c.delta, 2, true)}
-                {c.delayed ? ' · 延迟' : ''}
-              </small>
-            </span>
+            <Reference on={month} item={c} />
+            <Reference on={annual?.on ?? year} item={annual?.rows[p.id]} pending={!annual} error={!!error} />
           </div>
         )
       })
@@ -116,14 +134,20 @@ export function AccountTree({ list }: { list: Line[] }) {
       parts.get(key)!.push(p)
     }
     return [...parts].map(([key, lines]) => {
-      const shown = expanded.includes(key)
+      const shown = expanded.has(key)
+      if (!shown) allOpen = false
       const nums = lines.flatMap((p) => (p.cny === null ? [] : [p.cny]))
       return (
         <div key={key} className={'treeBranch level' + depth}>
           <button
             className="treeToggle"
             aria-expanded={shown}
-            onClick={() => set(shown ? expanded.filter((k) => k !== key) : [...expanded, key])}
+            onClick={() => {
+              const next = new Set(expanded)
+              if (shown) next.delete(key)
+              else next.add(key)
+              setExpanded(next)
+            }}
           >
             {shown ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             <span>
@@ -140,41 +164,39 @@ export function AccountTree({ list }: { list: Line[] }) {
       )
     })
   }
+  const branches = level(rows, 0)
+  const action = allOpen ? '全部折叠' : '全部展开'
+  function toggleAll() {
+    const next = new Set(expanded)
+    for (const row of rows) {
+      for (let i = 0; i < 3; i++) {
+        const key = path(row, i)
+        if (allOpen) next.delete(key)
+        else next.add(key)
+      }
+    }
+    setExpanded(next)
+  }
   return (
     <div className="assetTree">
-      <div className="row wrap">
+      <div className="row wrap treeTools">
         <button
-          className="link"
-          onClick={() => set([...new Set(rows.flatMap((p) => [0, 1, 2].map((i) => path(p, i))))])}
+          className="icon"
+          title={action}
+          aria-label={action}
+          aria-expanded={allOpen}
+          disabled={!rows.length}
+          onClick={toggleAll}
         >
-          全部展开
-        </button>
-        <button className="link" onClick={() => set([])}>
-          全部折叠
+          {allOpen ? <ChevronsDownUp aria-hidden /> : <ChevronsUpDown aria-hidden />}
         </button>
         <label className="check">
           <input type="checkbox" checked={hide} onChange={(e) => zero(e.target.checked)} />
           隐藏零余额
         </label>
-        <button
-          className="btn smallBtn"
-          disabled={task.pending}
-          onClick={() =>
-            task.run(() =>
-              mutate(
-                'tree',
-                { scope, order: all, expanded, hideZero: hide },
-                '已记住这个账本的展开状态和顺序',
-              ),
-            )
-          }
-        >
-          记住视图
-        </button>
       </div>
-      <p className="small">对比 {previousMonthEnd(state.today)}</p>
-      {task.alert}
-      {rows.length ? level(rows, 0) : <p>当前筛选范围内没有可显示的账户。</p>}
+      {error && <Note warn>同比读取失败，{error}</Note>}
+      {rows.length ? branches : <p>当前筛选范围内没有可显示的账户。</p>}
     </div>
   )
 }

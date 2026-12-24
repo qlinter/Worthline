@@ -19,11 +19,18 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   await openPage(page, '数据管理')
   await page.locator('.headActions').getByText('导入表格').click()
   const on = await lastMonth(page)
+  const precise = '9,007,199,254,740,993.21'
   const csv = [
     '账户名称,分类,单位,余额或数量,核对日',
     ...Array.from(
       { length: 96 },
-      (_, i) => 'WLP' + String(i).padStart(4, '0') + ',活期,CNY,2468135.97,' + on,
+      (_, i) =>
+        'WLP' +
+        String(i).padStart(4, '0') +
+        ',活期,CNY,' +
+        (i === 0 ? precise.replaceAll(',', '') : '2468135.97') +
+        ',' +
+        on,
     ),
   ].join('\n')
   await page
@@ -42,6 +49,7 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   await search.fill('WLP')
   await expect(rows).toHaveCount(15)
   await expect(rows.first()).toContainText('WLP0000')
+  await expect(rows.first()).toContainText('¥' + precise)
   await click(page, '下一页')
   await expect(rows.first()).toContainText('WLP0015')
   await search.fill('WLP0095')
@@ -64,13 +72,27 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   await click(page, '确认并保存月报')
   await page.locator('.monthStatus button').click()
   await expect(page.locator('.snapshot')).toBeVisible()
+  const statementAmount = page
+    .locator('.snapshotTable tr')
+    .filter({ hasText: 'WLP0000' })
+    .locator('td')
+    .nth(3)
+  await expect(statementAmount).toHaveText('¥' + precise)
+  await expect(page.locator('.printReport')).not.toContainText(precise)
+  await click(page, '行情证据')
+  await expect(page.locator('.snapshotTable')).toHaveCount(0)
   const masked = await pdfText(page)
   expect(masked.length).toBeGreaterThan(1)
   expect(masked.join('')).toContain('Worthline')
   expect(masked.join('').replace(/\s/g, '')).not.toMatch(
-    /WLP\d+|2,468,135|WL-note-private|WL-private|WL-book-private/,
+    /WLP\d+|2,468,135|9,007,199|WL-note-private|WL-private|WL-book-private/,
   )
+  await click(page, '核对差异')
+  await expect(page.locator('.snapshot')).toContainText('WLP0000')
+  await click(page, '持仓明细')
+  await expect(statementAmount).toHaveText('¥' + precise)
   await page.getByLabel('脱敏打印').uncheck()
+  await expect(page.locator('.printReport')).toContainText('¥' + precise)
   const full = await pdfText(page)
   const text = full.join('').replace(/\s/g, '')
   expect(full.length).toBeGreaterThan(1)
@@ -78,6 +100,7 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   expect(text).toContain('WL-private')
   expect(text).toContain('WL-book-private')
   expect(text).toContain('2,468,135.97')
+  expect(text).toContain(precise)
   expect(text).toContain('WLP0095')
   expect(text.match(/WLP\d{4}/g)).toHaveLength(96)
   console.log('PDF pages, masked and full', masked.length, full.length)

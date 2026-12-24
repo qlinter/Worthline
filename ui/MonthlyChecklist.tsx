@@ -1,4 +1,5 @@
 import { useEffect, useState, type ClipboardEvent } from 'react'
+import { Module, PageLayout } from './PageLayout'
 import { useResource } from './useResource'
 import { MonthComparison } from './MonthComparison'
 import { Check, ClipboardCheck, Save } from 'lucide-react'
@@ -42,6 +43,7 @@ type Packet = {
   on: string
   rev: number
   rows: Account[]
+  historyOnly: boolean
   items: Entries
   saved: string
   conflicts: { name: string; unit: string; value: string }[]
@@ -185,265 +187,289 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
   }
 
   return (
-    <div className="stack monthlyPage">
-      <section className="panel stack compact">
-        <div className="row wrap spaced">
-          <div>
-            <h2>
-              {month} · {complete ? '已对账' : future ? '未到月末' : '月末对账'}
-            </h2>
-          </div>
-          <div className="row wrap monthSelect">
-            <input
-              type="month"
-              aria-label="对账月份"
-              min="1900-01"
-              max={today.slice(0, 7)}
-              value={month}
-              onChange={(e) => {
-                const m = e.target.value
-                if (m && e.target.validity.valid) switchDate(monthEnd(m))
-              }}
-            />
-            <button className="link" onClick={() => switchDate(monthEnd(today))}>
-              本月
-            </button>
-            <button className="link" onClick={() => switchDate(previousMonthEnd(today))}>
-              上月
-            </button>
-          </div>
-        </div>
-        <div className="row wrap spaced monthStatus">
-          {latest && (
-            <button className="link" onClick={() => open({ type: 'snapshot', id: latest.id })}>
-              {reportBookName(latest, { fallback: state.bookNames })}月报 · {latest.on} · 第 {latest.version}{' '}
-              版
-            </button>
-          )}
-          {future && <small>{on} 开放本月对账，往月可补办。</small>}
-          {editable && <small>截至 {on}</small>}
-        </div>
-        {!!drafts.length && (
-          <div className="row wrap draftList">
-            <small>对账草稿</small>
-            {drafts.map((d) => (
-              <button className="link" key={d} onClick={() => switchDate(d)}>
-                {d}
-              </button>
-            ))}
-          </div>
-        )}
-        <LegacyDrafts />
-        {legacy.map((d) => (
-          <OldWorksheet key={d} on={d} />
-        ))}
-      </section>
-      {!editable ? (
-        complete && (
-          <div className="statementGrid">
-            {reports.map((r) => (
-              <button
-                className="panel settledBook"
-                key={r.id}
-                onClick={() => open({ type: 'snapshot', id: r.id })}
-              >
-                <small>{reportBookName(r, { fallback: state.bookNames })}净资产</small>
-                <strong>{cash(r.net)}</strong>
-              </button>
-            ))}
-          </div>
-        )
-      ) : error ? (
-        <Note warn>
-          {error}{' '}
-          <button className="link" onClick={() => switchDate(on)}>
-            重试
-          </button>
-        </Note>
-      ) : !packet ? (
-        <Loading />
-      ) : (
-        <Panel
-          className="monthAccounts"
-          title="全部账户与负债"
-          action={
-            packet.saved && (
-              <button
-                className="link dangerText"
-                disabled={locked || stale}
-                onClick={() => save('checklist_discard')}
-              >
-                清除草稿
-              </button>
-            )
-          }
-        >
-          {packet.saved && <small>已读取 {time(packet.saved)} 暂存的草稿</small>}
-          {!!packet.conflicts.length && (
-            <Note warn>
+    <>
+      <PageLayout page="checklist" className="monthlyPage">
+        <Module id="month" label="对账月份与草稿">
+          <section className="panel stack compact">
+            <div className="row wrap spaced">
               <div>
-                以下账户已变化。请核对后重新暂存或清除草稿。
-                {packet.conflicts.map((r, i) => (
-                  <div key={i}>
-                    {r.name} · {r.value} {r.unit}
-                  </div>
+                <h2>
+                  {month} · {complete ? '已对账' : future ? '未到月末' : '月末对账'}
+                </h2>
+              </div>
+              <div className="row wrap monthSelect">
+                <input
+                  type="month"
+                  aria-label="对账月份"
+                  min="1900-01"
+                  max={today.slice(0, 7)}
+                  value={month}
+                  onChange={(e) => {
+                    const m = e.target.value
+                    if (m && e.target.validity.valid) switchDate(monthEnd(m))
+                  }}
+                />
+                <button className="link" onClick={() => switchDate(monthEnd(today))}>
+                  本月
+                </button>
+                <button className="link" onClick={() => switchDate(previousMonthEnd(today))}>
+                  上月
+                </button>
+              </div>
+            </div>
+            <div className="row wrap spaced monthStatus">
+              {latest && (
+                <button className="link" onClick={() => open({ type: 'snapshot', id: latest.id })}>
+                  {reportBookName(latest, { fallback: state.bookNames })}月报 · {latest.on} · 第{' '}
+                  {latest.version} 版
+                </button>
+              )}
+              {future && <small>{on} 开放本月对账，往月可补办。</small>}
+              {editable && <small>截至 {on}</small>}
+            </div>
+            {!!drafts.length && (
+              <div className="row wrap draftList">
+                <small>对账草稿</small>
+                {drafts.map((d) => (
+                  <button className="link" key={d} onClick={() => switchDate(d)}>
+                    {d}
+                  </button>
                 ))}
               </div>
-            </Note>
-          )}
-          {stale && (
-            <Note warn>
-              账本已有更新，请重新核对后保存。
-              <button className="link" onClick={() => switchDate(on)}>
-                重新读取
-              </button>
-            </Note>
-          )}
-          {!rows.length ? (
-            <Empty
-              title="该日没有可核对的账户"
-              desc="请选择其他月份或先添加账户。"
-              action={
-                <button className="btn" onClick={() => go('accounts')}>
-                  账户与资产
-                </button>
-              }
-            />
-          ) : (
-            <>
-              <div className="row wrap monthFilters">
-                <input
-                  aria-label="搜索清单"
-                  placeholder="搜索账户、分类、机构或币种"
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                />
-                <select aria-label="筛选清单" value={filter} onChange={(e) => show(e.target.value)}>
-                  <option value="all">全部账户</option>
-                  <option value="pending">仅待核</option>
-                  <option value="selected">本次选择</option>
-                  {Object.entries(state.owners).map(([id, name]) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
+            )}
+            <LegacyDrafts />
+            {legacy.map((d) => (
+              <OldWorksheet key={d} on={d} />
+            ))}
+          </section>
+        </Module>
+        {(editable || complete) && (
+          <Module id="work" label={complete ? '已确认月报' : '全部账户与负债'}>
+            {!editable ? (
+              complete && (
+                <div className="statementGrid">
+                  {reports.map((r) => (
+                    <button
+                      className="panel settledBook"
+                      key={r.id}
+                      onClick={() => open({ type: 'snapshot', id: r.id })}
+                    >
+                      <small>{reportBookName(r, { fallback: state.bookNames })}净资产</small>
+                      <strong>{cash(r.net)}</strong>
+                    </button>
                   ))}
-                  <option value="debt">负债</option>
-                </select>
-                <span className="grow" />
-                <button className="link" aria-expanded={compare} onClick={() => showCompare(!compare)}>
-                  {compare ? '收起环比' : '查看月度环比'}
-                </button>
-              </div>
-
-              {compare && packet && !stale && (
-                <MonthComparison
-                  on={on}
-                  rows={rows}
-                  shown={shown}
-                  items={items}
-                  revision={packet.rev}
-                  dirty={dirty}
-                  invalid={!!invalid.length}
-                />
-              )}
-              <div className="monthRows">
-                <div className="monthLine monthHead">
-                  <span>账户与归属</span>
-                  <span>参考余额 · 上次核对</span>
-                  <span title="填写全额，负债填正数。留空沿用原值，填 0 清零。">本次余额</span>
-                  <span>操作</span>
                 </div>
-                {shown.map((r, i) => {
-                  const value = items[r.id]
-                  const keep = value === 'keep'
-                  return (
-                    <div key={r.id} className={'monthLine' + (value ? ' picked' : '')}>
-                      <div>
-                        <b>{r.name}</b> {r.debt && <Tag kind="warn">负债</Tag>}
-                        <small>{accountLabel(r, state.bookNames)}</small>
-                      </div>
-                      <div className="monthBase">
-                        <UnitAmount value={r.base} unit={r.unit} />
-                        <small className={r.done ? 'positive' : ''}>
-                          {r.checked} · {r.done ? '已核对' : '待核'}
-                        </small>
-                      </div>
-                      <div className="monthValue">
-                        <input
-                          aria-label={r.name + ' 清单实数'}
-                          inputMode="decimal"
-                          disabled={locked}
-                          aria-invalid={!!value && !valid(value)}
-                          placeholder={r.debt ? '未偿余额' : '余额或数量'}
-                          value={keep ? r.base : value || ''}
-                          onFocus={(e) => e.target.select()}
-                          onChange={(e) => edit(r.id, e.target.value === 'keep' ? '' : e.target.value)}
-                          onPaste={(e) => paste(e, i)}
-                          onKeyDown={(e) => {
-                            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-                            e.preventDefault()
-                            const inputs = e.currentTarget.closest('.monthRows')?.querySelectorAll('input')
-                            const next = inputs?.[i + (e.shiftKey ? -1 : 1)]
-                            next?.focus()
-                            next?.scrollIntoView({ block: 'nearest' })
-                          }}
-                        />
-                        <small>{r.unit}</small>
-                      </div>
+              )
+            ) : error ? (
+              <Note warn>
+                {error}{' '}
+                <button className="link" onClick={() => switchDate(on)}>
+                  重试
+                </button>
+              </Note>
+            ) : !packet ? (
+              <Loading />
+            ) : (
+              <Panel
+                className="monthAccounts"
+                title="全部账户与负债"
+                action={
+                  packet.saved && (
+                    <button
+                      className="link dangerText"
+                      disabled={locked || stale}
+                      onClick={() => save('checklist_discard')}
+                    >
+                      清除草稿
+                    </button>
+                  )
+                }
+              >
+                {packet.saved && <small>已读取 {time(packet.saved)} 暂存的草稿</small>}
+                {!!packet.conflicts.length && (
+                  <Note warn>
+                    <div>
+                      以下账户已变化。请核对后重新暂存或清除草稿。
+                      {packet.conflicts.map((r, i) => (
+                        <div key={i}>
+                          {r.name} · {r.value} {r.unit}
+                        </div>
+                      ))}
+                    </div>
+                  </Note>
+                )}
+                {stale && (
+                  <Note warn>
+                    账本已有更新，请重新核对后保存。
+                    <button className="link" onClick={() => switchDate(on)}>
+                      重新读取
+                    </button>
+                  </Note>
+                )}
+                {packet.historyOnly ? (
+                  <Empty
+                    title="该月只有历史记录"
+                    desc="可按月末记录核对入报范围，已关闭账户的余额不会改写。"
+                    action={
                       <button
-                        className={'btn smallBtn' + (keep ? ' chosenKeep' : '')}
-                        disabled={locked}
-                        aria-label={r.name + (value ? ' 取消选择' : ' 未变')}
-                        aria-pressed={keep}
-                        onClick={() => edit(r.id, value ? '' : 'keep')}
+                        className="btn"
+                        disabled={locked || stale || !!packet.conflicts.length}
+                        onClick={() => confirm(true)}
                       >
-                        {keep && <Check size={13} />}
-                        {keep ? '未变' : value ? '撤销' : '未变'}
+                        核对历史账户
+                      </button>
+                    }
+                  />
+                ) : !rows.length ? (
+                  <Empty
+                    title="该日没有可核对的账户"
+                    desc="请选择其他月份或先添加账户。"
+                    action={
+                      <button className="btn" onClick={() => go('accounts')}>
+                        账户与资产
+                      </button>
+                    }
+                  />
+                ) : (
+                  <>
+                    <div className="row wrap monthFilters">
+                      <input
+                        aria-label="搜索清单"
+                        placeholder="搜索账户、分类、机构或币种"
+                        value={query}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                      <select aria-label="筛选清单" value={filter} onChange={(e) => show(e.target.value)}>
+                        <option value="all">全部账户</option>
+                        <option value="pending">仅待核</option>
+                        <option value="selected">本次选择</option>
+                        {Object.entries(state.owners).map(([id, name]) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                        <option value="debt">负债</option>
+                      </select>
+                      <span className="grow" />
+                      <button className="link" aria-expanded={compare} onClick={() => showCompare(!compare)}>
+                        {compare ? '收起环比' : '查看月度环比'}
                       </button>
                     </div>
-                  )
-                })}
-                {!shown.length && <p className="small">没有符合筛选条件的账户。</p>}
-              </div>
-              <div className="monthSave">
-                {!preview && task.alert}
-                {!!invalid.length && (
-                  <p role="alert" className="negative">
-                    请检查 {invalid[0].name} 的实数，负债也填正数。
-                  </p>
+
+                    {compare && packet && !stale && (
+                      <MonthComparison
+                        on={on}
+                        rows={rows}
+                        shown={shown}
+                        items={items}
+                        revision={packet.rev}
+                        dirty={dirty}
+                        invalid={!!invalid.length}
+                      />
+                    )}
+                    <div className="monthRows">
+                      <div className="monthLine monthHead">
+                        <span>账户与归属</span>
+                        <span>参考余额 · 上次核对</span>
+                        <span title="填写全额，负债填正数。留空沿用原值，填 0 清零。">本次余额</span>
+                        <span>操作</span>
+                      </div>
+                      {shown.map((r, i) => {
+                        const value = items[r.id]
+                        const keep = value === 'keep'
+                        return (
+                          <div key={r.id} className={'monthLine' + (value ? ' picked' : '')}>
+                            <div>
+                              <b>{r.name}</b> {r.debt && <Tag kind="warn">负债</Tag>}
+                              <small>{accountLabel(r, state.bookNames)}</small>
+                            </div>
+                            <div className="monthBase">
+                              <UnitAmount value={r.base} unit={r.unit} />
+                              <small className={r.done ? 'positive' : ''}>
+                                {r.checked} · {r.done ? '已核对' : '待核'}
+                              </small>
+                            </div>
+                            <div className="monthValue">
+                              <input
+                                aria-label={r.name + ' 清单实数'}
+                                inputMode="decimal"
+                                disabled={locked}
+                                aria-invalid={!!value && !valid(value)}
+                                placeholder={r.debt ? '未偿余额' : '余额或数量'}
+                                value={keep ? r.base : value || ''}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) => edit(r.id, e.target.value === 'keep' ? '' : e.target.value)}
+                                onPaste={(e) => paste(e, i)}
+                                onKeyDown={(e) => {
+                                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                                  e.preventDefault()
+                                  const inputs = e.currentTarget
+                                    .closest('.monthRows')
+                                    ?.querySelectorAll('input')
+                                  const next = inputs?.[i + (e.shiftKey ? -1 : 1)]
+                                  next?.focus()
+                                  next?.scrollIntoView({ block: 'nearest' })
+                                }}
+                              />
+                              <small>{r.unit}</small>
+                            </div>
+                            <button
+                              className={'btn smallBtn' + (keep ? ' chosenKeep' : '')}
+                              disabled={locked}
+                              aria-label={r.name + (value ? ' 取消选择' : ' 未变')}
+                              aria-pressed={keep}
+                              onClick={() => edit(r.id, value ? '' : 'keep')}
+                            >
+                              {keep && <Check size={13} />}
+                              {keep ? '未变' : value ? '撤销' : '未变'}
+                            </button>
+                          </div>
+                        )
+                      })}
+                      {!shown.length && <p className="small">没有符合筛选条件的账户。</p>}
+                    </div>
+                    <div className="monthSave">
+                      {!preview && task.alert}
+                      {!!invalid.length && (
+                        <p role="alert" className="negative">
+                          请检查 {invalid[0].name} 的实数，负债也填正数。
+                        </p>
+                      )}
+                      <div className="row wrap spaced">
+                        <div>
+                          <b>已填 {selected.length} 项</b>
+                          <small>其余 {rows.length - selected.length} 项沿用参考余额</small>
+                        </div>
+                        <div className="row wrap">
+                          <button
+                            className="btn"
+                            disabled={!dirty || !selected.length || !!invalid.length || stale || locked}
+                            onClick={() => save('checklist_draft')}
+                          >
+                            <Save size={15} />
+                            暂存草稿
+                          </button>
+                          <button
+                            className="btn primary"
+                            disabled={!!invalid.length || stale || locked || !!packet.conflicts.length}
+                            onClick={() => {
+                              task.fail('')
+                              confirm(true)
+                            }}
+                          >
+                            <ClipboardCheck size={16} />
+                            完成对账
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
                 )}
-                <div className="row wrap spaced">
-                  <div>
-                    <b>已填 {selected.length} 项</b>
-                    <small>其余 {rows.length - selected.length} 项沿用参考余额</small>
-                  </div>
-                  <div className="row wrap">
-                    <button
-                      className="btn"
-                      disabled={!dirty || !selected.length || !!invalid.length || stale || locked}
-                      onClick={() => save('checklist_draft')}
-                    >
-                      <Save size={15} />
-                      暂存草稿
-                    </button>
-                    <button
-                      className="btn primary"
-                      disabled={!!invalid.length || stale || locked || !!packet.conflicts.length}
-                      onClick={() => {
-                        task.fail('')
-                        confirm(true)
-                      }}
-                    >
-                      <ClipboardCheck size={16} />
-                      完成对账
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-        </Panel>
-      )}
+              </Panel>
+            )}
+          </Module>
+        )}
+      </PageLayout>
       {editable && preview && packet && (
         <MonthlyConfirmation
           packet={packet}
@@ -453,7 +479,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
           finish={() => reset(on)}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -469,7 +495,14 @@ type Proposal = {
   missing: string[]
   stale: string[]
   transit: string[]
-  closed: string[]
+  history: {
+    id: string
+    name: string
+    book: string
+    base: string
+    unit: string
+    reports: { scope: string; percent: string }[]
+  }[]
   checks: { name: string; reason: string; kind: string }[]
 }
 
@@ -498,8 +531,10 @@ function MonthlyConfirmation({
   const selected = rows.filter((r) => items[r.id])
   const rest = rows.filter((r) => !items[r.id])
   const blocked = stale || busy || task.pending
+  const excluded = report?.history.filter((r) => !r.reports.length).length ?? 0
   const canReport =
     report &&
+    !!report.totals.length &&
     !report.missing.length &&
     (!report.stale.length || staleOk) &&
     (!report.transit.length || transitOk)
@@ -544,7 +579,7 @@ function MonthlyConfirmation({
   return (
     <Dialog
       title="确认月度对账"
-      desc={on + ' · ' + rows.length + ' 个账户'}
+      desc={on + ' · ' + rows.length + ' 个在用账户'}
       close={() => {
         if (!task.pending) close()
       }}
@@ -557,8 +592,12 @@ function MonthlyConfirmation({
           <Loading />
         ) : (
           <>
+            {!report.totals.length && <Note warn>该月没有可计入月报的账户，无法保存空报表。</Note>}
             {!!report.missing.length && (
-              <Note warn>缺少 {report.missing.join('、')} 报价，暂不能保存月报。可先更新所填余额。</Note>
+              <Note warn>
+                缺少 {report.missing.join('、')} 报价，请先在行情中心补齐当日报价。
+                {selected.length > 0 && '也可先更新已填余额。'}
+              </Note>
             )}
             <div className="statementGrid">
               {report.totals.map((t) => (
@@ -572,8 +611,45 @@ function MonthlyConfirmation({
               ))}
             </div>
             {report.totals.some((t) => t.version > 1) && <Note>本月已有旧版期中报表，将保留历史版本。</Note>}
-            {!!report.closed.length && (
-              <small>已关闭的 {report.closed.length} 个账户按对账日历史余额计入。</small>
+            {!!report.history.length && (
+              <details className="historyScope" open={excluded > 0 || packet.historyOnly}>
+                <summary>
+                  历史账户 · 已计入 {report.history.length - excluded} 项，未计入 {excluded} 项
+                </summary>
+                <div className="monthPreview">
+                  {report.history.map((r) => (
+                    <div key={r.id} className="pair">
+                      <span>
+                        <b>{r.name}</b>
+                        <small>
+                          {state.bookNames[r.book]}
+                          {!state.owners[r.book] && '（账本已删除）'}
+                        </small>
+                        <small className={r.reports.length ? '' : 'negative'}>
+                          {r.reports.length ? (
+                            <>
+                              计入
+                              {r.reports.map((v, i) => (
+                                <span key={v.scope}>
+                                  {state.bookNames[v.scope]}
+                                  {v.percent !== '100' && ' ' + v.percent + '%'}
+                                  {i < r.reports.length - 1 && '、'}
+                                </span>
+                              ))}
+                            </>
+                          ) : (
+                            '未计入本次月报，无需补价'
+                          )}
+                        </small>
+                      </span>
+                      <div>
+                        <UnitAmount value={r.base} unit={r.unit} />
+                        {r.reports.some((v) => v.percent !== '100') && <small>原账户全额</small>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </details>
             )}
             {!!report.transit.length && (
               <label className="check">
@@ -642,7 +718,7 @@ function MonthlyConfirmation({
             </div>
           </details>
         )}
-        {report && !report.missing.length && (
+        {report && report.totals.length > 0 && !report.missing.length && (
           <input
             maxLength={600}
             aria-label="对账备注"

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { btn, click, openPage } from './navigation'
+import { btn, click, openPage, request } from './navigation'
 
 test.use({ baseURL: 'http://127.0.0.1:18766' })
 
@@ -16,12 +16,12 @@ async function credentials(page: Page, name: string, secret = password) {
 }
 async function create(page: Page, name: string) {
   await credentials(page, name)
-  await page.getByLabel('确认密码').fill(password)
+  await page.getByLabel('确认密码', { exact: true }).fill(password)
   await click(page, '创建并进入')
 }
 async function login(page: Page, name: string, secret = password) {
   await credentials(page, name, secret)
-  await click(page, '解锁账本')
+  await click(page, '登录')
   await expect(btn(page, '切换用户')).toContainText(name)
 }
 
@@ -35,28 +35,22 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await page.goto('/')
   await create(page, first)
   await expect(btn(page, '切换用户')).toContainText(first)
+  await expect(page.getByLabel('切换账本').locator('option')).toHaveText(['个人', '合并'])
+  await openPage(page, '账户与资产')
+  await click(page, '自定义布局')
+  await click(page, '上移模块 账户明细')
+  await click(page, '保存布局')
+  await expect(page.locator('.moduleBox').first()).toHaveAttribute('data-module', 'accounts')
   const picker = page.getByRole('combobox', { name: '配色', exact: true })
   await picker.selectOption('dark')
-  const seed = await page.evaluate(async () => {
-    const res = await fetch('/api/mutate/position', {
-      method: 'POST',
-      headers: {
-        'X-Worthline': 'local',
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + sessionStorage.getItem('worthline.session'),
-      },
-      body: JSON.stringify({
-        rev: 0,
-        name: '仅甲可见',
-        unit: 'CNY',
-        category: '活期',
-        on: '2025-01-01',
-        value: '1234.56',
-      }),
-    })
-    return res.status
+  await request(page, 'mutate/position', {
+    rev: 0,
+    name: '仅甲可见',
+    unit: 'CNY',
+    category: '活期',
+    on: '2025-01-01',
+    value: '1234.56',
   })
-  expect(seed).toBe(200)
   await page.reload()
   await expect(page.locator('.bigNet')).toContainText('1,234.56')
   await openPage(page, '数据管理')
@@ -95,15 +89,57 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(other.locator('.bigNet')).toContainText('1,234.56')
   await click(page, '切换登录用户')
   await expect(other.locator('.welcome')).toBeVisible()
+  await expect(page.locator('.accessTitle p')).toHaveCount(0)
+  const favicon = await page.locator('link[rel="icon"]').getAttribute('href')
+  expect(favicon).toMatch(/worthline\.svg\?v=blue-/)
+  const mark = await page.request.get(favicon!)
+  expect(mark.ok()).toBeTruthy()
+  expect(await mark.text()).toContain('#255ddd')
   expect(await other.evaluate(() => sessionStorage.getItem('worthline.session'))).toBeNull()
-  await expect(btn(page, '新建用户')).toBeVisible()
+  await page.bringToFront()
+  const signIn = btn(page, '登录')
+  const signup = btn(page, '新建用户')
+  await expect(signIn).toBeVisible()
+  await expect(page.locator('.accessTitle')).toHaveText('欢迎回来')
+  await expect(page.locator('.welcome')).not.toContainText('解锁')
+  await expect(signup).toBeVisible()
+  await expect(page.locator('.accessTitle button')).toHaveCount(0)
+  for (const width of [320, 390, 700, 701, 1366]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 800 })
+    const primary = (await signIn.boundingBox())!
+    const secondary = (await signup.boundingBox())!
+    expect(secondary.y).toBeGreaterThan(primary.y + primary.height)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+    await expect(btn(page, '从备份恢复')).toBeInViewport()
+  }
   await expect(page.getByLabel('用户名')).toHaveValue('')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await credentials(page, first)
+  const secret = page.getByLabel('密码', { exact: true })
+  await expect(secret).toHaveAttribute('type', 'password')
+  await click(page, '显示密码')
+  await expect(secret).toHaveAttribute('type', 'text')
+  await expect(secret).toHaveAttribute('spellcheck', 'false')
+  await click(page, '隐藏密码')
+  await expect(secret).toHaveAttribute('type', 'password')
+  await click(page, '显示密码')
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await expect(secret).toHaveAttribute('type', 'password')
+  await click(page, '显示密码')
+  await page.getByLabel('用户名').focus()
+  await expect(secret).toHaveAttribute('type', 'password')
+  await expect(secret).toHaveValue(password)
   await click(page, '新建用户')
   await expect(page.getByLabel('用户名')).toHaveValue('')
   await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
+  await expect(secret).toHaveAttribute('type', 'password')
+  await expect(secret).toHaveAttribute('autocomplete', 'new-password')
+  await page.getByLabel('用户名').fill('切回登录前的示例')
+  await secret.fill(password)
   await click(page, '返回登录')
+  await expect(page.getByLabel('用户名')).toHaveValue('')
+  await expect(secret).toHaveValue('')
+  await expect(secret).toHaveAttribute('autocomplete', 'current-password')
   await click(page, '新建用户')
   for (const width of [320, 390, 768, 1366]) {
     await page.setViewportSize({ width, height: width <= 390 ? 700 : 820 })
@@ -115,6 +151,31 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(page.getByRole('alert')).toContainText('用户名已使用')
   await create(page, second)
   await expect(btn(page, '切换用户')).toContainText(second)
+  await expect(page.getByLabel('切换账本').locator('option')).toHaveText(['个人', '合并'])
+  await openPage(page, '账户与资产')
+  await expect(page.locator('.moduleBox').first()).toHaveAttribute('data-module', 'metrics')
+  await click(page, '添加账户')
+  await expect(page.getByLabel('所属账本').locator('option')).toHaveText(['个人'])
+  await expect(page.getByLabel('资金限制', { exact: true })).not.toContainText('教育基金')
+  await click(page, '取消')
+  await click(page, '从表格导入')
+  await page.getByLabel('导入文件').setInputFiles({
+    name: '个人账户.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('账户名称,分类,单位,余额或数量\n日常,活期,CNY,100'),
+  })
+  await expect(page.locator('.importRows tbody tr')).toHaveCount(1)
+  await expect(page.locator('.importRows thead')).not.toContainText(/划拨|教育基金/)
+  await click(page, '关闭')
+  await click(page, '管理账本')
+  await page.getByRole('dialog').screenshot({ path: 'tmp/screens/book-new.png', animations: 'disabled' })
+  await click(page, '新增账本')
+  await page.getByLabel('启用教育基金划拨').check()
+  await expect(page.getByLabel('账本名称')).toHaveValue('教育基金')
+  await click(page, '保存账本')
+  await expect(page.locator('.bookBranches')).toContainText('教育基金')
+  await click(page, '关闭')
+  await openPage(page, '总览')
   await expect(page.locator('.profileSwitch')).toHaveAttribute('title', second + ' · 切换用户')
   await expect(picker).toHaveValue('system')
   await expect(page.getByLabel('切换账本')).not.toContainText('甲的专项储蓄')

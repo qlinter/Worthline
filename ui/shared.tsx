@@ -1,6 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState, ReactNode, FormEvent } from 'react'
-import { ArrowRight, ChevronLeft, ChevronRight, Info, LoaderCircle, X } from 'lucide-react'
-import type { BookNames, Ctx, Entry, Position, Quote, Report } from './types'
+import {
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight,
+  Info,
+  LoaderCircle,
+  X,
+} from 'lucide-react'
+import type { BookNames, Ctx, Entry, Line, Position, Quote, Report } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
 export const useBook = () => useContext(Context)!
@@ -50,13 +59,15 @@ export function monthEnd(month: string, monthsAgo = 0) {
   return new Date(Date.UTC(year, number - monthsAgo, 0)).toISOString().slice(0, 10)
 }
 export const previousMonthEnd = (day: string) => monthEnd(day, 1)
+const printers = new Map<number, Intl.NumberFormat>()
 export function fmt(n: string | number | undefined | null, digits = 2, sign = false) {
   if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return '—'
+  let printer = printers.get(digits)
+  if (!printer) {
+    printer = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+    printers.set(digits, printer)
+  }
   // Intl accepts decimal strings directly in the supported browsers. Keep cents beyond 2^53.
-  const printer = new Intl.NumberFormat('zh-CN', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  })
   return (sign && Number(n) > 0 ? '+' : '') + printer.format(n as number)
 }
 export const cash = (n: number | string | null | undefined, digits = 2, sign = false) =>
@@ -65,6 +76,10 @@ export const cash = (n: number | string | null | undefined, digits = 2, sign = f
     : (Number(n) < 0 ? '−' : sign && Number(n) > 0 ? '+' : '') +
       '¥' +
       fmt(String(n).replace(/^[+-]/, ''), digits)
+// Apply the liability sign to the decimal string, including values beyond Number.MAX_SAFE_INTEGER.
+export function signedCash({ cny, sign }: Pick<Line, 'cny' | 'sign'>) {
+  return cash(cny === null || sign > 0 ? cny : '-' + cny)
+}
 export const tone = (n: number | string) => (+n === 0 ? 'muted' : +n > 0 ? 'positive' : 'negative')
 export function qty(n: number | string | null | undefined) {
   if (n == null) return '—'
@@ -73,7 +88,7 @@ export function qty(n: number | string | null | undefined) {
   return a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b ? '.' + b : '')
 }
 /** Preserve the full units entered while reserving a column for the currency code. */
-export function balance(value: string | null | undefined, unit: string) {
+function balance(value: string | null | undefined, unit: string) {
   const raw = qty(value)
   return value == null || !unit || isCoin(unit)
     ? raw
@@ -141,6 +156,42 @@ export function More({ children, onClick }: { children: ReactNode; onClick: () =
     </button>
   )
 }
+export function MoveButtons({
+  index,
+  count,
+  label,
+  module = false,
+  onMove,
+}: {
+  index: number
+  count: number
+  label: string
+  module?: boolean
+  onMove: (next: number) => void
+}) {
+  function button(delta: number, Icon: typeof ArrowUp) {
+    const next = index + delta
+    return (
+      <button
+        type="button"
+        className="icon"
+        title={delta < 0 ? '前移' : '后移'}
+        aria-label={(delta < 0 ? '上移' : '下移') + (module ? '模块 ' : ' ') + label}
+        disabled={next < 0 || next >= count}
+        onClick={() => onMove(next)}
+      >
+        <Icon size={module ? 24 : 14} />
+      </button>
+    )
+  }
+  return (
+    <>
+      {button(-1, ArrowUp)}
+      {button(1, ArrowDown)}
+    </>
+  )
+}
+
 export function Tag({ children, kind = '' }: { children: ReactNode; kind?: string }) {
   return <span className={'tag ' + kind}>{children}</span>
 }
@@ -322,11 +373,13 @@ export function Actions({
   label,
   disabled,
   cancel,
+  cancelLabel = '取消',
   children,
 }: {
   label: string
   disabled?: boolean
   cancel?: () => void
+  cancelLabel?: string
   children?: ReactNode
 }) {
   const ctx = useContext(Context)
@@ -334,7 +387,7 @@ export function Actions({
     <div className="actions">
       {children}
       <button type="button" className="btn" onClick={() => (cancel ? cancel() : ctx?.open(null))}>
-        取消
+        {cancelLabel}
       </button>
       <button type="submit" className="btn primary" disabled={disabled || ctx?.busy}>
         {ctx?.busy && <LoaderCircle size={16} className="spin" />}

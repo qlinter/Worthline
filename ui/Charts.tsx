@@ -6,17 +6,11 @@ import { SVGRenderer } from 'echarts/renderers'
 import { cash, shortDate } from './shared'
 import { useDark } from './Theme'
 echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
-export const palette = [
-  '#255ddd',
-  '#65b4ed',
-  '#e9ac54',
-  '#637eb7',
-  '#9a84ef',
-  '#d88185',
-  '#47b7ab',
-  '#879bb4',
-]
-export type Slice = { name: string; value: number }
+const palette = ['#255ddd', '#65b4ed', '#e9ac54', '#637eb7', '#9a84ef', '#d88185', '#47b7ab', '#879bb4']
+export function sliceColor(index: number) {
+  return palette[index] ?? 'hsl(' + ((index * 137.508) % 360) + ', 52%, 54%)'
+}
+type Slice = { name: string; value: number }
 export type Point = { date: string; value: number; current?: boolean; id?: string; estimated?: boolean }
 function Draw({
   option,
@@ -68,11 +62,11 @@ function Draw({
   }, [option, dark])
   return <div className="drawing" ref={el} role="img" aria-label={label} />
 }
-export function Donut({ data }: { data: Slice[] }) {
-  const rows = data.map((d, i) => ({ ...d, itemStyle: { color: palette[i % palette.length] } }))
+export function Donut({ data, dimension }: { data: Slice[]; dimension: string }) {
+  const rows = data.map((d, i) => ({ ...d, itemStyle: { color: sliceColor(i) } }))
   return (
     <Draw
-      label="资产类别占比"
+      label={'资产' + dimension + '占比'}
       option={{
         animation: false,
         tooltip: {

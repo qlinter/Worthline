@@ -8,20 +8,22 @@ from .common import check, day, dec, is_month_end, num, stamp, string, today
 
 def require_open_month(book, on):
     check(is_month_end(day(on)), "月度对账仅限已到达的月末")
+    current = book.snapshot_headers()
     check(
-        not any(s["kind"] == "month" and s["on"] == on for s in book.all("snapshot")),
+        not any(s["kind"] == "month" and s["on"] == on for s in current),
         "该月已完成对账，请查看月报",
         409,
     )
+    return current
 
 
 def _checked(observation, on, balance):
     return observation["on"][:7] == on[:7] and observation["value"] == balance
 
 
-def rows(book, on):
+def rows(book, on, *, balances=None):
     result = []
-    for p, observation, value in ledger.editable_balances(book, on):
+    for p, observation, value in ledger.editable_balances(book, on, rows=balances):
         base = dec(value)
         result.append(
             {
@@ -55,7 +57,8 @@ def progress(book, on, *, balances=None):
 
 def packet(book, on):
     on = day(on)
-    accounts = rows(book, on)
+    balances, _ = ledger.balances(book, on)
+    accounts = rows(book, on, balances=balances)
     draft = book.get("checklist", on)
     items, conflicts = {}, []
     if draft:
@@ -79,6 +82,7 @@ def packet(book, on):
         "rev": book.rev,
         "on": on,
         "rows": accounts,
+        "historyOnly": bool(balances) and not accounts,
         "items": items,
         "conflicts": conflicts,
         "saved": draft["at"] if draft else "",
@@ -157,21 +161,19 @@ def preview(book, data, prices):
 def reconcile(book, data, prices, *, preview_only=False):
     """Update underlying accounts once. Every eligible scope shares the same prices and transaction."""
     on = day(data["on"])
-    require_open_month(book, on)
+    current = require_open_month(book, on)
     sheet = packet(book, on)
     accounts = {r["id"]: r for r in sheet["rows"]}
-    check(accounts, "该月没有可对账的账户")
+    check(accounts or sheet["historyOnly"], "该月没有可对账的账户")
     entries = data["items"]
     check(isinstance(entries, dict) and entries.keys() <= accounts.keys(), "账户范围已变化", 409)
     check(not sheet["conflicts"], "草稿引用的账户已变化，请核对后重新暂存或清除草稿")
     if not preview_only:
         check(data.get("confirm") is True, "请确认全部账户，未填写的余额沿用参考值")
     values = {key: entries.get(key, "keep") for key in accounts}
-    save(book, {"on": on, "items": values}, reconcile=True)
+    if accounts:
+        save(book, {"on": on, "items": values}, reconcile=True)
     valuations = ledger.valuations(book, on, prices=prices)
-    all_rows = ledger.all_accounts(book, on, prices=prices)
-    transit = [p["name"] for p in all_rows["lines"] if p.get("transit")]
-    current = book.all("snapshot")
     views = {}
     versions = {}
     for scope, view in valuations.items():
@@ -181,7 +183,30 @@ def reconcile(book, data, prices, *, preview_only=False):
         versions[scope] = [s for s in current if s["period"] == reports.month_key(scope, on)]
         if versions[scope]:
             check(versions[scope][-1]["on"] <= on, "该月已有更新的月报，请使用较新的对账日")
+    # Use the actual reports for every confirmation gate. Physical history also
+    # contains closed accounts from removed books, some still partly allocated.
+    missing = sorted({s for v in views.values() for s in v["missing"]})
+    stale = sorted({s for v in views.values() for s in v["stale"]})
+    included = {p["id"]: p for v in views.values() for p in v["lines"]}
+    transit = [p["name"] for p in included.values() if p.get("transit")]
     if preview_only:
+        physical = ledger.all_accounts(book, on, prices=prices)
+        history = []
+        scopes = {}
+        for scope, view in views.items():
+            for line in view["lines"]:
+                if line.get("closed") or line.get("transit"):
+                    scopes.setdefault(line["id"], []).append(
+                        {"scope": scope, "percent": dec(Decimal(line["portion"]) * 100)}
+                    )
+        for line in physical["lines"]:
+            if line.get("closed") or line["id"] not in included:
+                history.append(
+                    {k: line[k] for k in ("id", "name", "book", "base", "unit")}
+                    | {"reports": scopes.get(line["id"], [])}
+                )
+        # Run duplicate and balance checks once per physical account in scope.
+        physical["lines"] = [p for p in physical["lines"] if p["id"] in included]
         return {
             "totals": [
                 {
@@ -193,26 +218,29 @@ def reconcile(book, data, prices, *, preview_only=False):
                 }
                 for scope, view in views.items()
             ],
-            "missing": all_rows["missing"],
-            "stale": all_rows["stale"],
+            "missing": missing,
+            "stale": stale,
             "transit": transit,
-            "closed": [p["name"] for p in all_rows["lines"] if p.get("closed") and not p.get("transit")],
+            "closed": [p["name"] for p in included.values() if p.get("closed") and not p.get("transit")],
+            "history": history,
             "checks": insights.checks(
-                all_rows, insights.compare_month(book, all_rows, all_accounts=True)
+                physical, insights.compare_month(book, physical, all_accounts=True)
             ),
         }
-    check(not all_rows["missing"], "请先补齐报价：" + "、".join(all_rows["missing"]))
+    check(views, "该月没有可计入月报的账户")
+    check(not missing, "请先补齐报价：" + "、".join(missing))
     check(not transit or data.get("transitOk") is True, "请核实在途款")
     check(
-        not all_rows["stale"] or data.get("acceptedStale") == all_rows["stale"],
+        not stale or data.get("acceptedStale") == stale,
         "延迟报价已变化，请返回并重新确认",
     )
     note = string(data.get("note", ""), "对账备注", 600, True)
-    if all_rows["stale"]:
-        note = (note + " 已确认沿用延迟报价：" + "、".join(all_rows["stale"])).strip()
     ids = {}
     for scope, view in views.items():
         history = versions[scope]
+        report_note = note
+        if view["stale"]:
+            report_note = (note + " 已确认沿用延迟报价：" + "、".join(view["stale"])).strip()
         diff = []
         for line in view["lines"]:
             row = accounts.get(line["id"])
@@ -233,9 +261,10 @@ def reconcile(book, data, prices, *, preview_only=False):
             "month",
             history,
             diff,
-            note,
-            (note or "重新对账") if history else "",
+            report_note,
+            (report_note or "重新对账") if history else "",
         )
         ids[scope] = snap["id"]
-    reports.refresh_estimates(book, on)
+    if accounts:
+        reports.refresh_estimates(book, on)
     return {"reports": ids, "count": len(accounts)}

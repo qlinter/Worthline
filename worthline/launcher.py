@@ -9,6 +9,7 @@ import threading
 import tkinter as tk
 import webbrowser
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from tkinter import messagebox
 
@@ -19,21 +20,122 @@ from worthline.browser_pages import BrowserPages
 TITLE = "Worthline · 启动器"
 
 
+@cache
+def build_id():
+    """The project names its binaries by input digest. Standalone editions may be renamed."""
+    if not getattr(sys, "frozen", False):
+        return "source"
+    exe = Path(sys.executable)
+    if len(exe.stem) == 64 and all(c in "0123456789abcdef" for c in exe.stem):
+        return exe.stem
+    with exe.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _event_exists(name, *, signal=False):
+    """Do not hold a handle while waiting. That would keep the old instance's event alive."""
+    import _winapi
+
+    try:
+        modify_state = 0x0002  # EVENT_MODIFY_STATE
+        event = _winapi.OpenEventW(modify_state if signal else _winapi.SYNCHRONIZE, False, name)
+    except FileNotFoundError:
+        return False
+    if event is None:
+        return False
+    try:
+        if signal:
+            _winapi.SetEvent(event)
+        return True
+    finally:
+        _winapi.CloseHandle(event)
+
+
+def wait_for_previous(name, marker):
+    """Keep the user's unsaved work open and start this build only after the other one exits."""
+    window = tk.Tk()
+    window.withdraw()
+    window.title(TITLE)
+    window.resizable(False, False)
+    if getattr(sys, "frozen", False):
+        window.iconbitmap(sys.executable)
+    body = tk.Frame(window, bg="white", padx=26, pady=23)
+    body.pack()
+    font = "Microsoft YaHei UI"
+    tk.Label(body, text="新版本已就绪", font=(font, 15, "bold"), bg="white", fg="#11213d").pack(
+        anchor="w"
+    )
+    tk.Label(
+        body,
+        text="另一个版本的 Worthline 仍在运行。\n请先保存修改，再在原窗口选择「退出程序」，\n或关闭所有 Worthline 标签页。退出后将自动打开新版。",
+        font=(font, 10),
+        bg="white",
+        fg="#405372",
+        justify="left",
+    ).pack(anchor="w", pady=(12, 18))
+    row = tk.Frame(body, bg="white")
+    row.pack(fill="x")
+    style = dict(font=(font, 10), relief="flat", cursor="hand2", padx=15, pady=7)
+    ready = False
+
+    def check():
+        nonlocal ready
+        if not _event_exists(name) or _event_exists(marker):
+            ready = True
+            window.destroy()
+        else:
+            window.after(350, check)
+
+    tk.Button(
+        row,
+        text="返回原窗口保存",
+        command=lambda: _event_exists(name, signal=True),
+        bg="#255ddd",
+        fg="white",
+        **style,
+    ).pack(side="left")
+    tk.Button(row, text="稍后再打开", command=window.destroy, bg="#edf3ff", fg="#24365a", **style).pack(
+        side="right"
+    )
+    window.eval("tk::PlaceWindow . center")
+    window.deiconify()
+    window.lift()
+    window.after(150, check)
+    window.mainloop()
+    return ready
+
+
 @contextmanager
 def launcher_instance(root):
-    """Signal the running window in this Windows session without probing any HTTP port."""
+    """Retain the original per-directory event for older builds. Reopen only a matching build."""
     import _winapi
 
     key = hashlib.sha256(os.fsencode(os.path.normcase(root.resolve()))).hexdigest()
-    event = _winapi.CreateEventW(0, False, False, "Local\\Worthline.Open." + key)
-    try:
-        if _winapi.GetLastError() == _winapi.ERROR_ALREADY_EXISTS:
-            _winapi.SetEvent(event)
+    name = "Local\\Worthline.Open." + key
+    marker = name + "." + build_id()
+    while True:
+        event = _winapi.CreateEventW(0, False, False, name)
+        try:
+            if _winapi.GetLastError() != _winapi.ERROR_ALREADY_EXISTS:
+                owner = _winapi.CreateEventW(0, False, False, marker)
+                try:
+
+                    def reopen(handle=event):
+                        return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_OBJECT_0
+
+                    yield reopen
+                finally:
+                    _winapi.CloseHandle(owner)
+                return
+            if _event_exists(marker):
+                _winapi.SetEvent(event)
+                yield None
+                return
+        finally:
+            _winapi.CloseHandle(event)
+        if not wait_for_previous(name, marker):
             yield None
-        else:
-            yield lambda: _winapi.WaitForSingleObject(event, 0) == _winapi.WAIT_OBJECT_0
-    finally:
-        _winapi.CloseHandle(event)
+            return
 
 
 @contextmanager
@@ -56,6 +158,7 @@ class Launcher:
         self.server = server
         # Only the desktop launcher offers a browser-side exit. The CLI keeps its own lifetime.
         server.config.app.state.exit_launcher = self.request_exit
+        server.config.app.state.build = build_id()[:8]
         self.pages = BrowserPages()
         server.config.app.state.pages = self.pages
         self.reopen = reopen

@@ -7,12 +7,14 @@ from . import markets
 from .common import ONE, check, day, num, string, today
 
 
-def latest(book, on):
+def latest(book, on, *, quotes=None):
     by_symbol = {}
     failed = {
         symbol for status in book.all("sync") if status["on"] == on for symbol in status.get("failed", [])
     }
-    for row in book.all("quote"):
+    if quotes is None:
+        quotes = book.all("quote")
+    for row in quotes:
         k = row["symbol"]
         if row["on"] > on or row["at"][:10] > on:
             continue

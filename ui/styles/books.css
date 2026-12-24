@@ -1,0 +1,249 @@
+dialog:has(.bookList) {
+  width: min(670px, calc(100% - 24px));
+}
+.bookList {
+  display: grid;
+  gap: 22px;
+  overflow-wrap: anywhere;
+}
+.bookRoot,
+.bookRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+.bookRoot {
+  background: linear-gradient(108deg, var(--soft), var(--tint));
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  padding: 17px 18px;
+}
+.bookRow {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  position: relative;
+}
+.bookMark {
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
+  background: var(--tint);
+}
+.bookRoot .bookMark {
+  width: 42px;
+  height: 42px;
+  color: white;
+  background: var(--primary);
+  box-shadow: 0 3px 9px #1744ab29;
+}
+.bookIdentity > div,
+.bookActions,
+.bookFooter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bookIdentity > div {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.bookIdentity b {
+  font-size: 16px;
+}
+.bookRoot b {
+  font-size: 19px;
+}
+.bookIdentity small,
+.bookChoice small,
+.bookFooter small,
+.bookBranches p {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.bookIdentity summary {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  gap: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.bookIdentity summary:hover {
+  color: var(--accent);
+}
+.bookIdentity details[open] summary svg {
+  transform: rotate(90deg);
+}
+.bookIdentity ul {
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  margin: 6px 0 0;
+  max-height: 215px;
+  overflow: auto;
+}
+.bookIdentity li {
+  border-top: 1px solid var(--line);
+  padding: 5px 0;
+}
+.bookIdentity li small {
+  font-size: 12px;
+}
+.bookRow:has(details[open]) {
+  align-items: start;
+}
+.bookActions .link,
+.bookSwitch {
+  font-size: 13px;
+  min-height: 34px;
+}
+.bookActions .icon {
+  width: 32px;
+  height: 32px;
+}
+.bookSwitch {
+  border-left: 1px solid var(--border);
+  padding-left: 16px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.bookSwitch > span {
+  position: relative;
+  display: inline-block;
+  border-radius: 20px;
+  width: 32px;
+  height: 19px;
+  background: var(--placeholder);
+}
+.bookSwitch > span::before {
+  content: '';
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  top: 3px;
+  left: 3px;
+  border-radius: 50%;
+  background: white;
+}
+.bookSwitch[aria-checked='true'] {
+  color: var(--accent-ink);
+}
+.bookSwitch[aria-checked='true'] > span {
+  background: var(--primary);
+}
+.bookSwitch[aria-checked='true'] > span::before {
+  left: 16px;
+}
+.bookBranches {
+  --stem: 39px;
+  --arm: 23px;
+  padding-left: calc(var(--stem) + var(--arm));
+}
+.bookBranches p {
+  padding: 14px 0 4px;
+}
+.bookBranches .bookRow {
+  margin-top: 12px;
+}
+.bookBranches .bookRow::before,
+.bookBranches .bookRow:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(-1px - var(--arm));
+  top: -13px;
+  bottom: 50%;
+  width: var(--arm);
+  border: solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-width: 0 0 2px 2px;
+  border-bottom-left-radius: 10px;
+}
+.bookBranches .bookRow:not(:last-child)::after {
+  bottom: -1px;
+  border-width: 0 0 0 2px;
+  border-radius: 0;
+}
+.bookBranches .bookRow:has(details[open])::before {
+  bottom: auto;
+  height: 46px;
+}
+.separateBooks {
+  display: grid;
+  gap: 10px;
+}
+.separateBooks h3 {
+  font-size: 14px;
+  color: var(--sub);
+}
+.separateBooks .bookMark {
+  color: var(--muted);
+  background: var(--panel-active);
+}
+.bookFooter {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  gap: 22px;
+}
+.bookChoice {
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--panel-faint);
+  overflow-wrap: anywhere;
+}
+.bookChoice:has(:checked) {
+  background: var(--tint);
+}
+.bookChoice small {
+  margin-top: 5px;
+}
+@media (max-width: 610px) {
+  .bookRoot,
+  .bookRow {
+    gap: 6px 10px;
+    padding: 12px;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .bookRoot .bookMark {
+    width: 36px;
+    height: 36px;
+  }
+  .bookBranches {
+    --stem: 16px;
+    --arm: 12px;
+  }
+  .bookBranches .bookRow::before,
+  .bookBranches .bookRow:has(details[open])::before {
+    bottom: auto;
+    height: 39px;
+  }
+  .bookRow .bookMark {
+    display: none;
+  }
+  .bookRow .bookIdentity,
+  .bookRoot .bookActions {
+    grid-column: 1 / -1;
+  }
+  .bookRoot .bookActions,
+  .bookSwitch {
+    justify-self: end;
+  }
+  .bookSwitch {
+    border: 0;
+    padding-left: 0;
+  }
+  .bookActions {
+    gap: 5px;
+  }
+  .bookFooter {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+}

@@ -32,9 +32,6 @@
   max-width: 100%;
   width: auto;
 }
-.insightPage .split {
-  align-items: start;
-}
 .insightPage .panelHead + .small {
   margin-top: 0;
 }
@@ -116,6 +113,25 @@
 .assetTree > p {
   margin: 10px 0;
 }
+.treeTools {
+  gap: 4px;
+  margin-block: 0 10px;
+}
+.treeTools .icon {
+  width: 34px;
+  height: 34px;
+  background: var(--panel-faint);
+  border: 1px solid var(--border);
+  color: var(--sub);
+}
+.treeTools .icon[aria-expanded='true'],
+.treeTools .icon:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--accent);
+}
+.treeTools .check {
+  margin-left: 10px;
+}
 .treeToggle {
   width: 100%;
   display: grid;
@@ -149,14 +165,36 @@
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(115px, 1fr) auto minmax(0, 1.1fr) repeat(2, minmax(0, 0.94fr));
   align-items: center;
   gap: 10px;
 }
-.treeLeaf > span:last-child,
+.treeReference,
 .treeAmount.textBtn {
   text-align: right;
   display: block;
+}
+.treeReference {
+  min-width: 0;
+  padding: 1px 0 1px 12px;
+  border-left: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--type-control);
+}
+.treeReference > time {
+  color: var(--muted);
+  font-size: var(--type-small);
+  display: block;
+}
+.treeReference > span {
+  font-weight: 600;
+}
+.treeReference > small {
+  font-size: 12px;
+}
+.treeReference em {
+  color: var(--warning);
+  font-style: normal;
 }
 .treeAmount.textBtn {
   color: var(--accent);
@@ -167,11 +205,20 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-@media (max-width: 820px) {
+@media (max-width: 900px) {
   .treeLeaf {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
   }
-  .treeLeaf > span:last-child,
+  .treeLeaf > span {
+    justify-self: end;
+  }
+  .treeReference {
+    text-align: left;
+    padding: 6px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
   .treeAmount.textBtn {
     grid-column: 1/-1;
     text-align: left;
@@ -224,30 +271,43 @@
   margin: 12px 0;
 }
 
-/* First use and unlock */
+/* Sign in, first use and local account upgrade */
 .welcome {
   display: grid;
-  grid-template-columns: minmax(0, 48%) minmax(0, 1fr);
-  background: var(--surface);
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 100dvh;
+  padding: clamp(18px, 4vw, 56px);
+  background: radial-gradient(ellipse at 25% 20%, var(--soft), transparent 65%), var(--canvas);
+}
+.welcomeCard {
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 44% minmax(0, 1fr);
+  width: min(100%, 1016px);
+  min-height: clamp(550px, 76dvh, 654px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow:
+    0 24px 72px #112c5c12,
+    0 4px 14px #112c5c08;
 }
 .intro {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: linear-gradient(155deg, #080f1e 6%, #132c61 61%, #225fde);
-  color: white;
-  display: flex;
-  flex-direction: column;
-  padding: clamp(40px, 5vw, 88px);
+  padding: clamp(28px, 3.5vw, 48px);
+  background: #132c61;
 }
 .intro .brand {
-  font-size: 26px;
-  gap: 12px;
+  font-size: 25px;
+  gap: 11px;
 }
 .intro .brandMark {
-  height: 39px;
-  width: 39px;
+  width: 37px;
+  height: 37px;
 }
 .horizon {
   position: absolute;
@@ -261,94 +321,201 @@
   display: grid;
   place-items: center;
   grid-template-columns: minmax(0, 1fr);
-  padding: 48px 28px;
+  padding: clamp(26px, 5dvh, 48px) clamp(32px, 5vw, 72px);
 }
 .accessInner {
-  width: min(100%, 360px);
+  width: min(100%, 364px);
 }
 .accessTitle {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 28px;
+  margin-bottom: 26px;
 }
-.accessTitle .link {
-  font-size: 14px;
-  min-height: 36px;
+.accessTitle h1 {
+  font-size: 28px;
 }
-.accessInner h2 {
-  font-size: var(--type-title);
-  margin: 0;
+.accessTitle p {
+  font-size: var(--type-control);
+  margin-top: 7px;
 }
-.accountUpgrade {
-  font-size: 13px;
-  color: var(--muted);
-  margin-top: -12px;
-}
-.accessInner .field {
-  margin-top: 17px;
-}
-.access form > .btn {
-  margin-top: 24px;
+.access form {
+  display: grid;
+  gap: 17px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .accessInner .field input,
 .access form .btn {
   border-radius: 10px;
   height: 48px;
 }
-.exitApp {
-  color: var(--muted);
-  min-height: 36px;
-  font-size: 13px;
+.accessInner .field input {
+  padding-inline: 14px;
+  font-size: 15px;
 }
-.exitApp:hover {
-  color: var(--red);
-}
-.accessBottom .link {
-  min-height: 36px;
-}
-.accessInner .field > span {
+.accessInner .field > :is(label, span) {
+  font-size: var(--type-control);
   color: var(--sub);
   font-weight: 600;
 }
-.access form > small {
-  margin-top: 10px;
+.passwordField {
+  position: relative;
+}
+.accessInner .passwordField input {
+  padding-right: 46px;
+}
+.passwordField input::-ms-reveal {
+  display: none;
+}
+.passwordField .icon {
   color: var(--muted);
-  display: block;
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 36px;
+  height: 36px;
+}
+.access form > small {
   font-size: 12px;
 }
-
+.access form .btn {
+  margin-top: 6px;
+}
+.accessSwitch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.accessSwitch .link {
+  min-height: 38px;
+  font-size: inherit;
+}
 .accessBottom {
   margin-top: 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
   justify-content: space-between;
   color: var(--muted);
   font-size: 12px;
   flex-wrap: wrap;
 }
-
-@media (max-height: 760px) {
+.accessBottom button {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 36px;
+  gap: 7px;
+}
+.accessBottom .link:hover {
+  color: var(--accent);
+}
+.exitApp:hover {
+  color: var(--red);
+}
+@media (max-width: 700px) {
+  .welcomeCard {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 440px);
+    min-height: 0;
+    border-radius: 18px;
+  }
+  .intro {
+    display: flex;
+    align-items: center;
+    height: clamp(72px, 14dvh, 124px);
+    padding: 0 clamp(20px, 6vw, 36px);
+  }
+  .intro::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(90deg, #081b3cc9, transparent 70%);
+  }
+  .intro .horizon {
+    height: 145%;
+    top: -7%;
+  }
+  .intro .brand {
+    font-size: 21px;
+    gap: 8px;
+  }
+  .intro .brandMark {
+    width: 31px;
+    height: 31px;
+  }
   .access {
-    padding-block: 24px;
+    padding: 28px clamp(20px, 6vw, 36px) 18px;
   }
-  .accessTitle {
-    margin-bottom: 20px;
-  }
-  .accessInner .field {
-    margin-top: 12px;
-  }
-  .access form > .btn,
-  .accessBottom {
-    margin-top: 16px;
+  .accessTitle h1 {
+    font-size: 24px;
   }
 }
-@media (max-width: 680px) {
-  .accessInner,
-  .access {
-    min-width: 0;
+@media (max-width: 480px) {
+  .welcome {
+    padding: 12px;
   }
-  .welcome .access .mobileBrand {
-    margin-bottom: 24px;
+}
+@media (max-height: 760px) {
+  .welcome {
+    padding-block: 12px;
+  }
+  .accessTitle {
+    margin-bottom: 15px;
+  }
+  .access form {
+    gap: 12px;
+  }
+  .accessBottom {
+    margin-top: 10px;
+    padding-top: 7px;
+  }
+  .accessSwitch {
+    margin-top: 5px;
+  }
+}
+@media (max-height: 660px) {
+  .welcomeCard {
+    min-height: 0;
+  }
+  .intro {
+    padding-block: 12px;
+  }
+  .access {
+    padding-block: 16px 10px;
+  }
+  .access form {
+    gap: 9px;
+  }
+  .accessInner .field {
+    gap: 3px;
+  }
+  .accessInner .field input,
+  .access form .btn {
+    height: 42px;
+  }
+  .passwordField .icon {
+    bottom: 3px;
+  }
+  .access form .btn,
+  .accessSwitch {
+    margin-top: 2px;
+  }
+}
+@media (max-width: 700px) and (max-height: 630px) {
+  .intro {
+    height: 60px;
+  }
+  .access {
+    padding-block: 12px 6px;
+  }
+  .accessTitle {
+    margin-bottom: 10px;
+  }
+  .accessTitle p {
+    margin-top: 3px;
+    font-size: 13px;
   }
 }
 /* Overview and shared balances */
@@ -566,6 +733,10 @@ select.smallSelect {
   gap: 9px;
   margin-block: auto 0;
   font-size: 13px;
+  min-width: 0;
+  max-height: 232px;
+  overflow: auto;
+  scrollbar-width: thin;
 }
 .legend > div {
   display: grid;
@@ -598,7 +769,7 @@ select.smallSelect {
 }
 .paymentRow {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr) minmax(0, 1.45fr) minmax(0, 1.55fr) 92px;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr) minmax(0, 1.45fr) minmax(0, 1.55fr) 158px;
   align-items: center;
   gap: 16px;
   padding: 14px;
@@ -632,6 +803,24 @@ select.smallSelect {
 }
 .paymentBalance small {
   display: none;
+}
+.planActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.planActions .link {
+  font-size: var(--type-caption);
+  white-space: nowrap;
+  padding-block: 5px;
+}
+.planSummary {
+  flex-wrap: wrap;
+}
+.planSummary small {
+  display: block;
 }
 .otherPlans {
   margin-top: 12px;
@@ -673,6 +862,14 @@ select.smallSelect {
   }
   .paymentRow .paymentAction {
     text-align: left;
+  }
+  .paymentAction:has(.planActions) {
+    grid-column: 1/-1;
+    grid-row: 4;
+  }
+  .paymentAction .planActions {
+    justify-content: flex-start;
+    gap: 8px 20px;
   }
   .otherPlans {
     padding-inline: 0;
@@ -830,29 +1027,9 @@ select.smallSelect {
 .extraMetrics {
   overflow-wrap: anywhere;
 }
-.bookActions,
 .categoryLinks {
   display: flex;
   align-items: center;
-  gap: 14px;
-}
-.bookActions {
-  flex: none;
-}
-.bookRow .grow small {
-  line-height: 1.55;
-}
-.bookList h3 {
-  color: var(--muted);
-  font-size: 13px;
-}
-.bookList .stageBox {
-  margin-top: 0;
-}
-.bookList .stageBox .bookRow {
-  padding-bottom: 0;
-}
-.categoryLinks {
   gap: 5px 8px;
   flex-wrap: wrap;
   margin-bottom: 5px;
@@ -870,16 +1047,6 @@ select.smallSelect {
 }
 .categoryLink:is(:hover, :focus-visible) {
   box-shadow: inset 0 0 0 1px currentColor;
-}
-@media (max-width: 440px) {
-  .bookActions {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
-  }
-  .bookActions .link {
-    min-height: 24px;
-  }
 }
 .specialPanel > .panelHead {
   flex-wrap: wrap;
@@ -1429,7 +1596,7 @@ select.smallSelect {
   .monthLine {
     padding-block: 9px;
   }
-  .monthlyPage > .panel:first-child {
+  .monthlyPage [data-module='month'] .panel {
     padding-block: 14px;
     gap: 9px;
   }
@@ -1455,6 +1622,12 @@ select.smallSelect {
 }
 .monthPreview .pair > div {
   max-width: 65%;
+  flex-shrink: 0;
+}
+.historyScope small > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 @container (max-width: 715px) {
   .monthLine {

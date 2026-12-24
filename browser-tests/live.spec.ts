@@ -2,14 +2,11 @@
  * Explicit opt-in, isolated vault. Uses only fixed public symbols.
  * Never send a user's book to a provider. WL_E2E_LIVE=1 npm run e2e.
  */
-import { openPage } from './navigation'
+import { openPage, request } from './navigation'
 import { test, expect } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import type { State, Quote } from '../ui/types'
-test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart', async ({
-  page,
-  request,
-}) => {
+test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart', async ({ page }) => {
   test.setTimeout(185000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -21,15 +18,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await page.getByPlaceholder('再输入一次').fill(pw)
   await page.getByRole('button', { name: '创建并进入' }).click()
   await expect(page.locator('h1')).toHaveText('总览')
-  const headers = async () => ({
-    'X-Worthline': 'local',
-    Authorization: 'Bearer ' + (await page.evaluate(() => sessionStorage.getItem('worthline.session'))),
-  })
-  async function state(): Promise<State> {
-    const r = await request.get('/api/state', { headers: await headers() })
-    expect(r.status()).toBe(200)
-    return r.json()
-  }
+  const state = () => request<State>(page, 'state')
   const list = [
     'USD',
     'HKD',
@@ -79,8 +68,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await page.locator('.priceHistory summary').click()
   await page.getByLabel('历史行情日期').fill(day)
   await page.getByRole('button', { name: '补取这一天' }).click()
-  const hist = async (): Promise<Record<string, Quote>> =>
-    (await request.get('/api/prices?on=' + day, { headers: await headers() })).json()
+  const hist = () => request<Record<string, Quote>>(page, 'prices?on=' + day)
   await expect
     .poll(async () => Object.keys(await hist()).length, { timeout: 49000, intervals: [1500, 2500, 5000] })
     .toBe(15)
@@ -111,7 +99,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await page.getByRole('button', { name: '确认锁定' }).click()
   await page.getByLabel('用户名', { exact: true }).fill(username)
   await page.getByPlaceholder('请输入密码').fill(pw)
-  await page.getByRole('button', { name: '解锁账本' }).click()
+  await page.getByRole('button', { name: '登录' }).click()
   await expect(page.locator('.quickPrices')).toBeVisible()
   expect(Object.keys((await state()).current.prices).length).toBe(15)
   expect((await state()).settings.auto).toBeFalsy()

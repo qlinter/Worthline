@@ -24,6 +24,53 @@ def test_double_click_signals_only_the_same_directory(tmp_path):
         assert not restarted()
 
 
+def test_different_build_waits_without_reopening_or_discarding_work(tmp_path, monkeypatch):
+    cancel = Mock(return_value=False)
+    monkeypatch.setattr(launcher, "wait_for_previous", cancel)
+    with launcher.launcher_instance(tmp_path) as previous:
+        monkeypatch.setattr(launcher, "build_id", lambda: "updated")
+        with launcher.launcher_instance(tmp_path) as pending:
+            assert pending is None
+        cancel.assert_called_once()
+        name, marker = cancel.call_args.args
+        assert not previous()
+        assert launcher._event_exists(name) and not launcher._event_exists(marker)
+        assert launcher._event_exists(name, signal=True)
+        assert previous()
+    assert not launcher._event_exists(name)
+    assert not launcher._event_exists(name, signal=True)
+
+
+def test_legacy_window_can_close_before_new_build_opens(tmp_path, monkeypatch):
+    import _winapi
+    import hashlib
+    import os
+
+    key = hashlib.sha256(os.fsencode(os.path.normcase(tmp_path.resolve()))).hexdigest()
+    root_event = "Local\\Worthline.Open." + key
+    legacy = _winapi.CreateEventW(0, False, False, root_event)
+
+    def finish(name, marker):
+        nonlocal legacy
+        assert name == root_event
+        assert _winapi.WaitForSingleObject(legacy, 0) == _winapi.WAIT_TIMEOUT
+        _winapi.CloseHandle(legacy)
+        legacy = None
+        assert not launcher._event_exists(name)
+        return True
+
+    monkeypatch.setattr(launcher, "wait_for_previous", finish)
+    try:
+        with launcher.launcher_instance(tmp_path) as updated:
+            assert updated and not updated()
+            with launcher.launcher_instance(tmp_path) as duplicate:
+                assert duplicate is None
+            assert updated()
+    finally:
+        if legacy is not None:
+            _winapi.CloseHandle(legacy)
+
+
 def test_busy_port_stays_local_and_is_released():
     with launcher.local_socket(0) as busy:
         busy.listen()

@@ -17,6 +17,7 @@ import {
   isCoin,
   debts,
   cash,
+  signedCash,
   qty,
   UnitAmount,
   quoted,
@@ -25,6 +26,7 @@ import {
 import type { Scope, Entry, Evidence, Line, Position } from './types'
 import { useResource } from './useResource'
 import { Metrics } from './Overview'
+import { Module, PageLayout } from './PageLayout'
 import { AccountTree } from './AccountTree'
 import { categoryKey, linkedSpecials, optionLabels } from './accountFields'
 import { AccountEvidence } from './Evidence'
@@ -83,172 +85,180 @@ export function Accounts() {
   useEffect(() => setPage(0), [query, tab, cat, unit, sort, v.scope, setPage])
   const closed = state.positions.filter((p) => p.closed && inScope(p, v.scope, state.members))
   return (
-    <div className="stack">
-      <Metrics view={v} />
-      <Panel
-        className="accountList"
-        title={'账户明细 · ' + list.length}
-        action={<Tabs items={{ list: '账户列表', tree: '树状视图' }} value={layout} onChange={mode} />}
-      >
-        <div className="filters">
-          <Tabs items={{ all: '全部', asset: '资产', debt: '负债' }} value={tab} onChange={setTab} />
-          <div className="search">
-            <Search size={16} />
-            <input
-              aria-label="查找账户"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-              placeholder="账户、机构、分类或专项"
-            />
-          </div>
-          <Select
-            name="分类筛选"
-            values={{
-              '': '全部分类',
-              ...optionLabels(state.categoryOptions),
-            }}
-            value={cat}
-            onChange={filter}
-          />
-          <Select
-            name="单位筛选"
-            values={{ '': '全部单位', ...Object.fromEntries(state.units.map((s) => [s, s])) }}
-            value={unit}
-            onChange={currency}
-          />
-          {layout === 'list' && (
+    <PageLayout page="accounts">
+      <Module id="metrics" label="资产概览">
+        <Metrics view={v} />
+      </Module>
+      <Module id="accounts" label="账户明细">
+        <Panel
+          className="accountList"
+          title={'账户明细 · ' + list.length}
+          action={<Tabs items={{ list: '账户列表', tree: '树状视图' }} value={layout} onChange={mode} />}
+        >
+          <div className="filters">
+            <Tabs items={{ all: '全部', asset: '资产', debt: '负债' }} value={tab} onChange={setTab} />
+            <div className="search">
+              <Search size={16} />
+              <input
+                aria-label="查找账户"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+                placeholder="账户、机构、分类或专项"
+              />
+            </div>
             <Select
-              name="排序"
-              values={{ value: '金额从高到低', time: '最久未核优先', name: '按账户名称' }}
-              value={sort}
-              onChange={order}
+              name="分类筛选"
+              values={{
+                '': '全部分类',
+                ...optionLabels(state.categoryOptions),
+              }}
+              value={cat}
+              onChange={filter}
+            />
+            <Select
+              name="单位筛选"
+              values={{ '': '全部单位', ...Object.fromEntries(state.units.map((s) => [s, s])) }}
+              value={unit}
+              onChange={currency}
+            />
+            {layout === 'list' && (
+              <Select
+                name="排序"
+                values={{ value: '金额从高到低', time: '最久未核优先', name: '按账户名称' }}
+                value={sort}
+                onChange={order}
+              />
+            )}
+          </div>
+          {layout === 'tree' ? (
+            <AccountTree key={v.scope} list={list} />
+          ) : list.length ? (
+            <div className="tableScroll accountTable">
+              <table>
+                <thead>
+                  <tr>
+                    <th>账户 / 机构</th>
+                    <th>分类</th>
+                    <th className="num">原币余额 / 数量</th>
+                    <th className="num">折合人民币</th>
+                    <th className="date">核对日</th>
+                    <th className="status">状态</th>
+                    <th className="num">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((p) => (
+                    <tr
+                      className="click"
+                      key={p.id}
+                      onClick={() => !p.transit && open({ type: 'detail', id: p.id })}
+                    >
+                      <td>
+                        {p.transit ? <b>{p.name}</b> : <button className="textBtn">{p.name}</button>}
+                        <small>
+                          {[
+                            v.scope === 'family' || p.book !== v.scope ? state.bookNames[p.book] : '',
+                            p.institution,
+                            p.region,
+                            p.useLabel || (p.use === '自由' ? '' : p.use),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </small>
+                      </td>
+                      <td>
+                        {p.transit ? (
+                          <Tag>{p.categoryLabel || p.category}</Tag>
+                        ) : (
+                          <button
+                            className={'tag categoryLink' + (p.sign === -1 ? ' warn' : '')}
+                            aria-label={'管理' + p.name + '的分类'}
+                            title={'管理分类 · ' + (p.categoryLabel || p.category)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              open({ type: 'categories', selected: categoryKey(p) })
+                            }}
+                          >
+                            {p.categoryLabel || p.category}
+                          </button>
+                        )}
+                        {+p.share > 0 && (
+                          <small>
+                            {state.bookNames.edu} {p.share}%
+                          </small>
+                        )}
+                      </td>
+                      <td className="num">
+                        <UnitAmount value={p.value} unit={p.unit} />
+                      </td>
+                      <td className={'num ' + (p.sign === -1 ? 'negative' : '')}>
+                        <b>{p.cny === null ? '未覆盖' : signedCash(p)}</b>
+                      </td>
+                      <td className="date">
+                        <time>{p.checked}</time>
+                      </td>
+                      <td className="status">
+                        {p.transit ? (
+                          <Tag>在途</Tag>
+                        ) : p.missing.length ? (
+                          <Tag kind="warn">缺价</Tag>
+                        ) : p.stale.length ? (
+                          <Tag kind="warn">报价延迟</Tag>
+                        ) : p.base !== p.actual ? (
+                          <Tag>推算</Tag>
+                        ) : (
+                          <Tag kind="ok">已记录</Tag>
+                        )}
+                      </td>
+                      <td className="num">
+                        {!p.transit && (
+                          <button
+                            type="button"
+                            className="link"
+                            aria-label={'编辑 ' + p.name}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              open({ type: 'position', id: p.id })
+                            }}
+                          >
+                            编辑
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty
+              title={v.count ? '没有匹配的记录' : '这里将显示你的账户'}
+              action={
+                !v.count && (
+                  <button className="btn" onClick={() => open({ type: 'position' })}>
+                    录入第一项
+                  </button>
+                )
+              }
             />
           )}
-        </div>
-        {layout === 'tree' ? (
-          <AccountTree key={v.scope} list={list} />
-        ) : list.length ? (
-          <div className="tableScroll accountTable">
-            <table>
-              <thead>
-                <tr>
-                  <th>账户 / 机构</th>
-                  <th>分类</th>
-                  <th className="num">原币余额 / 数量</th>
-                  <th className="num">折合人民币</th>
-                  <th className="date">核对日</th>
-                  <th className="status">状态</th>
-                  <th className="num">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((p) => (
-                  <tr
-                    className="click"
-                    key={p.id}
-                    onClick={() => !p.transit && open({ type: 'detail', id: p.id })}
-                  >
-                    <td>
-                      {p.transit ? <b>{p.name}</b> : <button className="textBtn">{p.name}</button>}
-                      <small>
-                        {[
-                          v.scope === 'family' || p.book !== v.scope ? state.bookNames[p.book] : '',
-                          p.institution,
-                          p.region,
-                          p.useLabel || (p.use === '自由' ? '' : p.use),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </small>
-                    </td>
-                    <td>
-                      {p.transit ? (
-                        <Tag>{p.categoryLabel || p.category}</Tag>
-                      ) : (
-                        <button
-                          className={'tag categoryLink' + (p.sign === -1 ? ' warn' : '')}
-                          aria-label={'管理' + p.name + '的分类'}
-                          title={'管理分类 · ' + (p.categoryLabel || p.category)}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            open({ type: 'categories', selected: categoryKey(p) })
-                          }}
-                        >
-                          {p.categoryLabel || p.category}
-                        </button>
-                      )}
-                      {+p.share > 0 && (
-                        <small>
-                          {state.bookNames.edu} {p.share}%
-                        </small>
-                      )}
-                    </td>
-                    <td className="num">
-                      <UnitAmount value={p.value} unit={p.unit} />
-                    </td>
-                    <td className={'num ' + (p.sign === -1 ? 'negative' : '')}>
-                      <b>{p.cny === null ? '未覆盖' : cash(p.sign * Number(p.cny))}</b>
-                    </td>
-                    <td className="date">
-                      <time>{p.checked}</time>
-                    </td>
-                    <td className="status">
-                      {p.transit ? (
-                        <Tag>在途</Tag>
-                      ) : p.missing.length ? (
-                        <Tag kind="warn">缺价</Tag>
-                      ) : p.stale.length ? (
-                        <Tag kind="warn">报价延迟</Tag>
-                      ) : p.base !== p.actual ? (
-                        <Tag>推算</Tag>
-                      ) : (
-                        <Tag kind="ok">已记录</Tag>
-                      )}
-                    </td>
-                    <td className="num">
-                      {!p.transit && (
-                        <button
-                          type="button"
-                          className="link"
-                          aria-label={'编辑 ' + p.name}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            open({ type: 'position', id: p.id })
-                          }}
-                        >
-                          编辑
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty
-            title={v.count ? '没有匹配的记录' : '这里将显示你的账户'}
-            action={
-              !v.count && (
-                <button className="btn" onClick={() => open({ type: 'position' })}>
-                  录入第一项
-                </button>
-              )
-            }
-          />
-        )}
-        {layout === 'list' && controls}
-        {!!closed.length && (
-          <details>
-            <summary>已关闭的账户 · {closed.length}</summary>
-            {closed.map((p) => (
-              <ClosedAccount key={p.id} account={p} />
-            ))}
-          </details>
-        )}
-      </Panel>
-      {!!state.legacyEvents.length && <LegacyEvents key={v.scope} />}
-    </div>
+          {layout === 'list' && controls}
+          {!!closed.length && (
+            <details>
+              <summary>已关闭的账户 · {closed.length}</summary>
+              {closed.map((p) => (
+                <ClosedAccount key={p.id} account={p} />
+              ))}
+            </details>
+          )}
+        </Panel>
+      </Module>
+      {!!state.legacyEvents.length && (
+        <Module id="events" label="旧版流水">
+          <LegacyEvents key={v.scope} />
+        </Module>
+      )}
+    </PageLayout>
   )
 }
 function ClosedAccount({ account }: { account: Position }) {
@@ -275,7 +285,7 @@ function ClosedAccount({ account }: { account: Position }) {
           >
             <Note warn>
               确认删除「{state.bookNames[account.book]} · {name}
-              」？删除后无法撤销，历史核对、凭证和已确认报表仍会保留。
+              」？删除后无法撤销，历史核对、凭证和已确认报表仍会保留。凭证可在「数据管理 → 历史凭证」另存。
             </Note>
             {task.alert}
             <Actions label="确认删除" cancel={() => ask(false)} disabled={task.pending} />

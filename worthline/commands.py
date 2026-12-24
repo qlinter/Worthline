@@ -33,9 +33,18 @@ class Action:
 
 
 def save_position(book, data):
+    before = book.require("position", data["id"]) if data.get("id") else None
     pos = ledger.position(book, data)
-    ledger.validate_balances(book, [today(), data.get("on") or today()])
-    reports.refresh_estimates(book, pos["start"])
+    has_balance = data.get("value") not in (None, "")
+    # Daily estimates store net, account count and check count. Labels, cash
+    # availability and notes do not affect them. An edit cannot flip asset/debt.
+    revalue = before is None or any(before[k] != pos[k] for k in ("book", "unit", "share"))
+    if revalue or has_balance:
+        ledger.validate_balances(book, [today(), data.get("on") or today()])
+    if revalue:
+        reports.refresh_estimates(book, pos["start"])
+    elif has_balance:
+        reports.refresh_estimates(book, data["on"], position=pos["id"])
     return {"id": pos["id"]}
 
 
@@ -94,7 +103,6 @@ class BookCommands:
         self.actions = {
             "book": Action("管理账本与合并范围", save_book, reply=True),
             "analysis": Action("设置估值对照和检查阈值", insights.configure),
-            "tree": Action("保存账户树视图", insights.save_tree),
             "rename_rule": Action("修改计算规则名称", ledger.rename_rule),
             "position": Action("维护账户", save_position, reply=True, refresh=True),
             "remove_closed": Action(

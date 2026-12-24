@@ -19,6 +19,45 @@ def inspect(book, on=FEB, scope="family"):
     return I.overview(book, L.valuation(book, on, scope))
 
 
+@pytest.mark.parametrize(
+    "on,expected",
+    [
+        ("2025-02-01", "2024-02-29"),
+        ("2024-02-29", "2023-02-28"),
+        ("2025-01-07", "2024-01-31"),
+        ("2025-12-24", "2024-12-31"),
+    ],
+)
+def test_last_year_date_is_end_of_same_calendar_month(on, expected):
+    assert I.last_year_end(on) == expected
+
+
+def test_tree_year_uses_scoped_dated_balances_quotes_and_zero(book, vault):
+    with vault.change():
+        before = "2024-02-29"
+        bank = add(book, "活期", on=before, share=25)
+        foreign = add(book, "外币", unit="USD", on=before, value=10)
+        unpriced = add(book, "未报价", unit="HKD", on=before)
+        zero = add(book, "原为零", on=before, value=0)
+        recent = add(book, "晚一天", on="2024-03-01")
+        L.observe(book, bank, "2024-03-01", 150)
+        L.observe(book, zero, JAN, 22)
+        pricing.set_override(book, dict(on=before, symbol="USD", price="7.0005", reason="模拟"))
+        pricing.set_override(book, dict(on=FEB, symbol="USD", price="7.10", reason="模拟"))
+    revision = book.rev
+    annual = I.tree_year(book, "main", FEB)
+    assert annual["on"] == before
+    rows = annual["rows"]
+    assert rows[bank["id"]]["delta"] == "50.00"
+    assert rows[foreign["id"]]["beforeCny"] == "70.005"
+    assert rows[foreign["id"]]["delta"] == "0.99"
+    assert rows[unpriced["id"]]["beforeCny"] is rows[unpriced["id"]]["delta"] is None
+    assert rows[zero["id"]]["before"] == "0" and rows[zero["id"]]["delta"] == "22.00"
+    assert recent["id"] not in rows
+    assert I.tree_year(book, "edu", FEB)["rows"][bank["id"]]["delta"] == "12.50"
+    assert book.rev == revision
+
+
 def test_pension_deposits_and_total_default_classification():
     def field(c):
         return M.default_fields(M.MAIN, c, "CNY", "原币余额")
@@ -50,8 +89,8 @@ def test_windows_do_not_mix_stores_credit_or_reserved_cash(book, vault):
         add(book, "负债", "信用卡", due=FEB)
     data = inspect(book)
     assert data["available"] == {"30": "125.00", "90": "325.00"}
-    assert data["layers"]["受限或在途"] == "200.00"
-    assert data["layers"]["非流动资产"] == "100.00"
+    layers = {r["name"]: r["amount"] for r in data["groups"]["流动性"]}
+    assert layers["受限或在途"] == "200.00" and layers["非流动资产"] == "100.00"
     assert inspect(book, scope="edu")["available"]["90"] == "0.00"
     assert next(g for g in data["groups"]["资金限制"] if g["name"] == "教育基金")["amount"] == "175.00"
     assert {a["name"] for a in data["checks"] if a["kind"] == "到期"} == {
@@ -119,13 +158,12 @@ def test_checks_and_tree_do_not_change_account_data(book, vault):
         add(book, "存款", "定存")
         add(book, "测试", "数字资产", 1, "BTC")
         add(book, "Time deposit")
-        I.save_tree(book, dict(scope="main", order=[a["id"]], expanded=["银行"], hideZero=True))
+        book.put("tree", dict(order=[a["id"]], expanded=["银行"], hideZero=True), key="main")
     data = inspect(book, "2025-04-30")
     assert {"流动性", "单位", "核对", "查重", "行情", "到期"} <= {r["kind"] for r in data["checks"]}
     assert data["tree"]["order"] == []
-    assert inspect(book, scope="main")["tree"]["order"] == [a["id"]]
-    with pytest.raises(Issue):
-        I.save_tree(book, dict(scope="main", order=["missing"], expanded=[]))
+    assert inspect(book, scope="main")["tree"] == {"order": [a["id"]]}
+    assert book.require("tree", "main")["hideZero"]
 
 
 def test_grouping_total_and_digital_mode_guard(book, vault):
@@ -360,7 +398,7 @@ def test_existing_assets_can_switch_every_rule_without_repricing(book, category)
         assert all(updated[k] == pos[k] for k in special)
         view = L.valuation(book, FEB, "family")
         assert view["net"] == "280.00" and view["cash"] == f"{cash}.00"
-        assert I.availability(view)["available"] == {"30": f"{near}.00", "90": f"{far}.00"}
+        assert I.availability(view) == {"30": f"{near}.00", "90": f"{far}.00"}
         assert reports.liquidity(view, [])["end"] == f"{forecast}.00"
         assert L.valuation(book, FEB, "edu")["net"] == "70.00"
         assert book.all("observation") == observations
@@ -373,7 +411,7 @@ def test_missing_crypto_price_never_creates_cash(book):
     L.position(book, dict(id=pos["id"], calcRule="活期"))
     view = L.valuation(book, FEB)
     assert view["missing"] and view["cash"] == "0.00"
-    assert I.availability(view)["available"] == {"30": "0.00", "90": "0.00"}
+    assert I.availability(view) == {"30": "0.00", "90": "0.00"}
 
 
 @pytest.mark.parametrize("category", L.DEBT)

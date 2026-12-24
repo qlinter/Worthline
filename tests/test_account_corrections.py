@@ -58,6 +58,44 @@ def test_only_closed_accounts_can_be_removed_and_history_survives(tmp_path):
             evidence.verify(restored.ledger)
 
 
+def test_rename_skips_revaluation_and_combined_edits_limit_the_range(book, monkeypatch):
+    first, middle, last = "2024-01-01", "2024-01-02", "2024-01-03"
+    pid = account(book, on=first, value=100)["id"]
+    ledger.record_balance(book, dict(id=pid, on=last, value=300))
+    snapshot = reports.freeze(book, dict(scope="main", on=first, items={pid: {"mode": "keep"}}))
+    for on in (first, middle, last):
+        reports.record_estimate(book, on)
+    original = book.all("estimate")
+    updated = []
+    record = reports.record_estimate
+
+    def watched(b, on, **kwargs):
+        updated.append(on)
+        record(b, on, **kwargs)
+
+    monkeypatch.setattr(reports, "record_estimate", watched)
+    commands.save_position(book, dict(id=pid, name="新名", note="备注", value=""))
+    commands.save_position(book, dict(id=pid, calcRule="其他资产", institution="甲"))
+    assert updated == [] and book.all("estimate") == original
+    assert ledger.valuation(book, last)["cash"] == "0.00"
+    commands.save_position(book, dict(id=pid, name="补录", value="150", on=middle))
+    assert updated == [middle]
+    assert book.require("estimate", "main:" + middle)["net"] == "150.00"
+    assert book.require("estimate", "main:" + last)["net"] == "300.00"
+    updated.clear()
+    commands.save_position(book, dict(id=pid, share="20", value=160, on=middle))
+    assert updated == [first, middle, last]
+    assert book.require("estimate", "edu:" + first)["net"] == "20.00"
+    assert book.require("estimate", "edu:" + middle)["net"] == "32.00"
+    assert book.require("estimate", "edu:" + last)["net"] == "60.00"
+    commands.save_position(book, dict(id=pid, book="edu", share=0, confirmCorrection=True))
+    assert book.get("estimate", "main:" + first) is None
+    assert book.require("estimate", "edu:" + first)["net"] == "100.00"
+    commands.save_position(book, dict(id=pid, unit="USD", confirmCorrection=True))
+    assert book.get("estimate", "edu:" + first) is None
+    assert book.require("snapshot", snapshot["id"]) == snapshot
+
+
 def test_correction_preserves_source_and_frozen_report(book):
     pos = account(book)
     pid = pos["id"]

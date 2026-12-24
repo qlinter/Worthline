@@ -235,6 +235,51 @@ def test_t12_historical_cutoff_and_trace(book, monkeypatch):
     assert book.all("estimate")[0]["net"] == "52500.00"
 
 
+def test_revaluation_reuses_raw_inputs_but_selects_each_days_balance_and_price(book, monkeypatch):
+    first, middle, last = "2025-01-02", "2025-01-03", "2025-01-04"
+    p = L.position(book, dict(name="美元", unit="USD", category="活期", value="10", on=first, share="20"))
+    for on, price in [(first, "7"), (middle, "7.1"), (last, "7.2")]:
+        P.set_override(book, dict(on=on, symbol="USD", price=price, reason="测试"))
+        R.record_estimate(book, on)
+    L.record_balance(book, dict(id=p["id"], on=middle, value="15"))
+    L.record_balance(book, dict(id=p["id"], on=middle, value="20"))
+    P.set_override(book, dict(on=last, symbol="USD", remove=True))
+    expected = {on: L.valuations(book, on) for on in [first, middle, last]}
+    reads = []
+    read = book.all
+
+    def counted(kind):
+        reads.append(kind)
+        return read(kind)
+
+    monkeypatch.setattr(book, "all", counted)
+    R.refresh_estimates(book, first)
+    for kind in (
+        "position",
+        "position_history",
+        "observation",
+        "event",
+        "quote",
+        "category",
+        "use",
+        "custody",
+    ):
+        assert reads.count(kind) == 1, kind
+    for on, scopes in expected.items():
+        for scope, view in scopes.items():
+            row = book.get("estimate", scope + ":" + on)
+            if on == last:
+                assert row is None and view["missing"] == ["USD"]
+            else:
+                assert all(row[k] == view[k] for k in ("net", "checked", "count"))
+    assert book.require("estimate", "main:" + first)["net"] == "70.00"
+    assert book.require("estimate", "main:" + middle)["net"] == "142.00"
+    assert book.require("estimate", "edu:" + middle)["net"] == "28.40"
+    P.set_override(book, dict(on=middle, symbol="USD", price="6.99", reason="新报价"))
+    R.refresh_estimates(book, middle, until=middle)
+    assert book.require("estimate", "main:" + middle)["net"] == "139.80"
+
+
 def test_fresh_cache_label_and_recovery(book):
     q = M.quote("BTC", "72000", "A", now(), "crypto")
     P.apply_feed(book, feed([q], "coin"))

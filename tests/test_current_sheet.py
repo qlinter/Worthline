@@ -191,7 +191,7 @@ def test_shared_category_keeps_per_account_rules_through_sheet_and_backup(book, 
         assert ledger.rule_names(other.ledger)["category"]["理财"] == "赎回到账"
         view = ledger.valuation(other.ledger, today(), "family")
         assert (view["net"], view["cash"]) == ("600.00", "160.00")
-        assert insights.availability(view)["available"] == {"30": "320.00", "90": "320.00"}
+        assert insights.availability(view) == {"30": "320.00", "90": "320.00"}
         assert ledger.valuation(other.ledger, today(), "edu")["net"] == "120.00"
     finally:
         other.close()
@@ -226,7 +226,8 @@ def test_region_labels_legacy_vault_sheet_and_tree(book, vault, old, new):
         )
         assert pos["region"] == new
         book.put("position", {**pos, "region": old})
-        insights.save_tree(book, dict(scope="main", order=[pos["id"]], expanded=[dump([old, old, old])]))
+        old_path = dump([old, old, old])
+        book.put("tree", dict(order=[pos["id"]], expanded=[old_path], hideZero=False), key="main")
     other = Vault.load(None, vault.bytes("region-test-pass"), "region-test-pass", vault.username)
     try:
         b = other.ledger
@@ -236,7 +237,8 @@ def test_region_labels_legacy_vault_sheet_and_tree(book, vault, old, new):
         assert restored["custody"] == "其他"
         view = ledger.valuation(b, today())
         assert view["net"] == "10.00"
-        assert insights.overview(b, view)["tree"]["expanded"] == [dump([old, new, old])]
+        assert insights.overview(b, view)["tree"] == {"order": [pos["id"]]}
+        assert b.require("tree", "main")["expanded"] == [old_path]
         view["lines"][0]["region"] = old
         assert exports.tables(view, [], False)["持仓"][1][6] == new
         wb = openpyxl.load_workbook(BytesIO(current_sheet.generate(b)))

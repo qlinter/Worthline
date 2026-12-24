@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import backup_status, demo, markets, pricing, reports
+from .ai_analysis import AnalysisSession
 from .common import Issue, check, now, today, uid
 from .locations import CONFIG, LocalSettings
 from .profiles import Profiles
@@ -49,6 +50,7 @@ class Runtime:
         self.last_seen = 0.0
         self.previews = {}
         self.pins = {}
+        self.ai = AnalysisSession()
         self.last_failure = 0.0
         self.failures = 0
         self.feeds = markets.Feeds()
@@ -152,6 +154,7 @@ class Runtime:
         self.history.clear()
         self.previews.clear()
         self.pins.clear()
+        self.ai = AnalysisSession()
         self.next.clear()
         self.message = ""
         self.market_rev = 0
@@ -160,7 +163,7 @@ class Runtime:
         self.expire()
         check(
             self.token and token and hmac.compare_digest(self.token.encode(), token.encode()),
-            "账本已锁定，请重新解锁",
+            "账本已锁定，请重新登录",
             401,
         )
         return self.vault
@@ -299,7 +302,7 @@ class Runtime:
         check(
             self.failures < 4
             or time.monotonic() - self.last_failure > min(60, 2 ** min(self.failures - 3, 6)),
-            "连续解锁失败，请稍后再试",
+            "连续验证失败，请稍后再试",
             429,
         )
 

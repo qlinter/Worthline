@@ -23,7 +23,7 @@ export type Modal =
   | { type: 'categories'; selected?: string }
   | { type: 'detail'; id: string; holding?: Line }
   | { type: 'event'; entry?: Change; seed?: Omit<Change, 'id'> }
-  | { type: 'payment' }
+  | { type: 'payment'; plan?: Plan; cancel?: boolean }
   | { type: 'books' }
   | { type: 'special'; id?: string }
   | { type: 'price'; symbol?: string; date?: string; quote?: Quote }
@@ -215,8 +215,9 @@ export type Plan = {
   due: string
   income: boolean
   done: boolean
+  cancelled?: boolean
 }
-export type Liquidity = {
+type Liquidity = {
   days: number
   initial: string
   end: string
@@ -236,13 +237,13 @@ export type Liquidity = {
   unknown: string[]
   timeline: { on: string; cash: string }[]
 }
-export type Item = {
+type Item = {
   mode: 'keep' | 'actual' | 'zero' | 'unchecked'
   value: string
   note?: string
   reference?: string
 }
-export type Draft = {
+type Draft = {
   id: string
   on: string
   scope: Scope
@@ -274,7 +275,7 @@ export type ChangeDetail = {
   alert: boolean
   delayed: boolean
 }
-export type Distribution = {
+type Distribution = {
   name: string
   amount: string
   quantity: string
@@ -283,19 +284,19 @@ export type Distribution = {
   ids: string[]
   missing: number
 }
-export type Analysis = {
+type Analysis = {
   institutions: Record<string, string>
   prefs: { fx: Record<string, string>; change: string; limit: string }
   fixed: { net: string | null; diff: string | null; missing: string[] }
   changes: Record<string, ChangeDetail>
   groups: Record<string, Distribution[]>
   checks: { id: string; name: string; kind: string; reason: string }[]
-  layers: Record<string, string>
   available: Record<string, string>
-  tree: { order: string[]; expanded: string[]; hideZero: boolean }
+  tree: { order: string[] }
 }
 export type State = {
   books: Book[]
+  canAddEducation: boolean
   owners: BookNames
   scopes: BookNames
   bookNames: BookNames
@@ -309,6 +310,7 @@ export type State = {
   demo: boolean
   current: View
   positions: Position[]
+  positionBalances: Record<string, Pick<Line, 'base' | 'checked' | 'observation'> & { last: string }>
   legacyEvents: Entry[]
   market: Market
   settings: { auto: boolean; goal: string }
@@ -340,10 +342,9 @@ export type State = {
   }
   reports: Report[]
   delta: Delta | null
-  estimates: { on: string; scope: Scope; net: string; count: number; checked: number; backfilled: boolean }[]
+  estimates: { on: string; net: string }[]
   plans: Plan[]
   liquidity: Liquidity[]
-  folder: string
   storage: {
     username: string
     backupTag: string
@@ -364,6 +365,7 @@ export type State = {
 }
 export type Status = {
   launcher: boolean
+  build?: string
   storageError?: string
   needsAccount: boolean
   canAddAccount: boolean

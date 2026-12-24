@@ -5,7 +5,10 @@ test('account actions, default names and management tabs fit the viewport', asyn
   await openDemo(page)
   await openPage(page, '账户与资产')
   const actions = page.locator('.accountActions')
-  await expect(actions.getByRole('button')).toHaveText(['管理分类', '从表格导入', '添加账户'])
+  await expect(actions.getByRole('button')).toHaveText(['从表格导入', '管理分类', '添加账户'])
+  await expect(actions.locator('.importAction')).toHaveText('从表格导入')
+  await expect(actions.locator('.categoryAction')).toHaveText('管理分类')
+  await expect(actions.locator('.primary')).toHaveText('添加账户')
   for (const width of [320, 360, 390, 440, 500, 640, 680, 681, 768, 981, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     const { edges, clipped } = await actions.evaluate((el) => {
@@ -76,27 +79,98 @@ test('account actions, default names and management tabs fit the viewport', asyn
   await expect(dialog).toHaveCount(0)
 })
 
+test('select one category to get the matching unit, fields and default calculation', async ({ page }) => {
+  await openDemo(page)
+  await openPage(page, '账户与资产')
+  await click(page, '添加账户')
+  const form = page.locator('.accountEditor')
+  const category = form.getByLabel('分类', { exact: true })
+  const method = form.locator('.ruleSummary')
+  const override = form.locator('.ruleOverride')
+  for (const [value, field, rule] of [
+    ['现金', '账户余额', '即时可用余额'],
+    ['活期', '账户余额', '即时可用余额'],
+    ['定存', '存款余额', '到期可用余额'],
+    ['理财', '持有余额', '赎回可用余额'],
+    ['应收', '待收金额', '预计收回款'],
+    ['证券基金', '账户总市值', '持有价值'],
+    ['门店权益', '持有权益估值', '持有价值'],
+    ['球星卡', '收藏品估值', '持有价值'],
+    ['其他资产', '当前价值', '持有价值'],
+    ['信用卡', '待还金额', '未偿负债'],
+    ['借款', '待还金额', '未偿负债'],
+    ['应付', '待还金额', '未偿负债'],
+    ['crypto', '账户总估值', '持有价值'],
+  ]) {
+    await category.selectOption(value)
+    await expect(form.getByLabel(field, { exact: true })).toBeVisible()
+    await expect(form.getByLabel('货币 / 单位').locator('option[value="BTC"]')).toHaveCount(
+      value === 'crypto' ? 1 : 0,
+    )
+    await expect(method).toContainText(rule)
+    await expect(override).toHaveCount(rule === '未偿负债' ? 0 : 1)
+    await expect(form.getByLabel('到期日', { exact: true })).toHaveCount(
+      ['定存', '应收', '信用卡', '借款', '应付'].includes(value) ? 1 : 0,
+    )
+  }
+  await form.getByLabel('货币 / 单位').selectOption('BTC')
+  await expect(form.getByLabel('代币数量')).toBeVisible()
+  await form.getByLabel('账户名称').fill('境外持仓示例')
+  await form.getByRole('button', { name: '管理分类' }).click()
+  const manager = page.getByRole('dialog', { name: '管理分类' })
+  await manager.getByRole('button', { name: '另建分类' }).click()
+  await manager.getByLabel('分类名称').fill('境外证券')
+  await manager.getByLabel('这一类账户通常填什么？').selectOption('证券基金')
+  await expect(manager.locator('.methodRule')).toHaveText('持有价值')
+  await manager.screenshot({ path: 'tmp/screens/category-new.png' })
+  await manager.getByRole('button', { name: '创建并使用' }).click()
+  await expect(category.locator('option:checked')).toHaveText('境外证券')
+  await expect(form.getByLabel('货币 / 单位')).toHaveValue('CNY')
+  await form.getByLabel('账户总市值').fill('68000')
+  await expect(form.getByLabel('账户名称')).toHaveValue('境外持仓示例')
+  await page.getByRole('dialog').screenshot({ path: 'tmp/screens/category-account.png' })
+  await click(page, '保存账户')
+  await click(page, '编辑 境外持仓示例')
+  await expect(category.locator('option:checked')).toHaveText('境外证券')
+  await expect(method).toContainText('默认按持有价值计算')
+  await form.getByRole('button', { name: '管理分类' }).click()
+  await manager.getByLabel('选择分类').selectOption('定存')
+  await manager.getByRole('button', { name: '确认并使用' }).click()
+  await expect(form.getByLabel('存款余额')).toBeVisible()
+  await click(page, '取消')
+})
+
 test('rule choices, inline guide and explicit same-day redemption', async ({ page }) => {
   await openDemo(page)
   await openPage(page, '账户与资产')
   const dialog = page.getByRole('dialog')
   const rule = dialog.getByLabel('计算规则', { exact: true })
   await click(page, '管理分类')
-  await expect(rule.locator('option')).toHaveText([
-    '即时可用余额',
-    '到期可用余额',
-    '赎回可用余额',
-    '持有价值',
-    '预计收回款',
-    '未偿负债',
+  const method = dialog.getByLabel('这一类账户通常填什么？')
+  await expect(method.locator('option')).toHaveText([
+    '随时可用的余额',
+    '定期存款余额',
+    '需要赎回的余额',
+    '预计收回的金额',
+    '证券或基金的总市值',
+    '代币持有数量或总估值',
+    '持有的权益估值',
+    '收藏品估值',
+    '其他资产的当前价值',
+    '尚未偿还的金额',
   ])
+  await expect(dialog.getByLabel('账户类型')).toHaveCount(0)
   await dialog.getByLabel('选择分类').selectOption('crypto')
-  await expect(rule.locator('option:checked')).toHaveText('持有价值')
+  await expect(method).toHaveCount(0)
+  await expect(dialog.locator('.categoryMethod')).toContainText('代币持有数量或总估值')
+  await expect(dialog.locator('.methodRule')).toHaveText('持有价值')
   await click(page, '资金限制')
   await expect(dialog.getByLabel('支配规则').locator('option')).toHaveCount(4)
   await expect(dialog.getByLabel('选择资金限制')).not.toContainText('球星卡专款')
   await click(page, '取消')
   await click(page, '编辑 日常账户')
+  await expect(rule).toBeHidden()
+  await dialog.getByText('只调整这个账户的计算规则').click()
   await rule.selectOption('理财')
   const days = dialog.getByLabel('快速赎回天数')
   await expect(days).toHaveValue('')
@@ -123,7 +197,7 @@ test('update full balances, maintain custody and purpose without losing unsaved 
   await click(page, '添加账户')
   const form = page.locator('.accountEditor')
   const supplement = form.locator('.optionalAccount > summary')
-  const amount = form.getByLabel('原币余额 / 净值')
+  const amount = form.getByLabel('账户余额')
   await expect(supplement).toHaveText('补充')
   await form.getByLabel('账户名称').fill(name)
   await amount.fill('1000')
@@ -228,17 +302,19 @@ test('rename shared rules without changing option names or drafts', async ({ pag
   ]) {
     await click(page, '管理分类')
     if (kind === '资金限制') await click(page, kind)
-    const rule = page.getByLabel(kind === '资金限制' ? '支配规则' : '计算规则', { exact: true })
+    const rule = page.getByLabel(kind === '资金限制' ? '支配规则' : '这一类账户通常填什么？', { exact: true })
+    const current = kind === '分类' ? page.locator('.methodRule') : rule.locator('option:checked')
     await rule.selectOption(base)
     await page.getByLabel(kind + '名称', { exact: true }).fill('草稿')
     await click(page, '修改规则名称')
     await page.getByLabel('规则名称', { exact: true }).fill(label)
     await click(page, '保存规则名称')
-    await expect(rule.locator('option:checked')).toHaveText(label)
+    await expect(current).toHaveText(label)
     await expect(page.getByLabel(kind + '名称', { exact: true })).toHaveValue('草稿')
     await page.getByLabel('选择' + kind).selectOption(base)
-    await expect(rule).toBeDisabled()
-    await expect(rule.locator('option:checked')).toHaveText(label)
+    if (kind === '分类') await expect(rule).toHaveCount(0)
+    else await expect(rule).toBeDisabled()
+    await expect(current).toHaveText(label)
     await expect(page.getByLabel(kind + '名称', { exact: true })).toHaveValue(base)
     if (kind === '分类') await page.screenshot({ path: 'tmp/screens/rule-name.jpg', quality: 94 })
     await click(page, '修改规则名称')
@@ -247,7 +323,7 @@ test('rename shared rules without changing option names or drafts', async ({ pag
       .getByText('使用原名')
       .click()
     await click(page, '保存规则名称')
-    await expect(rule.locator('option:checked')).toHaveText(base === '活期' ? '即时可用余额' : '可自由支配')
+    await expect(current).toHaveText(base === '活期' ? '即时可用余额' : '可自由支配')
     await click(page, '取消')
   }
 })
@@ -259,7 +335,7 @@ test('detail uses one editor for metadata, combined edits and zero balances', as
   const dialog = page.getByRole('dialog')
   await expect(dialog).not.toContainText('更新余额')
   await dialog.getByRole('button', { name: '编辑', exact: true }).click()
-  const amount = dialog.getByLabel('原币余额 / 净值')
+  const amount = dialog.getByLabel('账户余额')
   await expect(amount).toBeFocused()
   await page.screenshot({ path: 'tmp/screens/one-edit.jpg', quality: 95 })
   await dialog.getByLabel('账户名称').fill('合并编辑测试')
@@ -293,6 +369,7 @@ test('existing crypto, store equity and cards can change their own rule', async 
     ['Card Vault', '活期'],
   ]) {
     await click(page, '编辑 ' + name)
+    await dialog.locator('.ruleOverride > summary').click()
     await expect(rule).toBeEnabled()
     await expect(rule.locator('option')).toHaveCount(5)
     await expect(rule).toHaveValue('其他资产')
@@ -306,6 +383,8 @@ test('existing crypto, store equity and cards can change their own rule', async 
     await click(page, '保存修改')
     await expect(dialog).toHaveCount(0)
     await click(page, '编辑 ' + name)
+    await expect(dialog.locator('.ruleSummary')).toContainText('仅此账户')
+    await dialog.locator('.ruleOverride > summary').click()
     await expect(rule).toHaveValue(choice)
     await expect(dialog.getByLabel('分类', { exact: true })).toHaveValue(original)
     if (choice === '理财') await expect(dialog.getByLabel('快速赎回天数')).toHaveValue('7')
@@ -316,13 +395,16 @@ test('existing crypto, store equity and cards can change their own rule', async 
   await expect(dialog).toContainText('赎回可用余额 · 7 天到账')
   await click(page, '关闭')
   await click(page, '编辑 日常信用卡')
-  await expect(rule).toHaveText('未偿负债')
+  await expect(dialog.locator('.ruleSummary')).toContainText('未偿负债')
+  await expect(dialog.getByLabel('待还金额')).toBeVisible()
+  await expect(dialog.locator('.ruleOverride')).toHaveCount(0)
   await click(page, '取消')
   await openPage(page, '总览')
   await expect(page.locator('.bigNet')).toHaveText(net)
   await expect(page.locator('.metric.available b')).not.toHaveText(cash)
   await openPage(page, '专项资产')
   await click(page, '编辑 Card Vault')
+  await dialog.locator('.ruleOverride > summary').click()
   await expect(rule).toHaveValue('活期')
   await rule.selectOption('其他资产')
   await click(page, '保存修改')
@@ -346,7 +428,8 @@ test('region labels and rule notes stay aligned with their own controls', async 
   for (const width of [1440, 768, 681, 680, 390, 320]) {
     await page.setViewportSize({ width, height: width > 680 ? 1200 : 830 })
     for (const label of ['计算规则', '资金限制']) {
-      const control = editor.getByLabel(label, { exact: true })
+      const control =
+        label === '计算规则' ? editor.locator('.ruleSummary') : editor.getByLabel(label, { exact: true })
       const hint = control.locator('..').locator('.ruleHint > summary')
       await expect(hint).toBeVisible()
       const box = (await control.boundingBox())!,
@@ -359,9 +442,7 @@ test('region labels and rule notes stay aligned with their own controls', async 
       check = (await renew.boundingBox())!
     if (width > 680) {
       expect(Math.abs(check.y + check.height / 2 - box.y - box.height / 2)).toBeLessThan(1)
-      expect(
-        Math.abs(check.x - (await editor.getByLabel('计算规则', { exact: true }).boundingBox())!.x),
-      ).toBeLessThan(1)
+      expect(Math.abs(check.x - (await editor.locator('.ruleSummary').boundingBox())!.x)).toBeLessThan(1)
     } else {
       expect(Math.abs(check.x - box.x)).toBeLessThan(1)
       expect(check.y).toBeGreaterThanOrEqual(box.y + box.height)
@@ -387,9 +468,7 @@ test('region labels and rule notes stay aligned with their own controls', async 
   await click(page, '取消')
   await click(page, '管理分类')
   await dialog.getByLabel('选择分类').selectOption('定存')
-  await expect(
-    dialog.getByLabel('计算规则', { exact: true }).locator('..').locator('.ruleHint > summary'),
-  ).toBeVisible()
+  await expect(dialog.locator('.categoryMethod .ruleHint > summary')).toBeVisible()
 })
 
 test('large import keeps edits and selected rows across pages', async ({ page }) => {
