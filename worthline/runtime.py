@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import backup_status, demo, markets, pricing, reports
-from .ai_analysis import AnalysisSession
+from .ai_session import AnalysisSession
 from .common import Issue, check, now, today, uid
 from .locations import CONFIG, LocalSettings
 from .profiles import Profiles

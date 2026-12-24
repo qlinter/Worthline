@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { IssueActions, ReportLookup } from './ReportLookup'
+import { missingField, fieldActions, hasAssetValue } from './reportSources'
 import { Module, PageLayout } from './PageLayout'
 import { ChevronRight, SlidersHorizontal } from 'lucide-react'
 import {
@@ -23,9 +25,20 @@ export function CashSummary() {
     state: { analysis: a, current: v },
     go,
   } = useBook()
-  const layerAmount = (name: string) => a.groups['流动性']?.find((row) => row.name === name)?.amount ?? '0'
-  const frozen = layerAmount('受限或在途')
-  const ratio = +v.assets ? (+layerAmount('非流动资产') / +v.assets) * 100 : null
+  const layer = (name: string) => a.groups['流动性']?.find((row) => row.name === name)
+  const frozen = layer('受限或在途')
+  const ratio = layer('非流动资产')?.percent
+  function metric(label: string, source: string, value: string, enabled: boolean) {
+    return (
+      <button className="sourceMetric" disabled={!enabled} onClick={() => go('insights', source)}>
+        <small>
+          {label}
+          {enabled && <ChevronRight size={13} aria-hidden />}
+        </small>
+        <strong>{value}</strong>
+      </button>
+    )
+  }
   return (
     <section className="panel insightBox">
       <div className="row spaced wrap">
@@ -37,23 +50,28 @@ export function CashSummary() {
       <div className="insightStats">
         {v.scope !== 'edu' && (
           <>
-            <div>
-              <small>30 天内可用</small>
-              <strong>{cash(a.available['30'])}</strong>
-            </div>
-            <div>
-              <small>90 天内可用</small>
-              <strong>{cash(a.available['90'])}</strong>
-            </div>
+            {[30, 90].map((days) => (
+              <div key={days}>
+                {metric(
+                  days + ' 天内可用',
+                  days + ' 天可用',
+                  cash(a.available[days]),
+                  a.availableParts.some((p) => p.wait <= days),
+                )}
+              </div>
+            ))}
           </>
         )}
         <div>
-          <small>受限及在途</small>
-          <strong>{cash(frozen)}</strong>
+          {metric('受限及在途', '受限或在途', cash(frozen?.amount || '0'), Number(frozen?.percent) > 0)}
         </div>
         <div>
-          <small>非流动资产占比</small>
-          <strong>{ratio === null ? '—' : fmt(ratio, 1) + '%'}</strong>
+          {metric(
+            '非流动资产占比',
+            '非流动资产',
+            v.lines.some((p) => p.sign > 0 && Number(p.cny) > 0) ? fmt(ratio || 0, 1) + '%' : '—',
+            Number(ratio) > 0,
+          )}
         </div>
       </div>
       {!!v.missing.length && <small className="negative">缺价项未计入</small>}
@@ -249,53 +267,66 @@ function Distribution({ digital = false }: { digital?: boolean }) {
       )}
 
       {!rows.length && <Empty title={digital ? '暂无 crypto' : '暂无资产'} />}
-      {rows.map((r) => (
-        <details className="bucket" key={dim + r.name}>
-          <summary>
-            <div className="row spaced wrap">
-              <b>
-                {r.name} · {r.ids.length}
-              </b>
-              <span>{r.unit && <UnitAmount value={r.quantity} unit={r.unit} />}</span>
-            </div>
-            <div className="row spaced wrap">
-              <span>
-                {r.missing === r.ids.length ? '待补行情' : cash(r.amount)}{' '}
-                {!!r.missing && ' · ' + r.missing + ' 项缺价'}
-              </span>
-              <b>{r.missing === r.ids.length ? '—' : fmt(r.percent, 1) + '%'}</b>
-            </div>
-            <div className="progressBar">
-              <i style={{ width: r.percent + '%' }} />
-            </div>
-          </summary>
-          {r.ids.map((id) => {
-            const p = index.get(id)!
-            return (
-              <button
-                key={id}
-                disabled={p.transit}
-                className="pair textBtn"
-                onClick={() => open({ type: 'detail', id })}
-              >
+      {rows.map((r) => {
+        const focus = missingField(dim, r.name)
+        const zero = focus ? r.ids.filter((id) => !hasAssetValue(index.get(id)!)).length : 0
+        return (
+          <details className="bucket" key={dim + r.name}>
+            <summary>
+              <div className="row spaced wrap">
+                <b>
+                  {r.name} · {r.ids.length - zero}
+                  {zero > 0 && <span className="muted"> · 另有 {zero} 项零余额</span>}
+                </b>
+                <span>{r.unit && <UnitAmount value={r.quantity} unit={r.unit} />}</span>
+              </div>
+              <div className="row spaced wrap">
                 <span>
-                  {p.name}
-                  <small>
-                    {p.institution} · {p.network || p.unit}
-                  </small>
+                  {r.missing === r.ids.length ? '待补行情' : cash(r.amount)}{' '}
+                  {!!r.missing && ' · ' + r.missing + ' 项缺价'}
                 </span>
-                <b>{cash(p.cny)}</b>
-              </button>
-            )
-          })}
-        </details>
-      ))}
+                <b>{r.missing === r.ids.length ? '—' : fmt(r.percent, 1) + '%'}</b>
+              </div>
+              <div className="progressBar">
+                <i style={{ width: r.percent + '%' }} />
+              </div>
+            </summary>
+            {r.ids.map((id) => {
+              const p = index.get(id)!
+              return (
+                <div className="bucketItem" key={id}>
+                  <button
+                    disabled={p.transit}
+                    className="pair textBtn"
+                    onClick={() => open({ type: 'detail', id })}
+                  >
+                    <span>
+                      {p.name}
+                      <small>
+                        {[state.bookNames[p.book], p.institution, p.network || p.unit]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
+                    </span>
+                    <b>{cash(p.cny)}</b>
+                  </button>
+                  {focus && !p.transit && (
+                    <button className="link" onClick={() => open({ type: 'position', id, focus })}>
+                      {fieldActions[focus]}
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </details>
+        )
+      })}
     </Panel>
   )
 }
 
-function Checks() {
-  const { state, open, go } = useBook()
+function Checks({ source }: { source?: string }) {
+  const { state } = useBook()
   const [filter, show] = useState('全部')
   const rows = state.analysis.checks
   const [all, expand] = useState(false)
@@ -306,6 +337,7 @@ function Checks() {
       title={'数据检查 · ' + rows.length}
       action={rows.length > 0 && <Select name="检查类型" values={options} value={selected} onChange={show} />}
     >
+      <ReportLookup initial={source} />
       {!rows.length && <p className="positive">未发现异常</p>}
       {rows
         .filter((x) => selected === '全部' || x.kind === selected)
@@ -317,12 +349,7 @@ function Checks() {
               <b>{r.name}</b>
               <small>{r.reason}</small>
             </div>
-            <button
-              className="link"
-              onClick={() => (r.kind === '行情' ? go('markets') : open({ type: 'position', id: r.id }))}
-            >
-              {r.kind === '行情' ? '检查报价' : '核对账户'}
-            </button>
+            <IssueActions id={r.id} quotes={r.quotes} focus={r.focus} />
           </div>
         ))}
       {selected === '全部' && rows.length > 5 && (
@@ -334,7 +361,7 @@ function Checks() {
   )
 }
 
-export function Insights() {
+export function Insights({ source }: { source?: string }) {
   const { state } = useBook()
   const [edit, set] = useState(false)
   const v = state.current
@@ -350,7 +377,7 @@ export function Insights() {
           <Valuation settings={() => set(true)} />
         </Module>
         <Module id="checks" label="数据检查">
-          <Checks />
+          <Checks source={source} />
         </Module>
         <Module id="distribution" label="资产分布" pair="distribution">
           <Distribution />

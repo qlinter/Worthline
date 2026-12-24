@@ -265,7 +265,7 @@ def contribution(line):
     return D(line["cny"]) * line["sign"] if line else ZERO
 
 
-def compare(a, b):
+def compare(a, b, *, format_value=money):
     check(a["scope"] == b["scope"] and a["on"] <= b["on"], "请选择同一范围，并按时间先后排列")
     check(not a["missing"] and not b["missing"], "缺少报价，暂不能完整对比")
     old = {p["id"]: p for p in a["lines"]}
@@ -306,9 +306,9 @@ def compare(a, b):
             {
                 "id": k,
                 "name": (y or x)["name"],
-                "delta": money(delta),
-                "from": money(contribution(x)),
-                "to": money(contribution(y)),
+                "delta": format_value(delta),
+                "from": format_value(contribution(x)),
+                "to": format_value(contribution(y)),
             }
         )
         if not x or not y:
@@ -330,12 +330,12 @@ def compare(a, b):
             fields["manual"] += (D(y["value"]) - D(x["value"])) * p1 * r1 * y["sign"]
     total = D(b["net"]) - D(a["net"])
     fields["unexplained"] = total - sum(fields.values(), ZERO)
-    parts = {k: money(v) for k, v in fields.items()}
+    parts = {k: format_value(v) for k, v in fields.items()}
     rounding = total - sum((D(s) for s in parts.values()), ZERO)
     return dict(
-        total=money(total),
+        total=format_value(total),
         parts=parts,
-        rounding=money(rounding),
+        rounding=format_value(rounding),
         accounts=sorted(accounts, key=lambda x: abs(D(x["delta"])), reverse=True),
         events=evidence,
     )
@@ -389,18 +389,24 @@ def plan_payment(book, data):
 CASH_WINDOWS = (30, 90)
 
 
-def cash_outlook(view, plans, *, windows=CASH_WINDOWS):
+def cash_outlook(view, plans, *, windows=CASH_WINDOWS, format_value=money):
     """Select one book's plans and sort its cash events once for both horizons."""
     check(all(days in CASH_WINDOWS for days in windows), "仅支持 30 天或 90 天")
     owners = view.get("members", ["main"]) if view["scope"] == "family" else [view["scope"]]
     selected = [p for p in plans if p.get("book", "main") in owners]
     on = date.fromisoformat(view["on"])
     limits = {days: (on + timedelta(days=days)).isoformat() for days in windows}
-    schedule, unknown = _cash_schedule(view, selected, max(limits.values()))
+    schedule, unknown = _cash_schedule(view, selected, max(limits.values()), format_value)
     return {
         "plans": selected,
         "liquidity": [
-            _cash_window(view, days, [r for r in schedule if r["due"] <= end], unknown)
+            _cash_window(
+                view,
+                days,
+                [r for r in schedule if r["due"] <= end],
+                [r for r in unknown if not r["due"] or r["due"] <= end],
+                format_value,
+            )
             for days, end in limits.items()
         ],
     }
@@ -410,7 +416,7 @@ def liquidity(view, plans, days=30):
     return cash_outlook(view, plans, windows=(days,))["liquidity"][0]
 
 
-def _cash_schedule(view, plans, end):
+def _cash_schedule(view, plans, end, format_value):
     on = view["on"]
     schedule = []
     unknown = []
@@ -418,39 +424,48 @@ def _cash_schedule(view, plans, end):
         cat = calculation(p)
         if cat not in (*DEBT, "应收", "定存") or not D(p["value"]):
             continue
-        if cat in ("定存", "应收") and (
-            view["scope"] == "edu" or p["use"] != "自由" or (cat == "定存" and p.get("renew"))
-        ):
+        factor = ONE if cat in DEBT else free_share(p, view["scope"])
+        if not factor or (cat == "定存" and p.get("renew")) or (p["due"] and p["due"] > end):
             continue
         # Overdue receipts may already be reflected in a verified bank balance.
         # Keep outstanding liabilities in the forecast, but never assume an inflow.
-        if (
-            p["cny"] is None
-            or not p["due"]
-            or (cat == "应收" and not p.get("certain"))
-            or (cat not in DEBT and p["due"] < on)
-        ):
-            unknown.append(p["name"])
-            continue
-        if p["due"] <= end:
-            factor = ONE if cat in DEBT else free_share(p, view["scope"])
-            if not factor:
-                continue
-            schedule.append(
-                dict(
-                    name=p["name"],
-                    due=p["due"],
-                    book=p["book"],
-                    position=p["id"],
-                    cny=money(D(p["cny"]) * factor * p["sign"]),
-                    unit=p["unit"],
-                    value=dec(D(p["value"]) * factor),
-                )
+        reasons = []
+        if p["cny"] is None:
+            reasons.append("缺少报价")
+        if not p["due"]:
+            reasons.append("未填到期日")
+        if cat == "应收" and not p.get("certain"):
+            reasons.append("未确认收回")
+        if cat not in DEBT and p["due"] and p["due"] < on:
+            reasons.append("已逾期，到账待核")
+        if reasons:
+            unknown.append(
+                dict(position=p["id"], book=p["book"], name=p["name"], due=p["due"], reasons=reasons)
             )
+            continue
+        schedule.append(
+            dict(
+                name=p["name"],
+                due=p["due"],
+                book=p["book"],
+                position=p["id"],
+                cny=format_value(D(p["cny"]) * factor * p["sign"]),
+                unit=p["unit"],
+                value=dec(D(p["value"]) * factor),
+            )
+        )
     for p in plans:
         if books.pending_plan(p) and p["due"] <= end:
             if p["income"] and p["due"] < on:
-                unknown.append(p["name"])
+                unknown.append(
+                    dict(
+                        planId=p.get("id"),
+                        book=p.get("book", "main"),
+                        name=p["name"],
+                        due=p["due"],
+                        reasons=["收入逾期，到账待核"],
+                    )
+                )
                 continue
             schedule.append(
                 dict(
@@ -460,14 +475,14 @@ def _cash_schedule(view, plans, end):
                     book=p.get("book", "main"),
                     planId=p.get("id"),
                     value=p["amount"],
-                    cny=money(D(p["amount"]) * (1 if p["income"] else -1)),
+                    cny=format_value(D(p["amount"]) * (1 if p["income"] else -1)),
                 )
             )
     schedule.sort(key=lambda r: r["due"])
     return schedule, unknown
 
 
-def _cash_window(view, days, schedule, unknown):
+def _cash_window(view, days, schedule, unknown, format_value):
     on = view["on"]
     cash = D(view["cash"])
     low = cash
@@ -476,19 +491,20 @@ def _cash_window(view, days, schedule, unknown):
     # Due dates are sorted, so overdue items and today's items form one group.
     for d, payments in groupby(schedule, key=lambda r: max(r["due"], on)):
         cash += sum((D(r["cny"]) for r in payments), ZERO)
-        timeline.append({"on": d, "cash": money(cash)})
+        timeline.append({"on": d, "cash": format_value(cash)})
         low = min(low, cash)
         if cash < 0 and not first:
             first = d
     return dict(
         days=days,
         initial=view["cash"],
-        end=money(cash),
-        low=money(low),
+        end=format_value(cash),
+        low=format_value(low),
         first=first,
-        gap=money(max(-low, ZERO)),
+        gap=format_value(max(-low, ZERO)),
         schedule=schedule,
-        unknown=unknown,
+        unknown=[r["name"] for r in unknown],
+        pending=unknown,
         timeline=timeline,
     )
 

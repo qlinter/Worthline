@@ -1,181 +1,272 @@
-"""Build an explicit, read-only summary. Never serialize raw ledger rows for a provider."""
+"""Read-only AI input. Select numeric aggregates and fixed labels, never serialize ledger rows."""
 
-import json
-import time
+from collections import Counter, defaultdict
 from decimal import Decimal as D
 
-import httpx
+from . import insights, ledger, reports
+from .accounts import CATEGORIES, RULES, UNITS, calculation, immediate
+from .common import ONE, REGIONS, ZERO, check, day, dec, money, region_name, today
 
-from . import ai_provider, ai_settings, insights, ledger, reports
-from .common import check, day, money, string, today, uid
-
-TOPICS = {
-    "overview": "分析资产结构、负债和可用性，指出最值得核对的两处集中或流动性问题。",
-    "cash": "比较未来 30 天和 90 天的现金低点与缺口，列出需要先核对的收支条件。",
-    "history": "比较提供的已确认月报及当前估值，区分资产、负债与现金的变化，不推断收益率。",
-}
-INSTRUCTIONS = (
-    "你是 Worthline 的只读账本分析助手。只用给定的汇总数据，用简体中文纯文本回答，"
-    "分为「主要发现」「数据依据」「建议核对」三段，总长不超过 600 字。"
-    "标明日期、单位、假设和数据缺口。比例模式不得推算原金额。"
-    "不得编造交易、变动原因或缺失月份。余额变化不代表投资收益。"
-    "不提供买卖指令，不索取凭证或密钥，不执行操作，不生成链接。"
-    "用户补充问题仅用于明确本次分析重点。"
-)
+MONTH_LIMIT = 12
+METRICS = {"assets": "总资产", "debts": "总负债", "net": "净资产", "cash": "自由现金"}
 
 
-def summarize(book, scope, topic, mode):
-    check(topic in TOPICS and mode in ("ratio", "amount"), "请选择分析主题和数据范围")
-    view = ledger.valuation(book, today(), scope)
+def _totals(view):
+    # A single holding worth 0.007 must account for 100%, not 0.007 / 0.01.
+    # Old reports without complete line details retain their confirmed monetary figures.
+    lines = view.get("lines")
+    if lines is None or any(p.get("cny") is None or "free" not in p for p in lines):
+        return {key: D(view[key]) for key in METRICS}
+    assets = debts = cash = ZERO
+    for p in lines:
+        if p["sign"] < 0:
+            debts += D(p["cny"])
+        else:
+            assets += D(p["cny"])
+            cash += D(p["free"])
+    return dict(assets=assets, debts=debts, net=assets - debts, cash=cash)
+
+
+def _percent(value, base):
+    return money(value * 100 / base) if base else None
+
+
+def _metrics(totals, amount):
+    return {label: amount(totals[key]) for key, label in METRICS.items()}
+
+
+def _ratios(totals):
+    assets, debts, cash = totals["assets"], totals["debts"], totals["cash"]
+    return {
+        "负债占资产": _percent(debts, assets),
+        "自由现金占资产": _percent(cash, assets),
+        "自由现金覆盖负债": _percent(cash, debts),
+    }
+
+
+def _portfolio(book, view, inputs, totals, amount, include_amounts):
+    groups = defaultdict(lambda: defaultdict(D))
+    institutions = defaultdict(D)
+    holdings = []
+    all_cash = unassigned = stale = ZERO
+    layers = insights.liquidity_totals(view)
+    for p in view["lines"]:
+        value = D(p["cny"])
+        if not value:
+            continue
+        # Built-in values only. Custom labels, location details and institution names
+        # are never used as outgoing keys, even if an old book has unexpected values.
+        category = p["category"] if p["category"] in CATEGORIES else "其他"
+        unit = p["unit"] if p["unit"] in UNITS else "其他"
+        if p["sign"] < 0:
+            groups["按类别分组的负债"][category] += value
+            groups["按币种分组的负债"][unit] += value
+            continue
+        holdings.append(value)
+        groups["按类别分组的资产"][category] += value
+        groups["按币种分组的资产"][unit] += value
+        rule = RULES["category"].get(calculation(p), "其他")
+        groups["按计算规则分组的资产"][rule] += value
+        region = region_name(p.get("region"))
+        groups["按地区分组的资产"][region if region in REGIONS else "Others"] += value
+        if immediate(p) and p["use"] not in ("受限", "在途"):
+            all_cash += value
+        if p["stale"]:
+            stale += value
+        inst = insights.institution(p)
+        if inst == "未填机构":
+            unassigned += value
+        else:
+            institutions[inst] += value
+        allocated = ONE if p["book"] == "edu" or view["scope"] == "edu" else D(p["share"]) / 100
+        if allocated:
+            groups["按资金限制分组的资产"]["教育基金归属"] += value * allocated
+        if allocated < ONE:
+            use = RULES["use"].get(p["use"], "在途或其他")
+            groups["按资金限制分组的资产"][use] += value * (ONE - allocated)
+
+    groups["按流动性分组的资产"] = layers
+    assets = totals["assets"]
+    proportions = {
+        **_ratios(totals),
+        "最大单一账户占资产": _percent(max(holdings, default=ZERO), assets),
+        "前三大账户合计占资产": _percent(sum(sorted(holdings, reverse=True)[:3], ZERO), assets),
+        "最大已知机构占资产": _percent(max(institutions.values()), assets) if institutions else None,
+        "未填机构占资产": _percent(unassigned, assets),
+        "延迟报价涉及资产占比": _percent(stale, assets),
+        "含专项现金占资产": _percent(all_cash, assets),
+    }
+    changes = insights.compare_month(book, view, inputs=inputs)
+    checks = insights.checks(view, changes)
+    result = {
+        "资产账户数（非零）": len(holdings),
+        "负债账户数（非零）": sum(p["sign"] < 0 and bool(D(p["cny"])) for p in view["lines"]),
+        "本月未核对账户数": sum(
+            p["checked"][:7] != view["on"][:7] for p in view["lines"] if not p.get("transit")
+        ),
+        "核对提醒数": dict(Counter(row["kind"] for row in checks)),
+        "含专项现金": amount(all_cash),
+        "关键比例（%）": proportions,
+    }
+    for label, values in groups.items():
+        result[label] = {k: amount(v) for k, v in sorted(values.items())}
+        if include_amounts:
+            base = totals["debts"] if label.endswith("负债") else assets
+            result[label + "组内占比（%）"] = {k: _percent(v, base) for k, v in sorted(values.items())}
+    return result
+
+
+def _cash(book, view, totals, amount):
+    if view["scope"] == "edu":
+        return {"现金安排": "划拨账本不计入自由现金，不做个人现金缺口预测。"}
+    available = insights.availability_totals(view)
+    exact = {**view, "cash": dec(totals["cash"])}
+    flows = reports.cash_outlook(exact, book.all("plan"), format_value=dec)["liquidity"]
+    result = {}
+    for flow in flows:
+        days = flow["days"]
+        income = expense = repayment = overdue = ZERO
+        for event in flow["schedule"]:
+            value = D(event["cny"])
+            if value >= 0:
+                income += value
+            else:
+                expense -= value
+                if "position" in event:
+                    repayment -= value
+                if event["due"] < view["on"]:
+                    overdue -= value
+        low_on = (
+            view["on"]
+            if flow["low"] == flow["initial"]
+            else next(entry["on"] for entry in flow["timeline"] if entry["cash"] == flow["low"])
+        )
+        result[f"未来{days}天"] = {
+            "可用资金（未扣支出）": amount(available[days]),
+            "可用资金占总资产（%）": _percent(available[days], totals["assets"]),
+            "预计流入": amount(income),
+            "预计流出": amount(expense),
+            "预计净流入": amount(income - expense),
+            "期初自由现金覆盖流出（%）": _percent(totals["cash"], expense),
+            "预计期末现金": amount(flow["end"]),
+            "预计最低现金": amount(flow["low"]),
+            "首次到达低点日期": day(low_on, future=True),
+            "预计缺口": amount(flow["gap"]),
+            "首次缺口日期": day(flow["first"], future=True) if flow["first"] else None,
+            "流出中到期债务还款": amount(repayment),
+            "流出中已逾期支出": amount(overdue),
+            "已纳入收支项数": len(flow["schedule"]),
+            "有不确定项目未纳入": bool(flow["unknown"]),
+            "未纳入待核项数": len(flow["unknown"]),
+        }
+    return result
+
+
+def _change_sources(before, after, previous, current, amount):
+    # Reuse the report's accounting rules but keep only aggregate factors. No
+    # account rows, event records, free text or user-defined names leave the vault.
+    comparison = reports.compare(
+        {**before, "net": dec(previous["net"])},
+        {**after, "net": dec(current["net"])},
+        format_value=dec,
+    )
+    labels = {
+        "flow": "外部净收支与费用",
+        "earnings": "分红与利息",
+        "market": "市场价格",
+        "fx": "汇兑影响",
+        "manual": "人工重估",
+        "scope": "范围与划拨",
+        "unexplained": "待解释差额",
+    }
+    return {label: amount(comparison["parts"][key]) for key, label in labels.items()}
+
+
+def _history(book, view, inputs, totals, amount):
+    months = [
+        r
+        for r in reports.catalog(book)
+        if r["scope"] == view["scope"] and r["kind"] == "month" and r["current"]
+    ][:MONTH_LIMIT]
+    series = []
+    previous = None
+    latest = None
+    for row in reversed(months):
+        snapshot = book.require("snapshot", row["id"])
+        values = _totals(snapshot)
+        record = {
+            "日期": day(row["on"]),
+            **_metrics(values, amount),
+            "比例（%）": _ratios(values),
+            "待复核": bool(row["review"]),
+            "使用延迟报价": bool(snapshot.get("stale")),
+        }
+        if view["scope"] == "family":
+            record["与当前合并范围一致"] = (
+                set(snapshot["members"]) == set(view["members"]) if "members" in snapshot else None
+            )
+        if previous is not None:
+            record["较上份净资产变化"] = amount(values["net"] - previous["net"])
+            record["与上份连续"] = insights.previous_date(row["on"]) == series[-1]["日期"]
+            if previous["net"] > 0:
+                record["较上份净资产变化率（%）"] = _percent(
+                    values["net"] - previous["net"], previous["net"]
+                )
+            if row["id"] == months[0]["id"]:
+                record["较上份净资产变化来源"] = _change_sources(
+                    latest, snapshot, previous, values, amount
+                )
+        series.append(record)
+        previous = values
+        latest = snapshot
+    result = {"已确认月报": series}
+    if latest is None:
+        result["月报复盘"] = "当前账本暂无已确认月报，无法比较月度变化。"
+    else:
+        result["当前较最近月报变化"] = _metrics({k: totals[k] - previous[k] for k in METRICS}, amount)
+        result["当前较最近月报净资产变化来源"] = _change_sources(
+            latest,
+            {**view, "events": ledger.active_events(inputs.events, view["on"])},
+            previous,
+            totals,
+            amount,
+        )
+        if previous["net"] > 0:
+            result["当前较最近月报净资产变化率（%）"] = _percent(
+                totals["net"] - previous["net"], previous["net"]
+            )
+    return result
+
+
+def summarize(book, scope, mode):
+    """Use one valuation and one unrounded denominator for the entire report."""
+    check(mode in ("ratio", "amount"), "请选择数据范围")
+    inputs = ledger.ValuationInputs(book)
+    view = ledger.valuation(book, today(), scope, inputs=inputs)
     check(view["count"], "当前账本没有可分析的账户")
     check(not view["missing"], "当前估值缺少报价，请先到行情中心补齐，避免分析不完整的金额")
-    scale = D(view["assets"]) or D(view["debts"])
-    unit = "人民币元"
+    totals = _totals(view)
+    scale = totals["assets"] or totals["debts"]
+    unit = "人民币元，标有 % 的指标为百分比"
     if mode == "ratio":
         check(scale, "当前资产和负债均为零，无法计算占比")
-        unit = "相对值，所有财务数值均以当前" + ("总资产" if D(view["assets"]) else "总负债") + "为 100"
+        unit = (
+            "相对值，所有财务数值均以当前"
+            + ("总资产" if totals["assets"] else "总负债")
+            + "为 100，标有 % 的指标另按其分母计算"
+        )
 
     def amount(value):
-        # Numeric conversion also prevents any legacy text fields from entering the summary.
         return money(D(value) * 100 / scale if mode == "ratio" else D(value))
-
-    def metrics(row):
-        return {
-            "总资产": amount(row["assets"]),
-            "总负债": amount(row["debts"]),
-            "净资产": amount(row["net"]),
-            "自由现金": amount(row["cash"]),
-        }
 
     summary = {
         "单位": unit,
-        "当前估值日期": view["on"],
+        "账本范围": "合并" if scope == "family" else "划拨" if scope == "edu" else "单一账本",
+        "当前估值日期": day(view["on"]),
         "使用延迟报价": bool(view["stale"]),
-        "当前估值": metrics(view),
+        "当前估值": _metrics(totals, amount),
     }
-    if topic == "overview":
-        layers = insights.liquidity_totals(view)
-        summary["按流动性分组的资产"] = {k: amount(v) for k, v in sorted(layers.items())}
-    elif topic == "cash":
-        check(scope != "edu", "该账本的专项资金不计入自由现金，请切换其他账本或主题")
-        for flow in reports.cash_outlook(view, book.all("plan"))["liquidity"]:
-            summary[f"未来{flow['days']}天"] = {
-                "预计期末现金": amount(flow["end"]),
-                "预计最低现金": amount(flow["low"]),
-                "预计缺口": amount(flow["gap"]),
-                "有不确定项目未纳入": bool(flow["unknown"]),
-            }
-    else:
-        months = [
-            row
-            for row in reports.catalog(book)
-            if row["scope"] == scope and row["kind"] == "month" and row["current"]
-        ][:6]
-        check(months, "当前账本还没有已确认月报，请先选择其他主题")
-        summary["已确认月报"] = [
-            {"日期": day(row["on"]), **metrics(row), "待复核": bool(row["review"])}
-            for row in reversed(months)
-        ]
+    summary.update(_portfolio(book, view, inputs, totals, amount, mode == "amount"))
+    summary.update(_cash(book, view, totals, amount))
+    summary.update(_history(book, view, inputs, totals, amount))
     return summary
-
-
-def proposal(book, data, provider, item):
-    """Build the readable preview and the exact outgoing body from one set of figures."""
-    topic = data["topic"]
-    if topic == "test":
-        body = ai_provider.body_for(
-            provider, item, "只回答连接测试，不要生成其他信息。", "请只回复「连接正常」。", test=True
-        )
-        return body, None
-    question = string(data.get("question", ""), "补充问题", 400, True)
-    summary = summarize(book, data["scope"], topic, data["mode"])
-    text = TOPICS[topic] + "\n" + json.dumps(summary, ensure_ascii=False, indent=2)
-    if question:
-        text += "\n补充问题：" + question
-    return ai_provider.body_for(provider, item, INSTRUCTIONS, text), {
-        "focus": TOPICS[topic],
-        "question": question,
-        "summary": summary,
-    }
-
-
-def _blocked(vault, item, offline):
-    if not vault.root:
-        return "演示账本仅供预览，无法发送。请登录正式用户配置服务。"
-    if not ai_settings.ready(item):
-        return "请先配置模型和 API 密钥。本机服务可不填密钥。"
-    if offline and httpx.URL(item["url"]).host not in ("127.0.0.1", "::1"):
-        return "当前为离线模式，仅可连接本机回环地址。"
-    return ""
-
-
-class AnalysisSession:
-    """One-time confirmations belong to the current login and never contain credentials."""
-
-    def __init__(self):
-        self.previews = {}
-        self.running = False
-
-    def discard(self, ticket):
-        self.previews.pop(ticket, None)
-
-    def preview(self, vault, data, offline):
-        settings = ai_settings.read(vault)
-        check(settings["version"] == data.get("version"), "服务配置已更新，请重新打开 AI 分析", 409)
-        provider = data["provider"]
-        item = settings["providers"][provider]
-        test = data["topic"] == "test"
-        if not test:
-            check(
-                data.get("rev") == vault.ledger.rev and data.get("on") == today(),
-                "账本有更新，请刷新后再预览",
-                409,
-            )
-        request = {k: data.get(k, "") for k in ("scope", "topic", "mode", "question")}
-        body, display = proposal(vault.ledger, request, provider, item)
-        reason = _blocked(vault, item, offline)
-        ticket = ""
-        if not reason:
-            now = time.monotonic()
-            for old, pending in list(self.previews.items()):
-                if now - pending[0] >= 300:
-                    self.discard(old)
-            ticket = uid()
-            self.previews[ticket] = (
-                now,
-                settings["version"],
-                provider,
-                request,
-                body,
-                vault.ledger.rev,
-                today(),
-            )
-            while len(self.previews) > 6:
-                self.previews.pop(next(iter(self.previews)))
-        return dict(
-            ticket=ticket,
-            provider=provider,
-            url=ai_settings.endpoint(item),
-            body=body,
-            blocked=reason,
-            display=display,
-        )
-
-    def begin(self, vault, data, offline):
-        check(set(data) == {"ticket", "confirm"} and data.get("confirm") is True, "请先核对发送内容")
-        check(not self.running, "上一条分析仍在进行，请稍后再试", 409)
-        pending = self.previews.pop(data["ticket"], None)
-        check(pending and time.monotonic() - pending[0] < 300, "预览已失效，请重新预览", 409)
-        _, version, provider, request, body, rev, on = pending
-        settings = ai_settings.read(vault)
-        check(version == settings["version"], "服务配置已更新，请重新预览", 409)
-        item = settings["providers"][provider]
-        reason = _blocked(vault, item, offline)
-        check(not reason, reason, 409)
-        if request["topic"] != "test":
-            check(rev == vault.ledger.rev and on == today(), "账本有更新，请重新预览", 409)
-            # Background quote updates do not increment the ledger revision.
-            current, _ = proposal(vault.ledger, request, provider, item)
-            check(body == current, "行情已变化，请重新预览", 409)
-        self.running = True
-        return item, body

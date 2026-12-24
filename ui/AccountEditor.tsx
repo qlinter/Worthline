@@ -14,7 +14,7 @@ import {
   preferredOption,
   purposeFields,
 } from './accountFields'
-import type { Scope, Line } from './types'
+import type { AccountFocus, Scope, Line } from './types'
 
 const labels = {
   name: '账户名称',
@@ -42,7 +42,17 @@ const labels = {
 type EditField = keyof typeof labels
 const fields = Object.keys(labels) as EditField[]
 
-export function EditAccount({ id, category, fallback }: { id?: string; category?: string; fallback?: Line }) {
+export function EditAccount({
+  id,
+  category,
+  fallback,
+  focus,
+}: {
+  id?: string
+  category?: string
+  fallback?: Line
+  focus?: AccountFocus
+}) {
   const { state, scope, open, mutate, setScope } = useBook()
   const found = state.positions.find((p) => p.id === id)
   const [opened] = useState(found)
@@ -93,8 +103,13 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
   const amountInput = useRef<HTMLInputElement>(null)
   const notice = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (id) amountInput.current?.focus({ preventScroll: true })
-  }, [id])
+    if (!id) return
+    const target = focus && amountInput.current?.form?.elements.namedItem(focus)
+    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
+      target.focus()
+      if (target instanceof HTMLInputElement && target.type === 'text') target.select()
+    } else amountInput.current?.focus({ preventScroll: true })
+  }, [id, focus])
   const [original, rebase] = useState(form)
   const [initialBalance, acceptBalance] = useState(balance)
   // The option ID and its calculation base always travel together.
@@ -164,7 +179,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
 
   const held = scope === 'edu' && form.book !== 'edu' && Number(form.share) > 0
   const opening = !!p && state.withReturns.includes(p.id)
-  const [expanded, expand] = useState(false)
+  const [expanded, expand] = useState(focus === 'custody' || focus === 'area' || focus === 'use')
   if (id && !p)
     return (
       <Dialog title="账户已删除">
@@ -328,6 +343,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             {!compact && (
               <Field label="机构或保管位置">
                 <input
+                  name="institution"
                   value={form.institution}
                   placeholder="可填别名"
                   onChange={(e) => patch({ institution: e.target.value })}
@@ -345,6 +361,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             />
             <ManagedSelect
               label="分类"
+              name="category"
               options={values}
               required
               value={categoryId}
@@ -359,6 +376,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             )}
             <Field label="货币 / 单位">
               <Select
+                field="unit"
                 values={form.category === 'crypto' ? state.units : state.units.filter((u) => !isCoin(u))}
                 value={form.unit}
                 onChange={(unit) => patch({ unit })}
@@ -396,7 +414,12 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             {(debt || ['定存', '应收'].includes(form.calcRule)) && (
               <div className="formGrid wide maturityFields">
                 <Field label="到期日">
-                  <input type="date" value={form.due} onChange={(e) => patch({ due: e.target.value })} />
+                  <input
+                    name="due"
+                    type="date"
+                    value={form.due}
+                    onChange={(e) => patch({ due: e.target.value })}
+                  />
                 </Field>
                 {form.calcRule === '定存' && (
                   <label className="check">
@@ -412,6 +435,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                   <label className="check">
                     <input
                       type="checkbox"
+                      name="certain"
                       checked={form.certain}
                       onChange={(e) => patch({ certain: e.target.checked })}
                     />
@@ -423,6 +447,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             {form.calcRule === '理财' && (
               <Field label="快速赎回天数" hint="0 天当日可用，最多 90 天，留空待确认">
                 <input
+                  name="redeemDays"
                   inputMode="numeric"
                   value={form.redeemDays}
                   onChange={(e) => patch({ redeemDays: e.target.value })}
@@ -461,6 +486,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             {form.category === 'crypto' && (
               <Field wide label="crypto 账户标识" hint="法币总值和代币明细只选一种">
                 <input
+                  name="wallet"
                   maxLength={60}
                   value={form.wallet}
                   onChange={(e) => patch({ wallet: e.target.value })}
@@ -475,6 +501,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                 hint={['XUSD', 'XSGD'].includes(form.unit) ? '仅限 StraitsX 发行的 ' + form.unit : undefined}
               >
                 <input
+                  name="network"
                   value={form.network}
                   onChange={(e) => patch({ network: e.target.value })}
                   placeholder="如 Ethereum 主网，不要填写私钥或地址"
@@ -495,6 +522,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                   </Field>
                   <Field label="国家或地区细分">
                     <input
+                      name="area"
                       maxLength={40}
                       value={form.area}
                       onChange={(e) => patch({ area: e.target.value })}
@@ -503,6 +531,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                   </Field>
                   <ManagedSelect
                     label="托管方式"
+                    name="custody"
                     options={optionLabels(state.custodyOptions)}
                     value={form.custody}
                     onChange={(custody) => patch({ custody })}
@@ -511,6 +540,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
                   {!debt && (
                     <ManagedSelect
                       label="资金限制"
+                      name="use"
                       options={optionLabels(state.useOptions)}
                       value={needUse ? '' : purposeKey}
                       required
@@ -646,6 +676,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
 }
 
 function ManagedSelect({
+  name,
   label,
   options,
   value,
@@ -655,6 +686,7 @@ function ManagedSelect({
   action = '管理',
   hint,
 }: {
+  name?: AccountFocus
   label: string
   options: Record<string, string>
   action?: string
@@ -678,7 +710,13 @@ function ManagedSelect({
           {action}
         </button>
       </span>
-      <select id={id} required={required} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select
+        name={name}
+        id={id}
+        required={required}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
         {(!required || !value) && (
           <option disabled={required} value="">
             {required ? '请选择' + label : '未填'}

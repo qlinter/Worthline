@@ -306,6 +306,9 @@ export function Overview() {
           <button className="link" onClick={() => go('markets')}>
             查看行情
           </button>
+          <button className="link" onClick={() => go('insights', '缺价')}>
+            涉及账户
+          </button>
         </Note>
       )}
       {!!v.stale.length && (
@@ -313,6 +316,9 @@ export function Overview() {
           {v.stale.join('、')} 报价已延迟。{' '}
           <button className="link" onClick={() => go('markets')}>
             查看取价依据
+          </button>
+          <button className="link" onClick={() => go('insights', '报价延迟')}>
+            涉及账户
           </button>
         </Note>
       )}

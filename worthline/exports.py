@@ -195,7 +195,7 @@ def card_budget_tables(summary, *, masked):
             ["净额为负", "净节余"],
             ["统计范围", "两项均已填的月份"],
             ["月度超支合计（元）", amount(summary["calculatedOver"])],
-            ["总超支调整（元）", amount(summary["overAdjustment"])],
+            ["超支基数（元）", amount(summary["overBase"] or "0.00")],
         ],
     }
 

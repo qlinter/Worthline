@@ -59,6 +59,7 @@ function App() {
     [busy, setBusy] = useState(false)
   const [checkDate, setCheckDate] = useState('')
   const [accountListVersion, resetAccountList] = useState(0)
+  const [insightSource, locate] = useState('')
   const [specialId, filterSpecial] = useState('')
   const [stopped, setStopped] = useState(false)
   useProfileTheme(state?.storage?.backupTag, !!state?.demo)
@@ -100,6 +101,7 @@ function App() {
       if (target !== scope) getState(target).catch((e) => msg(errorText(e), true))
       else resetAccountList((n) => n + 1)
     }
+    locate(p === 'insights' ? target || '' : '')
     filterSpecial(p === 'special' ? target || '' : '')
     show(p)
     open(null)
@@ -231,7 +233,7 @@ function App() {
       polling = true
       last = Date.now()
       try {
-        const ping = await api<Pick<State, 'market' | 'today' | 'rev' | 'warning'>>('ping', {
+        const ping = await api<Pick<State, 'market' | 'today' | 'rev' | 'aiRevision' | 'warning'>>('ping', {
           activity: dirty.current,
           visible: !document.hidden,
         })
@@ -245,8 +247,11 @@ function App() {
           st.market.checkedMinute !== ping.market.checkedMinute
         ) {
           await reload()
-        } else if (JSON.stringify(st.market) !== JSON.stringify(ping.market)) {
-          setState((x) => x && { ...x, market: ping.market })
+        } else if (
+          st.aiRevision !== ping.aiRevision ||
+          JSON.stringify(st.market) !== JSON.stringify(ping.market)
+        ) {
+          setState((x) => x && { ...x, market: ping.market, aiRevision: ping.aiRevision })
         }
       } catch (e) {
         if (!exiting && sessionToken()) msg(errorText(e), true)
@@ -540,7 +545,7 @@ function App() {
             {state.warning && <p className="error">{state.warning}</p>}
             {page === 'overview' && <Overview />}
             {page === 'payments' && <Plans />}
-            {page === 'insights' && <Insights key={scope} />}
+            {page === 'insights' && <Insights key={scope} source={insightSource} />}
             {page === 'ai' && <AIAnalysis key={scope} />}
             {page === 'accounts' && <Accounts key={scope + ':' + accountListVersion} />}
             {page === 'activity' && <ActivityPage />}

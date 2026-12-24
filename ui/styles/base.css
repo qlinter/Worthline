@@ -812,13 +812,13 @@ textarea {
   padding: 22px var(--gutter) 36px;
 }
 .pageHead {
-  min-height: 40px;
+  --page-action-height: 40px;
   margin-bottom: var(--gap);
   gap: 12px;
-  flex-wrap: wrap;
 }
 .pageTitle {
-  flex-shrink: 0;
+  flex: none;
+  margin-inline-end: auto;
 }
 .accountActions .importAction {
   color: var(--muted);
@@ -851,8 +851,10 @@ textarea {
     border-right: 1px solid var(--field-border);
   }
 }
-.headActions > :is(select, .btn) {
-  min-height: 40px;
+.pageTitle,
+.headActions > .btn,
+.layoutToggle {
+  min-height: var(--page-action-height);
 }
 .headActions:empty {
   display: none;
@@ -860,7 +862,6 @@ textarea {
 .headActions {
   flex-wrap: wrap;
 }
-.pageHead:has(.specialActions),
 .specialActions {
   min-width: 0;
   flex-wrap: nowrap;
@@ -874,6 +875,7 @@ textarea {
   appearance: none;
   field-sizing: content;
   width: 100%;
+  height: var(--page-action-height);
   padding-inline: 14px 36px;
   font-weight: 500;
   text-overflow: ellipsis;

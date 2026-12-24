@@ -2,76 +2,30 @@
 
 import asyncio
 import json
-import time
 from datetime import date, timedelta
 
 import httpx
 import pytest
-from local_api import client, sign_in
+from ai_helpers import (
+    ADDRESS,
+    ARCHIVE,
+    CREDENTIAL,
+    MODELS,
+    PROBE,
+    PW,
+    SEND,
+    SETTINGS,
+    USER,
+    analysis_request,
+    config,
+    form,
+    position,
+)
+from ai_helpers import ai_client as ai_client
+from local_api import sign_in
 
-from worthline import ai_analysis, ai_provider, ai_settings, books, ledger, reports
+from worthline import ai_analysis, ai_provider, ai_settings, books, ledger, pricing, reports
 from worthline.common import Issue, today
-
-USER = "测试-AI"
-PW = "synthetic-password"
-CREDENTIAL = "test-credential-unused"
-ADDRESS = "http://127.0.0.1:11434/v1"
-SETTINGS = "/api/ai/settings"
-PREVIEW = "/api/ai/preview"
-SEND = "/api/ai/analyze"
-
-
-@pytest.fixture
-def http(tmp_path):
-    with client(tmp_path) as http:
-        sign_in(http, USER, PW)
-        yield http
-
-
-def config(http, **extra):
-    data = dict(
-        version=http.get(SETTINGS).json()["version"],
-        provider="custom",
-        url=ADDRESS,
-        model="synthetic",
-        protocol="chat",
-    )
-    response = http.post(SETTINGS, json=data | extra)
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def position(b, name="户名-私密", category="活期", value="12345.67", **extra):
-    return ledger.position(
-        b,
-        dict(
-            name=name,
-            value=value,
-            category=category,
-            unit="CNY",
-            institution="机构-私密",
-            note="备注-私密",
-            basis="依据-私密",
-            on=today(),
-        )
-        | extra,
-    )
-
-
-def preview(http, **extra):
-    settings = http.get(SETTINGS).json()
-    data = dict(
-        topic="overview",
-        scope="main",
-        mode="ratio",
-        provider=settings["active"],
-        rev=http.app.state.runtime.vault.ledger.rev,
-        on=today(),
-        version=settings["version"],
-    )
-    response = http.post(PREVIEW, json=data | extra)
-    assert response.status_code == 200, response.text
-    return response.json()
 
 
 def test_settings_are_local_per_user_and_not_in_backups(http, tmp_path):
@@ -81,6 +35,8 @@ def test_settings_are_local_per_user_and_not_in_backups(http, tmp_path):
     assert initial["providers"]["deepseek"]["model"] == "deepseek-flash"
     v = http.app.state.runtime.vault
     image = v.ledger.db.serialize()
+    reflected = http.post(SETTINGS, json=form(http, key=CREDENTIAL, model="model-" + CREDENTIAL))
+    assert reflected.status_code == 422 and CREDENTIAL not in reflected.text
     saved = config(http, key=CREDENTIAL, model="local-model:13b")
     assert saved["providers"]["custom"]["keySet"] and CREDENTIAL not in str(saved)
     assert CREDENTIAL not in http.get(SETTINGS).text
@@ -91,8 +47,11 @@ def test_settings_are_local_per_user_and_not_in_backups(http, tmp_path):
     assert config(http, key="")["providers"]["custom"]["keySet"]
     assert http.post("/api/lock", json={}).is_success
     assert http.get(SETTINGS).status_code == 401
-    assert http.post(PREVIEW, json={}).status_code == 401
+    for path in (PROBE, MODELS):
+        assert http.post(path, json={}).status_code == 401
     assert http.post(SEND, json={}).status_code == 401
+    assert http.get(ARCHIVE, params={"scope": "main"}).status_code == 401
+    assert http.post(ARCHIVE + "/x/delete", json={"scope": "main"}).status_code == 401
     sign_in(http, "另一位测试者", PW)
     assert http.get(SETTINGS).json() == initial
     http.post("/api/lock", json={})
@@ -159,60 +118,59 @@ def test_summary_uses_only_allowed_aggregates_and_excludes_unselected_books(http
         position(b, categoryKey=custom)
         position(b, "到期-私密", "借款", "123.45", due=today())
         b.put("evidence", dict(name="附件-私密", position="secret-id"))
-    config(http)
-    ratio = preview(http)
-    assert ratio["ticket"] and "12345" not in str(ratio) and "私密" not in str(ratio)
-    assert "100.00" in str(ratio) and "99.00" in str(ratio)
-    assert ratio["display"]["summary"]["按流动性分组的资产"] == {"即时资金": "100.00"}
     for scope in ("main", "family"):
-        for topic in ("overview", "cash"):
-            packet = preview(http, topic=topic, scope=scope, mode="amount", question="需要核对什么？")
-            body = str(packet["body"])
-            display = packet["display"]
-            expected = json.dumps(display["summary"], ensure_ascii=False, indent=2)
-            assert packet["body"]["messages"][1]["content"] == (
-                display["focus"] + "\n" + expected + "\n补充问题：" + display["question"]
-            )
-            assert "12345.67" in body and "12222.22" in body and "需要核对什么" in body
-            assert "私密" not in body and "332244" not in body and "secret-id" not in body
-            assert ("未来90天" in body) == (topic == "cash")
+        ratio = ai_analysis.summarize(v.ledger, scope, "ratio")
+        assert "12345" not in str(ratio) and "私密" not in str(ratio)
+        assert ratio["当前估值"]["净资产"] == "99.00"
+        assert ratio["按流动性分组的资产"] == {"即时资金": "100.00"}
+        assert ratio["未来30天"]["预计期末现金"] == "99.00"
+        amount = ai_analysis.summarize(v.ledger, scope, "amount")
+        assert amount["当前估值"]["总资产"] == "12345.67"
+        assert amount["当前估值"]["净资产"] == "12222.22"
+        assert amount["按类别分组的资产组内占比（%）"] == {"活期": "100.00"}
+        assert amount["关键比例（%）"]["负债占资产"] == "1.00"
+        assert amount["已确认月报"] == []
+        assert (
+            "私密" not in str(amount) and "332244" not in str(amount) and "secret-id" not in str(amount)
+        )
     assert v.ledger.rev == 1
 
 
 def test_missing_prices_empty_data_and_no_month_never_sent_as_zero(http):
     v = http.app.state.runtime.vault
     with pytest.raises(Issue, match="没有可分析"):
-        ai_analysis.summarize(v.ledger, "main", "overview", "ratio")
+        ai_analysis.summarize(v.ledger, "main", "ratio")
     with v.change() as b:
         position(b, unit="USD")
     with pytest.raises(Issue, match="缺少报价"):
-        ai_analysis.summarize(v.ledger, "main", "cash", "amount")
+        ai_analysis.summarize(v.ledger, "main", "amount")
     with pytest.raises(Issue):
-        ai_analysis.summarize(v.ledger, "bad", "overview", "amount")
+        ai_analysis.summarize(v.ledger, "bad", "amount")
 
 
-def test_latest_six_confirmed_months_only_without_report_notes(http):
+def test_latest_twelve_confirmed_months_only_without_notes_or_duplicate_versions(http):
     v = http.app.state.runtime.vault
     with v.change() as b:
         position(b, on="2020-01-01")
-        with pytest.raises(Issue, match="没有已确认月报"):
-            ai_analysis.summarize(b, "main", "history", "amount")
-        for n in range(8):
-            on = (date(2021, 2 + n, 1) - timedelta(days=1)).isoformat()
+        assert "暂无" in ai_analysis.summarize(b, "main", "amount")["月报复盘"]
+        for n in range(15):
+            on = (date(2021 + (1 + n) // 12, (1 + n) % 12 + 1, 1) - timedelta(days=1)).isoformat()
             view = ledger.valuation(b, on, "main")
             key = reports.period_key("main", on, "month")
             saved = reports.record_snapshot(b, view, key, "month", [], [], "月报-私密", "")
-            if n == 7:
+            if n == 14:
                 reports.record_snapshot(b, view, key, "month", [saved], [], "说明-私密", "修订原因-私密")
-    result = ai_analysis.summarize(v.ledger, "main", "history", "ratio")
+    result = ai_analysis.summarize(v.ledger, "main", "ratio")
     assert "私密" not in str(result) and "12345" not in str(result)
     records = result["已确认月报"]
     assert (
-        len(records) == 6 and records[0]["日期"] == "2021-03-31" and records[-1]["日期"] == "2021-08-31"
+        len(records) == 12 and records[0]["日期"] == "2021-04-30" and records[-1]["日期"] == "2022-03-31"
     )
+    assert all(r["与上份连续"] for r in records[1:])
+    assert result["当前较最近月报变化"]["净资产"] == "0.00"
 
 
-def test_preview_then_explicit_confirmation_only_once(http, monkeypatch):
+def test_one_click_generates_all_sections_and_rejects_duplicate_or_custom_payload(http, monkeypatch):
     calls = []
 
     async def complete(item, body):
@@ -224,119 +182,114 @@ def test_preview_then_explicit_confirmation_only_once(http, monkeypatch):
     with state.vault.change() as b:
         position(b)
     config(http)
-    draft = preview(http, question="今天如何核对？")
-    ticket = dict(ticket=draft["ticket"])
-    assert http.post(SEND, json=ticket).status_code == 422
-    assert http.post(SEND, json=dict(**ticket, confirm=1)).status_code == 422
-    assert http.post(SEND, json=dict(**ticket, confirm=True, url=ADDRESS + "/other")).status_code == 422
+    packet = analysis_request(http)
+    for wrong in (
+        {"topic": "test"},
+        {"url": ADDRESS + "/other"},
+        {"body": "外来输入"},
+        {"question": "未授权内容"},
+        {"mode": "unknown"},
+        {"requestId": ""},
+    ):
+        assert http.post(SEND, json=packet | wrong).status_code == 422
+    assert http.post("/api/ai/preview", json={}).status_code == 404
+    assert http.post("/api/ai/discard", json={}).status_code == 404
     assert not calls
-    confirmed = dict(**ticket, confirm=True)
-    assert http.post(SEND, json=confirmed).json() == {"text": "模拟答复"}
-    assert http.post(SEND, json=confirmed).status_code == 409
-    assert calls == [draft["body"]] and state.vault.ledger.rev == 1
+    assert http.post(SEND, json=packet).json() == {"text": "模拟答复"}
+    assert http.post(SEND, json=packet).status_code == 409
+    assert len(calls) == 1 and state.vault.ledger.rev == 1
+    instruction, prompt = calls[0]["messages"]
+    assert all(x in instruction["content"] for x in ("资产体检", "现金安排", "月报复盘"))
+    assert json.loads(prompt["content"]) == ai_analysis.summarize(state.vault.ledger, "main", "ratio")
 
 
-def test_discarded_preview_cannot_be_reused(http, monkeypatch):
-    async def reject(*args):
-        pytest.fail("cancelled preview must not be sent")
-
-    monkeypatch.setattr(ai_provider, "complete", reject)
-    config(http)
-    ticket = preview(http, topic="test")["ticket"]
-    other = preview(http, topic="test")["ticket"]
-    assert http.post("/api/ai/discard", json={"ticket": ticket}).is_success
-    assert http.post(SEND, json={"ticket": ticket, "confirm": True}).status_code == 409
-    assert list(http.app.state.runtime.ai.previews) == [other]
-
-
-def test_stale_confirmation_and_lock_never_send(http, monkeypatch):
-    state = http.app.state.runtime
+def test_changed_data_settings_and_pending_requests_never_send(http, monkeypatch):
+    runtime = http.app.state.runtime
     config(http)
 
     async def reject(*args):
-        pytest.fail("stale analysis must not be sent")
+        pytest.fail("A stale request must not be sent")
 
     monkeypatch.setattr(ai_provider, "complete", reject)
-    with state.vault.change() as b:
+    with runtime.vault.change() as b:
         position(b)
-
-    def ticket():
-        return dict(ticket=preview(http)["ticket"], confirm=True)
-
-    changed = ticket()
-    with state.vault.change() as b:
-        position(b, "新账户")
-    assert http.post(SEND, json=changed).status_code == 409
-    old = ticket()
+    packet = analysis_request(http)
+    for extra in ({"market": 1}, {"rev": -1}, {"on": "2001-01-01"}, {"provider": "deepseek"}):
+        assert http.post(SEND, json=packet | extra).status_code == 409
+    runtime.market_rev += 1
+    assert "行情" in http.post(SEND, json=packet).text
+    packet = analysis_request(http)
+    with runtime.vault.change() as b:
+        position(b, "更新")
+    assert "账本" in http.post(SEND, json=packet).text
+    old = form(http)
+    packet = analysis_request(http)
     config(http, model="second")
-    assert http.post(SEND, json=old).status_code == 409
-    expired = ticket()
-    k = expired["ticket"]
-    state.ai.previews[k] = (time.monotonic() - 301, *state.ai.previews[k][1:])
-    assert http.post(SEND, json=expired).status_code == 409
-    queued = ticket()
-    state.ai.running = True
-    assert http.post(SEND, json=queued).status_code == 409
-    state.ai.running = False
+    for path, data in ((SEND, packet), (MODELS, old), (PROBE, old)):
+        assert http.post(path, json=data).status_code == 409
+    runtime.ai.running = True
+    for path in (SEND, PROBE, MODELS):
+        assert (
+            http.post(path, json=analysis_request(http) if path == SEND else form(http)).status_code
+            == 409
+        )
+    runtime.ai.running = False
     assert http.post("/api/lock", json={}).is_success
-    sign_in(http, USER, PW, "unlock")
-    assert http.post(SEND, json=queued).status_code == 409
-
-
-def test_unchanged_revision_does_not_allow_changed_quotes(http):
-    from worthline import pricing
-
-    state = http.app.state.runtime
-    config(http)
-    with state.vault.change() as b:
-        position(b, unit="USD")
-        pricing.set_override(b, dict(symbol="USD", on=today(), price="7", reason="测试"))
-    pending = preview(http, mode="amount")
-    rev = state.vault.ledger.rev
-    with state.vault.change(background=True) as b:
-        pricing.set_override(b, dict(symbol="USD", on=today(), price="7.2", reason="更新"))
-    assert state.vault.ledger.rev == rev
-    result = http.post(SEND, json={"ticket": pending["ticket"], "confirm": True})
-    assert result.status_code == 409 and "行情" in result.text
+    assert http.post(SEND, json=packet).status_code == 401
 
 
 def test_demo_and_offline_cannot_send_external_requests(http):
     for service in ("openai", "deepseek"):
         url, protocol, model = ai_settings.PRESETS[service]
         config(http, provider=service, model=model, protocol=protocol, url=url, key=CREDENTIAL)
-        packet = preview(http, topic="test", question="不应发送")
-        assert not packet["ticket"] and "离线" in packet["blocked"]
-        assert "不应发送" not in str(packet["body"]) and CREDENTIAL not in str(packet)
+        data = form(http, provider=service, model=model, protocol=protocol, url=url)
+        for path in (PROBE, MODELS, SEND):
+            response = http.post(path, json=analysis_request(http) if path == SEND else data)
+            assert (
+                response.status_code == 409
+                and "离线" in response.text
+                and CREDENTIAL not in response.text
+            )
     http.post("/api/lock", json={})
     sign_in(http, "demo", PW, "demo")
     assert not http.get(SETTINGS).json()["providers"]["openai"]["keySet"]
     assert http.post(SETTINGS, json={"provider": "openai"}).status_code == 422
-    assert "演示" in preview(http)["blocked"]
+    for path in (SEND, MODELS, PROBE):
+        assert "演示" in http.post(path, json={}).text
 
 
-def test_lock_during_call_discards_reply_and_does_not_hold_ledger(http, monkeypatch):
+@pytest.mark.parametrize("path", [PROBE, MODELS, SEND])
+def test_lock_during_call_discards_reply_and_does_not_hold_ledger(http, monkeypatch, path):
     runtime = http.app.state.runtime
     config(http)
+    with runtime.vault.change() as b:
+        position(b)
 
-    async def complete(item, body):
+    async def complete(*args):
         assert not runtime.lock._is_owned()
         with runtime.lock:
             runtime.end()
         return "不应返回的内容"
 
     monkeypatch.setattr(ai_provider, "complete", complete)
-    reply = http.post(SEND, json=dict(ticket=preview(http, topic="test")["ticket"], confirm=True))
+    monkeypatch.setattr(ai_provider, "list_models", complete)
+    reply = http.post(path, json=analysis_request(http) if path == SEND else form(http))
     assert reply.status_code == 401 and "不应返回" not in reply.text
 
 
 def mocked_transport(monkeypatch, handler):
     original = httpx.AsyncClient
+    routes = []
 
     def make_client(**kwargs):
         assert not kwargs["follow_redirects"] and not kwargs["trust_env"]
+        # An explicit proxy creates a separate transport mount. Never let it bypass the mock.
+        routes.append(kwargs.pop("proxy", None))
         return original(**kwargs, transport=httpx.MockTransport(handler))
 
     monkeypatch.setattr(ai_provider.httpx, "AsyncClient", make_client)
+    monkeypatch.setattr(ai_provider, "_openai_proxy", lambda: None)
+    return routes
 
 
 @pytest.mark.parametrize("provider", ["openai", "deepseek"])
@@ -409,3 +362,420 @@ def test_errors_never_echo_payload_retry_or_redirect(monkeypatch, status):
         asyncio.run(ai_provider.complete(item, {}))
     assert len(calls) == 1 and CREDENTIAL not in str(error.value)
     assert error.value.status == (504 if status == "timeout" else 502)
+
+
+@pytest.mark.parametrize("service", ["openai", "deepseek", "custom"])
+def test_read_models_respects_base_path_and_limits_response(monkeypatch, service):
+    item = ai_settings.defaults()["providers"][service]
+    item["key"] = CREDENTIAL
+    if service == "custom":
+        item.update(url=ADDRESS, model="")
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        assert request.method == "GET" and not request.content
+        assert str(request.url) == item["url"] + "/models"
+        assert request.headers["authorization"] == "Bearer " + CREDENTIAL
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "tool/model:3b", "description": "私密"},
+                    {"id": "Example.1"},
+                    {"id": "Example.1"},
+                    {"id": CREDENTIAL},
+                    {"id": "test-" + CREDENTIAL},
+                    {},
+                    {"id": False},
+                    {"id": "x" * 129},
+                    {"id": "a b"},
+                    {"id": "<style>"},
+                ]
+            },
+        )
+
+    mocked_transport(monkeypatch, handler)
+    assert asyncio.run(ai_provider.list_models(item)) == ["Example.1", "tool/model:3b"]
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.Response(200, json={"data": []}),
+        httpx.Response(200, json={"data": CREDENTIAL}),
+        httpx.Response(200, json={"data": [{"id": CREDENTIAL}]}),
+        httpx.Response(200, text="not json"),
+        httpx.Response(200, content=b"x" * (ai_provider.LIMIT + 1)),
+        httpx.Response(404, text=CREDENTIAL),
+        httpx.Response(401, text=CREDENTIAL),
+        httpx.Response(302, headers={"location": "https://example.invalid"}, text=CREDENTIAL),
+    ],
+)
+def test_list_errors_hide_credentials_and_allow_manual_entry(monkeypatch, reply):
+    item = ai_settings.defaults()["providers"]["openai"]
+    item["key"] = CREDENTIAL
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return reply
+
+    mocked_transport(monkeypatch, handle)
+    with pytest.raises(Issue) as error:
+        asyncio.run(ai_provider.list_models(item))
+    assert error.value.status == 502 and CREDENTIAL not in str(error.value)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("protocol", ["chat", "responses"])
+def test_draft_actions_never_save_or_send_ledger_data(http, monkeypatch, tmp_path, protocol):
+    runtime = http.app.state.runtime
+    with runtime.vault.change() as b:
+        position(b)
+    before = http.get(SETTINGS).json()
+    draft = form(http, protocol=protocol, key=CREDENTIAL)
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        assert request.headers["authorization"] == "Bearer " + CREDENTIAL
+        assert "私密" not in request.content.decode() and b"12345" not in request.content
+        if request.method == "GET":
+            assert not request.content
+            return httpx.Response(200, json={"models": [{"name": "offline:latest"}]})
+        body = json.loads(request.content)
+        assert body["model"] == "synthetic"
+        assert "连接正常" in str(body) and "总资产" not in str(body)
+        if protocol == "responses":
+            assert body["store"] is False
+            return httpx.Response(
+                200,
+                json={
+                    "output": [
+                        {"type": "message", "content": [{"type": "output_text", "text": "不展示原文"}]}
+                    ]
+                },
+            )
+        return httpx.Response(200, json={"choices": [{"message": {"content": "不展示原文"}}]})
+
+    mocked_transport(monkeypatch, handler)
+    assert http.post(MODELS, json={k: v for k, v in draft.items() if k != "model"}).json() == {
+        "models": ["offline:latest"]
+    }
+    assert http.post(PROBE, json=draft | {"model": ""}).status_code == 422
+    assert http.post(PROBE, json=draft).json() == {"ok": True}
+    assert http.get(SETTINGS).json() == before and not (tmp_path / ai_settings.SETTINGS).exists()
+    assert runtime.vault.ledger.rev == 1 and len(calls) == 2
+    config(http, key=CREDENTIAL, protocol=protocol)
+    saved = form(http, protocol=protocol, key="")
+    for path in (MODELS, PROBE):
+        assert http.post(path, json=saved).status_code == 200
+        assert http.post(path, json=saved | {"url": ADDRESS + "/new"}).status_code == 422
+        assert http.post(path, json=draft).status_code == 409
+    assert len(calls) == 4 and not runtime.ai.running
+
+
+@pytest.mark.parametrize("quantity", ["0.00000001", "0.000000001"])
+def test_ratios_are_derived_before_currency_rounding_and_history_uses_same_base(book, quantity):
+    on = "2024-01-31"
+    position(book, category="crypto", value=quantity, unit="BTC", on=on)
+    for as_of in (on, today()):
+        for symbol, price in (("USD", 7), ("BTC", 100000)):
+            pricing.set_override(book, dict(symbol=symbol, price=price, on=as_of, reason="合成报价"))
+    historical = ledger.valuation(book, on)
+    reports.record_snapshot(
+        book, historical, reports.period_key("main", on, "month"), "month", [], [], "私密", ""
+    )
+    info = ai_analysis.summarize(book, "main", "ratio")
+    assert info["按币种分组的资产"] == {"BTC": "100.00"}
+    assert info["按流动性分组的资产"] == {"需出售或赎回": "100.00"}
+    assert info["关键比例（%）"]["最大单一账户占资产"] == "100.00"
+    assert info["当前估值"]["总资产"] == info["已确认月报"][0]["总资产"] == "100.00"
+    assert info["当前较最近月报变化"]["净资产"] == "0.00"
+
+
+def test_combined_asset_cash_and_month_metrics_use_same_scope(book):
+    on = "2025-01-31"
+    position(book, "持有-私密", value="1000", share=30, on=on)
+    position(book, "外币-私密", value="100", unit="USD", region="Offshore", on=on, use="受限")
+    position(book, "信用卡-私密", "信用卡", "900", on=on, due=today())
+    pricing.set_override(book, dict(symbol="USD", price="6", on=on, reason="模拟"))
+    view = ledger.valuation(book, on)
+    reports.record_snapshot(
+        book, view, reports.period_key("main", on, "month"), "month", [], [], "私密", ""
+    )
+    pricing.set_override(book, dict(symbol="USD", price="7", on=today(), reason="模拟"))
+    reports.plan_payment(book, dict(name="计划-私密", amount="100", income=True, due=today()))
+    due = (date.fromisoformat(today()) + timedelta(days=60)).isoformat()
+    position(book, "应收-私密", "应收", "300", due=due)
+    info = ai_analysis.summarize(book, "main", "amount")
+    assert "私密" not in str(info)
+    assert info["按资金限制分组的资产"] == {
+        "教育基金归属": "300.00",
+        "可自由支配": "1000.00",
+        "限制使用": "700.00",
+    }
+    assert info["按地区分组的资产组内占比（%）"] == {"Offshore": "35.00", "Onshore": "65.00"}
+    assert info["关键比例（%）"]["自由现金占资产"] == "35.00"
+    assert info["未来30天"]["预计最低现金"] == "-100.00"
+    assert info["未来30天"]["首次缺口日期"] == today()
+    assert info["未来30天"]["流出中到期债务还款"] == "900.00"
+    assert info["未来30天"]["未纳入待核项数"] == 0
+    assert info["未来90天"]["未纳入待核项数"] == 1
+    assert info["当前较最近月报净资产变化来源"]["汇兑影响"] == "100.00"
+    assert info["当前较最近月报净资产变化来源"]["范围与划拨"] == "300.00"
+    assert info["当前较最近月报变化"]["净资产"] == "400.00"
+    edu = ai_analysis.summarize(book, "edu", "ratio")
+    assert "未来30天" not in edu and "不计入" in edu["现金安排"]
+    assert edu["按资金限制分组的资产"] == {"教育基金归属": "100.00"}
+
+
+def test_ratio_mode_for_debt_only_no_spurious_infinite_percent(book):
+    position(book, "负债", "借款", "100")
+    result = ai_analysis.summarize(book, "main", "ratio")
+    assert "总负债" in result["单位"]
+    assert result["当前估值"]["净资产"] == "-100.00"
+    assert result["关键比例（%）"]["负债占资产"] is None
+    assert result["未来90天"]["有不确定项目未纳入"]
+
+
+def test_model_failure_does_not_retry_or_leave_login_busy(http, monkeypatch):
+    runtime = http.app.state.runtime
+    with runtime.vault.change() as b:
+        position(b)
+    config(http)
+    calls = []
+
+    async def timeout(*args):
+        calls.append(1)
+        raise Issue("未自动重试", 504)
+
+    monkeypatch.setattr(ai_provider, "complete", timeout)
+    payload = analysis_request(http)
+    assert http.post(SEND, json=payload).status_code == 504
+    assert http.post(SEND, json=payload).status_code == 409
+    assert not runtime.ai.running and len(calls) == 1
+
+
+def test_openai_system_proxy_honors_windows_when_environment_only_has_no_proxy(monkeypatch):
+    net = ai_provider.network
+    env = {"no": "127.0.0.1,localhost"}
+    monkeypatch.setattr(net, "getproxies_environment", lambda: env)
+    monkeypatch.setattr(
+        net, "getproxies_registry", lambda: {"https": "http://127.0.0.1:14555"}, raising=False
+    )
+    monkeypatch.setattr(net, "proxy_bypass_registry", lambda host: False, raising=False)
+    assert ai_provider._openai_proxy() == "http://127.0.0.1:14555"
+    monkeypatch.setattr(net, "proxy_bypass_registry", lambda host: host == "api.openai.com")
+    assert ai_provider._openai_proxy() is None
+    env.update(https="proxy.invalid:8080")
+    assert ai_provider._openai_proxy() == "http://proxy.invalid:8080"
+    env.update(no=".openai.com")
+    assert ai_provider._openai_proxy() is None
+    env.update(no="*", https="socks5://proxy.invalid")
+    assert ai_provider._openai_proxy() is None
+    env.update(no="")
+    with pytest.raises(Issue, match="HTTPS 代理"):
+        ai_provider._openai_proxy()
+
+
+def test_openai_three_actions_use_one_route_no_change_to_custom_or_local(monkeypatch):
+    calls = []
+    services = ai_settings.defaults()["providers"]
+    service = services["openai"]
+    service["key"] = CREDENTIAL
+
+    def handler(request):
+        calls.append(request)
+        if request.method == "GET":
+            rows = [
+                "gpt-image-1",
+                "whisper-1",
+                "tts-1",
+                "text-embedding-3-small",
+                "gpt-realtime",
+                "gpt-6-luna",
+            ]
+            return httpx.Response(200, json={"data": [{"id": name} for name in rows]})
+        body = json.loads(request.content)
+        assert request.url.path == "/v1/responses" and body["store"] is False
+        assert body["reasoning"]["effort"] == ("none" if body["input"] == "测试" else "low")
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {"type": "reasoning", "summary": []},
+                    {"type": "message", "content": [{"type": "output_text", "text": "分析"}]},
+                ],
+            },
+        )
+
+    routes = mocked_transport(monkeypatch, handler)
+    proxy = "http://127.0.0.1:14555"
+    monkeypatch.setattr(ai_provider, "_openai_proxy", lambda: proxy)
+    assert asyncio.run(ai_provider.list_models(service)) == [service["model"]]
+    for test in (True, False):
+        body = ai_provider.body_for("openai", service, "固定指令", "测试" if test else "汇总", test=test)
+        assert asyncio.run(ai_provider.complete(service, body)) == "分析"
+    assert routes == [proxy] * 3 and len(calls) == 3
+    for other in (
+        services["deepseek"],
+        dict(services["custom"], url=ADDRESS),
+        dict(services["custom"], url="https://api.openai.com.example.invalid/v1"),
+    ):
+        assert "whisper-1" in asyncio.run(ai_provider.list_models(other))
+    assert routes[3:] == [None] * 3
+    for name, info in (("openai", dict(service, model="other")), ("custom", dict(service, url=ADDRESS))):
+        assert "reasoning" not in ai_provider.body_for(name, info, "固定指令", "测试", test=True)
+
+
+@pytest.mark.parametrize(
+    "problem, expected",
+    [
+        ("model_not_found", "重新选择"),
+        ("insufficient_quota", "额度不足"),
+        ("invalid_api_key", "密钥无效"),
+        ("rate_limit_exceeded", "过于频繁"),
+        ("proxy", "系统代理"),
+        ("connect", "连接超时"),
+        ("budget", "输出上限"),
+    ],
+)
+def test_openai_actionable_errors_are_sanitized_and_do_not_retry(monkeypatch, problem, expected):
+    item = ai_settings.defaults()["providers"]["openai"]
+    item["key"] = CREDENTIAL
+
+    def handler(request):
+        if problem == "proxy":
+            raise httpx.ProxyError(CREDENTIAL)
+        if problem == "connect":
+            raise httpx.ConnectTimeout(CREDENTIAL)
+        if problem == "budget":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "incomplete",
+                    "incomplete_details": {"reason": "max_output_tokens"},
+                    "output": [],
+                },
+            )
+        status = {"model_not_found": 404, "invalid_api_key": 401}.get(problem, 429)
+        return httpx.Response(status, json={"error": {"code": problem, "message": CREDENTIAL}})
+
+    routes = mocked_transport(monkeypatch, handler)
+    with pytest.raises(Issue, match=expected) as error:
+        asyncio.run(ai_provider.complete(item, {}))
+    assert len(routes) == 1 and CREDENTIAL not in str(error.value)
+
+
+def test_openai_login_survives_provider_auth_error_and_can_use_saved_settings(http, monkeypatch):
+    """The provider's 401 must not become a Worthline 401 or clear the user's session."""
+    runtime = http.app.state.runtime
+    with runtime.vault.change() as book:
+        position(book)
+    url, protocol, model = ai_settings.PRESETS["openai"]
+    draft = form(http, provider="openai", url=url, protocol=protocol, model=model, key=CREDENTIAL)
+    actions = []
+
+    def handler(request):
+        actions.append((request.method, request.url.path))
+        assert request.headers["authorization"] == "Bearer " + CREDENTIAL
+        if len(actions) == 1:
+            return httpx.Response(401, json={"error": {"code": "invalid_api_key", "message": CREDENTIAL}})
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": [{"id": model}]})
+        body = json.loads(request.content)
+        assert body["model"] == model and body["store"] is False
+        assert CREDENTIAL not in request.content.decode() and "户名-私密" not in request.content.decode()
+        if "连接正常" in body["input"]:
+            assert "总资产" not in json.dumps(body, ensure_ascii=False)
+            text = "连接正常"
+        else:
+            summary = json.loads(body["input"])
+            assert "关键比例（%）" in summary and "12345.67" not in body["input"]
+            text = "资产体检\n模拟分析"
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}],
+            },
+        )
+
+    mocked_transport(monkeypatch, handler)
+    # Only enable the mocked provider path, keeping background market sync off.
+    monkeypatch.setattr(runtime, "tick", lambda: None)
+    monkeypatch.setattr(runtime, "offline", False)
+    failure = http.post(PROBE, json=draft)
+    assert failure.status_code == 502 and "401" in failure.text and CREDENTIAL not in failure.text
+    assert not runtime.ai.running and not http.get(SETTINGS).json()["version"]
+    assert http.post(MODELS, json=draft).json() == {"models": [model]}
+    assert http.post(PROBE, json=draft).json() == {"ok": True}
+    assert http.post(SETTINGS, json=draft).json()["providers"]["openai"]["ready"]
+    assert http.post(SEND, json=analysis_request(http)).json() == {"text": "资产体检\n模拟分析"}
+    assert actions == [
+        ("POST", "/v1/responses"),
+        ("GET", "/v1/models"),
+        ("POST", "/v1/responses"),
+        ("POST", "/v1/responses"),
+    ]
+
+
+def test_local_issue_links_use_the_same_scope_as_ai_and_never_leave_the_book(http):
+    with http.app.state.runtime.vault.change() as book:
+        books.manage(book, dict(name="划拨私密", education=True))
+        imported = ledger.position(
+            book,
+            dict(
+                name="旧表私密",
+                institution="境外 / 资产",
+                category="活期",
+                value="20",
+                unit="CNY",
+                on=today(),
+                share=25,
+            ),
+            source="Blance Sheet!G10",
+        )
+        position(book, "有机构私密", value="80")
+        position(book, "无余额私密", value="0", institution="")
+        debt = position(book, "同名私密", "借款", "10", institution="")
+        other = books.manage(book, dict(name="不参与合并私密", included=False))["id"]
+        position(book, "其他私密", book=other, value="400", institution="")
+        earlier = (date.fromisoformat(today()) - timedelta(days=1)).isoformat()
+        reports.plan_payment(book, dict(name="同名私密", due=earlier, amount="300", income=True))
+        plan = book.all("plan")[0]
+    for scope in ("main", "family"):
+        local = http.get("/api/state", params={"scope": scope}).json()
+        missing = next(g for g in local["analysis"]["groups"]["机构"] if g["name"] == "未填机构")
+        assert imported["id"] in missing["ids"] and debt["id"] not in missing["ids"]
+        assert missing["percent"] == "20"
+        assert {p["id"]: p["amount"] for p in local["analysis"]["availableParts"]}[imported["id"]] == "15"
+        assert local["analysis"]["available"] == {"30": "95.00", "90": "95.00"}
+        for window in local["liquidity"]:
+            assert [r["name"] for r in window["pending"]] == ["同名私密"] * 2
+            due, income = window["pending"]
+            assert due["position"] == debt["id"] and due["reasons"] == ["未填到期日"]
+            assert income["planId"] == plan["id"] and income["reasons"] == ["收入逾期，到账待核"]
+        for mode in ("ratio", "amount"):
+            summary = ai_analysis.summarize(book, scope, mode)
+            assert summary["关键比例（%）"]["未填机构占资产"] == "20.00"
+            assert summary["未来30天"]["未纳入待核项数"] == 2
+            assert not any(
+                t in str(summary)
+                for t in (
+                    imported["id"],
+                    debt["id"],
+                    plan["id"],
+                    "私密",
+                    "境外 / 资产",
+                    "未填到期日",
+                    "收入逾期",
+                )
+            )
+    with http.app.state.runtime.vault.change() as book:
+        ledger.position(book, dict(id=imported["id"], institution="新机构私密"))
+    assert ai_analysis.summarize(book, "main", "amount")["关键比例（%）"]["未填机构占资产"] == "0.00"

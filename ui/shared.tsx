@@ -251,12 +251,14 @@ export function LoginName({
 }
 
 export function Select({
+  field,
   value,
   values,
   onChange,
   disabled,
   name,
 }: {
+  field?: string
   value: string
   values: readonly string[] | Record<string, string>
   onChange: (s: string) => void
@@ -265,7 +267,13 @@ export function Select({
 }) {
   const opts = Array.isArray(values) ? values.map((s) => [s, s]) : Object.entries(values)
   return (
-    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label={name}>
+    <select
+      name={field}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label={name}
+    >
       {opts.map(([k, l]) => (
         <option key={k} value={k}>
           {l}

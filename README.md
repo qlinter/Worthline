@@ -10,7 +10,7 @@
 | Windows 便携包 | 解压到独立目录，按下方步骤启动或升级。 |
 | 刚下载的源码 | 先完成[本地开发](#本地开发)配置，需要双击启动时再安装[项目启动器](#项目启动器)。 |
 
-只把源码、测试和文档存入 Git。账本、备份、凭证、实填表格、密钥、AI 配置和构建产物留在本机。
+只把源码、测试和文档存入 Git。账本、备份、凭证、实填表格、密钥、AI 配置、个人分析报告和构建产物留在本机。
 
 ## 版本说明
 
@@ -20,12 +20,16 @@
 
 1. 保存编辑，为每位用户分别创建并验证加密备份。退出旧程序，保留原文件。出现「新版本已就绪」时，退出旧程序后新版会接着打开。
 2. 使用原用户名和密码登录。只有密码的旧账本先设置用户名，用原密码「绑定并登录」。若意外看到「新建用户」，先检查原数据目录和磁盘连接。
-3. 在登录页或侧栏核对构建编号。检查账户、月报和凭证，再创建并验证新版备份。
+3. 登录后在展开的侧栏底部核对构建编号。检查账户、月报和凭证，再创建并验证新版备份。
 
 ### 使用提示
 
 - 新用户从「个人」账本和「合并」视图开始。余额填原币全额或数量，留空保留原值，填 0 清零。系统不会自动读取银行或钱包余额。
-- 行情可能延迟或缺失。AI 分析可选用 OpenAI、DeepSeek 或自定义服务。默认仅预览比例，每次确认后才发送，服务商可能收费。即使只有比例，也会透露财务结构。
+- 行情可能延迟或缺失。资金安排按 30 天、90 天分别列出待核款项。导入表格遇到重名的资金限制时，先在「管理分类」改名并核对表格。
+- 专项「预算与消费」的总超支由月度超支合计加上基数自动得出。点「基数调节」设置或清零，旧版手动调整的差额沿用为基数。
+- 在「盘点与分析 → AI 分析 → AI 设置」选择 OpenAI、DeepSeek 或自定义服务。保存前可读取模型、测试连接。OpenAI 支持 Windows 系统代理，遇到超时可在使用说明中搜索「OpenAI 连接排查」。
+- 「生成分析」会立即向所选服务发送当前账本的资产、现金和月报汇总。默认仅发送比例，可切换为金额与比例。比例也会透露财务结构，测试连接和生成分析可能产生费用。
+- 每次成功生成的报告随账本加密保存，可在「历史报告」中切换或逐份删除。报告随账本备份，AI 设置与密钥仅在本机保存。
 - 具体操作见随包的「使用说明.txt」，登录后可在「使用说明」搜索。
 
 ### 备份与恢复
@@ -91,7 +95,8 @@ npm.cmd run e2e
 | 账本、估值与账户编辑 | [账本归属](worthline/books.py)、[余额和估值](worthline/ledger.py)、[账户编辑](ui/AccountEditor.tsx) · [多窗口和历史数据测试](browser-tests/reliability.spec.ts) |
 | 盘点、收支与分析 | [月度对账](worthline/checklist.py)、[报表和现金预测](worthline/reports.py)、[资产分析](worthline/insights.py) · [计算测试](tests/test_insights.py) |
 | 用户、存储及导入 | [会话](worthline/runtime.py)、[加密存储](worthline/store.py)、[表格导入](worthline/migration.py)、[运行所需的旧表坐标](docs/legacy-cells.csv) · [恢复测试](tests/test_login.py) |
-| 可选 AI 分析 | [预览与单次确认](worthline/ai_analysis.py)、[服务适配](worthline/ai_provider.py)、[本机配置](worthline/ai_settings.py) · [数据范围测试](tests/test_ai.py) |
+| 可选 AI 分析 | [综合汇总](worthline/ai_analysis.py)、[请求与会话](worthline/ai_session.py)、[服务适配](worthline/ai_provider.py)、[本机配置](worthline/ai_settings.py) · [数据范围测试](tests/test_ai.py) |
+| 报告与定位 | [报告存储](worthline/ai_reports.py)、[历史报告](ui/AIHistory.tsx)、[明细来源](ui/reportSources.ts) · [加密与恢复](tests/test_ai_reports.py)、[生成与删除](browser-tests/ai.spec.ts)、[定位测试](browser-tests/lookup.spec.ts) |
 | 导航与页面布局 | [页面清单](ui/pages.ts)、[布局组件](ui/PageLayout.tsx) · [窗口和拖拽测试](browser-tests/layout.spec.ts) |
 | 文档 | [使用说明](docs/使用说明.md) 生成随包手册，三级标题下的首段生成应用内帮助。[打包脚本](tools/release_files.py) 提取本页「版本说明」生成 `RELEASE.md`。[文档测试](tests/test_documents.py) 核对版本、链接和规则提示。 |
 

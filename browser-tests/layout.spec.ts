@@ -218,12 +218,14 @@ test('special filter stays aligned with its button for short and long names', as
   for (const width of [320, 390, 520, 680, 681, 1000, 1440]) {
     await page.setViewportSize({ width, height: 820 })
     if (width === 390) await page.emulateMedia({ colorScheme: 'dark' })
+    const initialTop = (await filter.boundingBox())!.y
     for (const label of ['全部专项', name]) {
       await filter.selectOption({ label })
       await expect(page.locator('.specialFilter')).toHaveAttribute('title', label)
       const box = (await filter.boundingBox())!
       const arrow = (await icon.boundingBox())!
       const button = (await add.boundingBox())!
+      expect(Math.abs(box.y - initialTop), 'filter moves when layout hides at ' + width).toBeLessThan(1)
       expect(box.width).toBeLessThanOrEqual(label === name ? 260 : 124)
       expect(box.width).toBeGreaterThanOrEqual(90)
       expect(arrow.x + arrow.width).toBeLessThan(box.x + box.width)
@@ -237,6 +239,39 @@ test('special filter stays aligned with its button for short and long names', as
   await expect(modules(page)).toHaveCount(1)
   await filter.selectOption('')
   await expect(modules(page)).toHaveCount(3)
+})
+
+test('layout stays at the right of each title, clear of page actions', async ({ page }) => {
+  await openDemo(page)
+  for (const name of pagesWithChecklistLast) {
+    await openPage(page, name)
+    if (name === '月度对账') await click(page, '上月')
+    await expect(btn(page, '自定义布局')).toBeVisible()
+    for (const width of [320, 390, 440, 441, 680, 681, 981, 1440]) {
+      await page.setViewportSize({ width, height: 850 })
+      const header = await page.locator('.pageHead').evaluate((head) => {
+        const title = head.querySelector('h1')!.getBoundingClientRect()
+        const toggle = head.querySelector('.layoutToggle')!
+        const box = toggle.getBoundingClientRect()
+        const actions = head.querySelector('.headActions')!.getBoundingClientRect()
+        return {
+          right: head.getBoundingClientRect().right - box.right,
+          offset: title.y + title.height / 2 - box.y - box.height / 2,
+          label: toggle.querySelector('span')!.getBoundingClientRect().width,
+          clear:
+            box.left > title.right &&
+            (!actions.width ||
+              (actions.left > title.right && actions.right < box.left) ||
+              actions.top > Math.max(title.bottom, box.bottom)),
+        }
+      })
+      const context = name + ' ' + width
+      expect(Math.abs(header.right), context).toBeLessThan(1)
+      expect(Math.abs(header.offset), context).toBeLessThan(1)
+      expect(header.label, context).toBeGreaterThan(0)
+      expect(header.clear, context).toBe(true)
+    }
+  }
 })
 
 test('module controls fit every page, including dark mode and narrow screens', async ({ page }) => {

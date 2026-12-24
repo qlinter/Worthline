@@ -126,7 +126,7 @@ class BookCommands:
             "update_returns": Action("更新投入与回收", update_returns, refresh=True),
             "return_entry": Action("管理投入与回收明细", targets.record_return, reply=True),
             "card_budget": Action("保存专项月度预算和消费", card_budget.save),
-            "budget_over": Action("调整专项总超支", card_budget.adjust_over),
+            "budget_base": Action("调节专项超支基数", card_budget.set_over_base),
             "card_budget_remove": Action("删除专项月度预算和消费", card_budget.remove),
             "event": Action("记录重大资产变动", ledger.add_event, reply=True),
             "event_update": Action("更新重大资产变动", ledger.update_event, reply=True),

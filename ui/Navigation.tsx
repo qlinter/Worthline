@@ -52,7 +52,6 @@ export function PageHeader({ section, page, navigate, selectedSpecial, filterSpe
       <div className="pageHead">
         <div className="pageTitle">
           <h1>{section.label}</h1>
-          <span id="layoutAnchor" />
         </div>
         <div
           className={
@@ -129,6 +128,7 @@ export function PageHeader({ section, page, navigate, selectedSpecial, filterSpe
             </button>
           )}
         </div>
+        <span id="layoutAnchor" />
       </div>
       {section.tabs && (
         <nav className="sectionTabs" aria-label={section.label}>

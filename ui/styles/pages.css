@@ -272,33 +272,18 @@
 }
 
 /* Sign in, first use and local account upgrade */
-.welcome {
-  display: grid;
-  place-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  min-height: 100dvh;
-  padding: clamp(18px, 4vw, 56px);
-  background: radial-gradient(ellipse at 25% 20%, var(--soft), transparent 65%), var(--canvas);
-}
 .welcomeCard {
-  isolation: isolate;
   display: grid;
-  grid-template-columns: 44% minmax(0, 1fr);
-  width: min(100%, 1016px);
-  min-height: clamp(550px, 76dvh, 654px);
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 24px;
+  grid-template-columns: minmax(0, 1fr) max(410px, 48%);
+  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--surface);
-  box-shadow:
-    0 24px 72px #112c5c12,
-    0 4px 14px #112c5c08;
 }
 .intro {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding: clamp(28px, 3.5vw, 48px);
+  padding: clamp(30px, 4vw, 72px);
   background: #132c61;
 }
 .intro .brand {
@@ -324,7 +309,7 @@
   padding: clamp(26px, 5dvh, 48px) clamp(32px, 5vw, 72px);
 }
 .accessInner {
-  width: min(100%, 364px);
+  width: min(100%, clamp(380px, 28vw, 448px));
 }
 .accessTitle {
   margin-bottom: 26px;
@@ -416,14 +401,12 @@
 @media (max-width: 700px) {
   .welcomeCard {
     grid-template-columns: minmax(0, 1fr);
-    width: min(100%, 440px);
-    min-height: 0;
-    border-radius: 18px;
+    grid-template-rows: auto 1fr;
   }
   .intro {
     display: flex;
     align-items: center;
-    height: clamp(72px, 14dvh, 124px);
+    height: clamp(76px, 18dvh, 164px);
     padding: 0 clamp(20px, 6vw, 36px);
   }
   .intro::after {
@@ -452,15 +435,7 @@
     font-size: 24px;
   }
 }
-@media (max-width: 480px) {
-  .welcome {
-    padding: 12px;
-  }
-}
 @media (max-height: 760px) {
-  .welcome {
-    padding-block: 12px;
-  }
   .accessTitle {
     margin-bottom: 15px;
   }
@@ -476,11 +451,8 @@
   }
 }
 @media (max-height: 660px) {
-  .welcomeCard {
-    min-height: 0;
-  }
   .intro {
-    padding-block: 12px;
+    padding-block: 20px;
   }
   .access {
     padding-block: 16px 10px;
@@ -1361,6 +1333,28 @@ select.smallSelect {
 .budgetTotals strong {
   font-size: 19px;
 }
+.budgetOverHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+.budgetOverHead .link {
+  font-size: var(--type-small);
+  padding: 4px 3px;
+  margin: -4px -3px;
+}
+.budgetOver small {
+  overflow-wrap: anywhere;
+}
+.budgetBasePreview {
+  grid-template-columns: minmax(5em, auto) minmax(0, 1fr);
+  column-gap: 12px;
+}
+.budgetBasePreview b:last-child {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
 .budgetLinks {
   margin-top: 12px;
   gap: 8px 22px;
@@ -1687,15 +1681,4 @@ select.smallSelect {
 }
 .closedAccount .link {
   min-height: 32px;
-}
-
-.budgetTotals .editOver {
-  justify-self: start;
-  justify-content: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--type-caption);
-  font-weight: 500;
-  line-height: 1.5;
 }

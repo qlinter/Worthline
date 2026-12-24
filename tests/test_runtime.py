@@ -342,6 +342,23 @@ def test_card_budget_auth_overwrite_delete_conflict_and_backup(http):
     assert http.get("/api/special").json()["sections"][1]["budget"] == result["budget"]
 
 
+def test_budget_total_is_read_only_and_base_rejects_stale_edits(http):
+    path = "/api/mutate/"
+    change = dict(rev=0, section="cards", month=today()[:7], overBase="100.01")
+    assert http.post(path + "budget_base", json=change).status_code == 401
+    create(http)
+    total = dict(rev=0, month=change["month"], totalOver="999")
+    assert http.post(path + "budget_over", json=total).status_code == 422
+    assert http.post(path + "budget_base", json={**change, **total}).status_code == 422
+    assert http.post(path + "card_budget", json={**total, "spent": 300}).status_code == 422
+    assert http.post(path + "budget_base", json=change).json()["rev"] == 1
+    assert http.post(path + "budget_base", json={**change, "overBase": "0"}).status_code == 409
+    result = http.get("/api/special").json()["sections"][1]["budget"]
+    assert result["totalOver"] == result["overBase"] == "100.01"
+    assert result["calculatedOver"] == "0.00" and not result["rows"]
+    assert http.get("/api/state").json()["current"]["net"] == "0.00"
+
+
 def test_estimates_follow_backdated_balances_but_not_card_spending_or_frozen_history(http):
     create(http)
     start, middle, end = "2025-01-01", "2025-01-02", "2025-01-03"

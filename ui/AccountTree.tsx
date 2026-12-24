@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, ChevronDown, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
-import type { ChangeDetail, Line } from './types'
+import type { AccountFocus, ChangeDetail, Line } from './types'
 import { MoveButtons, cash, previousMonthEnd, monthEnd, UnitAmount, useBook, tone, Note } from './shared'
 import { useResource } from './useResource'
 import { sumValues } from './amounts'
@@ -39,7 +39,13 @@ function Reference({
   )
 }
 
-export function AccountTree({ list }: { list: Line[] }) {
+export function AccountTree({
+  list,
+  matches,
+}: {
+  list: Line[]
+  matches?: Map<string, AccountFocus | undefined>
+}) {
   const { state, scope, open } = useBook()
   const { changes, tree, institutions } = state.analysis
   const month = previousMonthEnd(state.today)
@@ -116,7 +122,7 @@ export function AccountTree({ list }: { list: Line[] }) {
               className="textBtn treeAmount"
               disabled={p.transit}
               aria-label={'编辑 ' + p.name}
-              onClick={() => open({ type: 'position', id: p.id, line: p })}
+              onClick={() => open({ type: 'position', id: p.id, line: p, focus: matches?.get(p.id) })}
             >
               <UnitAmount value={p.value} unit={p.unit} />
               <small>折合 {cash(p.cny)}</small>

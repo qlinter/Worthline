@@ -95,6 +95,14 @@ def manage(book, data):
     name = sheet_label(old["name"] if removed else data.get("name", old.get("name")), "账本名称", 24)
     if data.get("education") is True:
         check(not key and rows["edu"].get("optional"), "划拨账本已设置，请刷新后重试", 409)
+        # Older accounts could give the optional allocation label to another rule.
+        check(
+            not any(
+                row["id"] != SCOPES["edu"] and not row.get("removed") and row["name"] == SCOPES["edu"]
+                for row in book.all("use")
+            ),
+            "资金限制中已有同名的「教育基金」，请先在「管理分类」中改名，再启用划拨",
+        )
         key = "edu"
     check(
         all(r["removed"] or k == key or r["name"].casefold() != name.casefold() for k, r in rows.items()),

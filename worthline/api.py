@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from . import (
     VERSION,
     ai_provider,
+    ai_reports,
     ai_settings,
     backup_status,
     books,
@@ -205,7 +206,13 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 runtime.heart(data.get("visible", False))
             elif data.get("visible"):
                 runtime.seen()
-            return {"rev": b.rev, "today": today(), "market": runtime.status(), "warning": v.warning}
+            return {
+                "rev": b.rev,
+                "aiRevision": runtime.ai.revision,
+                "today": today(),
+                "market": runtime.status(),
+                "warning": v.warning,
+            }
 
     @app.get("/api/state")
     def state(request: Request, scope: str = "main"):
@@ -236,6 +243,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "demo": not v.root,
                 "today": on,
                 "rev": b.rev,
+                "aiRevision": runtime.ai.revision,
                 "current": current,
                 "analysis": insights.overview(b, current, inputs=inputs),
                 "settings": settings(b),
@@ -311,29 +319,50 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         with session(request) as (v, _):
             return ai_settings.save(v, data)
 
-    @app.post("/api/ai/preview")
-    def ai_preview(request: Request, data: dict):
-        with session(request) as (v, _):
-            return runtime.ai.preview(v, data, runtime.offline)
+    @app.get("/api/ai/reports")
+    def ai_history(request: Request, scope: str, selected: str = ""):
+        with session(request) as (_, book):
+            return ai_reports.history(book, scope, selected)
 
-    @app.post("/api/ai/discard")
-    def ai_discard(request: Request, data: dict):
-        with session(request):
-            runtime.ai.discard(data["ticket"])
+    @app.post("/api/ai/reports/{report_id}/delete")
+    def ai_delete(request: Request, report_id: str, data: dict):
+        with session(request) as (vault, _):
+            ai_reports.delete(vault, data["scope"], report_id)
+            runtime.ai.revision += 1
             return {"ok": True}
 
-    @app.post("/api/ai/analyze")
-    async def ai_analyze(request: Request, data: dict):
+    @app.post("/api/ai/{operation}")
+    async def ai_request(operation: str, request: Request, data: dict):
+        check(operation in ("models", "test", "analyze"), "未知 AI 操作", 404)
+
         def prepare():
             with session(request) as (v, _):
-                return runtime.ai, runtime.ai.begin(v, data, runtime.offline)
+                return runtime.ai, runtime.ai.begin(
+                    v, data, operation, offline=runtime.offline, market=runtime.market_rev
+                )
 
-        analysis, (item, body) = await run_in_threadpool(prepare)
+        analysis, (item, body, header) = await run_in_threadpool(prepare)
+
+        def finish(result):
+            with session(request) as (vault, _):
+                check(analysis is runtime.ai, "本次登录已结束", 401)
+                if header:
+                    try:
+                        ai_reports.save(vault, header, result["text"])
+                    except (OSError, Issue):
+                        # A paid generation must remain copyable if the disk is unavailable.
+                        return {**result, "unsaved": True}
+                    analysis.revision += 1
+                return result
+
         try:
-            # Keep the ledger available for edits and locking during a provider request.
-            text = await ai_provider.complete(item, body)
-            with session(request):
-                return {"text": text}
+            # Never hold the ledger lock while waiting on the network.
+            if operation == "models":
+                result = {"models": await ai_provider.list_models(item)}
+            else:
+                text = await ai_provider.complete(item, body)
+                result = {"text": text} if operation == "analyze" else {"ok": True}
+            return await run_in_threadpool(finish, result)
         finally:
             with runtime.lock:
                 analysis.running = False
@@ -611,7 +640,9 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     if meta.get("confirm") == "恢复":
                         if active:
                             check(
-                                meta.get("expectedRev", active.ledger.rev) == active.ledger.rev,
+                                meta.get("expectedRev", active.ledger.rev) == active.ledger.rev
+                                and meta.get("expectedAiRevision", runtime.ai.revision)
+                                == runtime.ai.revision,
                                 "验证后当前账本已修改，请重新验证备份",
                                 409,
                             )
@@ -632,6 +663,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     if active:
                         result["matched"] = backup_status.verify(active, blob)
                         result["expectedRev"] = active.ledger.rev
+                        result["expectedAiRevision"] = runtime.ai.revision
                     elif candidate.username and runtime.profiles:
                         # Only after a successful backup verification. Never return a user list.
                         result["nameInUse"] = runtime.profiles.home(candidate.username).exists()

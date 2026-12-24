@@ -563,3 +563,48 @@ def test_renaming_or_removing_allocation_owner_preserves_separate_goal(book, vau
     assert replacement != "edu"
     assert "教育基金" not in ledger.account_options(book)["useOptions"]
     assert sections(book)["education"]["name"] == "教育基金"
+
+
+def test_reserve_optional_education_name_and_block_old_duplicate_at_activation(book, vault):
+    with vault.change():
+        books.initialize(book)
+        custom = ledger.manage_option(book, "use", dict(name="日常", base="自由"))
+        for key in ("", custom):
+            with pytest.raises(Issue, match="保留"):
+                ledger.manage_option(book, "use", dict(name="教育基金", key=key, base="自由"))
+        book.put("use", {"name": "教育基金", "base": "自由"}, key=custom)
+        with pytest.raises(Issue, match="同名"):
+            books.manage(book, dict(name="教育基金", education=True))
+        assert books.scope_info(book)["canAddEducation"]
+        ledger.manage_option(book, "use", dict(key=custom, name="其他储蓄"))
+        books.manage(book, dict(name="教育基金", education=True))
+    assert ledger.option_list(book, "use")["教育基金"]["base"] == "教育基金"
+
+
+@pytest.mark.parametrize("ext", ["csv", "xlsx"])
+def test_ambiguous_legacy_restriction_requires_correction_before_import(book, vault, ext):
+    with vault.change():
+        key = book.put("use", dict(name="教育基金", base="自由"))["id"]
+        original = account(book, "日常", useKey=key)
+        account(book, "划拨", use="教育基金")
+    rows = [
+        ["账户名称", "分类", "单位", "余额或数量", "资金限制"],
+        ["导入", "活期", "CNY", "1000", "教育基金"],
+    ]
+    data = (
+        exports.workbook({"持仓": rows})
+        if ext == "xlsx"
+        else "\n".join(",".join(r) for r in rows).encode()
+    )
+    labels = ledger.option_list(book, "use")
+    assert labels[key]["name"] != labels["教育基金"]["name"]
+    assert len(insights.distribution(ledger.valuation(book, END))["资金限制"]) == 2
+    with pytest.raises(Issue, match="重名"):
+        migration.preview(book, "资产." + ext, data)
+    with vault.change():
+        ledger.manage_option(book, "use", dict(key=key, name="生活费"))
+        doc = migration.preview(book, "资产." + ext, data)
+        migration.commit(book, doc, dict(on=END, choices={doc["rows"][0]["source"]: {}}))
+    assert book.require("position", original["id"])["useKey"] == key
+    assert ledger.valuation(book, END)["cash"] == "100.00"
+    assert ledger.valuation(book, END, "edu")["net"] == "1100.00"

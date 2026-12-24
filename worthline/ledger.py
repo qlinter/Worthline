@@ -75,6 +75,20 @@ def option_list(book, kind):
             and allocation.casefold() not in {v["name"].casefold() for v in options.values()}
         ):
             options["教育基金"]["name"] = allocation
+        # Some old vaults already have both a custom and a built-in use of the
+        # same name. Disambiguate for display only. Never change their IDs or rules.
+        if "教育基金" in options:
+            label = options["教育基金"]["name"]
+            taken = {opt["name"] for opt in options.values()}
+            for key, opt in options.items():
+                if key != "教育基金" and opt["name"] == label:
+                    alias = f"{label}（自定义）"
+                    n = 2
+                    while alias in taken:
+                        alias = f"{label}（自定义{n}）"
+                        n += 1
+                    opt.update(name=alias, ambiguous=label)
+                    taken.add(alias)
     return options
 
 
@@ -213,6 +227,11 @@ def manage_option(book, kind, data):
     if kind == "use" and base == "教育基金":
         check("edu" in books.names(book, owners=True), "划拨账本已删除，请选择其他资金限制规则")
     name = sheet_label(data.get("name"), title + "名称")
+    if kind == "use" and name == "教育基金":
+        check(
+            not books.scope_info(book)["canAddEducation"],
+            "「教育基金」为划拨保留名称，请换一个资金限制名称",
+        )
     reserved = {
         x.casefold() for x in (*[b for b in builtins if b in options], *RESERVED[kind]) if x != key
     }

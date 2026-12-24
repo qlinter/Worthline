@@ -87,8 +87,21 @@ def endpoint(item):
     return item["url"] + PATHS[item["protocol"]] if item["url"] else ""
 
 
+def can_connect(item):
+    return bool(item["url"] and (item["key"] or httpx.URL(item["url"]).host in LOCAL))
+
+
 def ready(item):
-    return bool(item["url"] and item["model"] and (item["key"] or httpx.URL(item["url"]).host in LOCAL))
+    return valid_model(item["model"], item["key"]) and can_connect(item)
+
+
+def valid_model(value, key):
+    # A model ID is displayed and retained in reports. Reject reflected credentials.
+    return (
+        isinstance(value, str)
+        and bool(re.fullmatch(r"[A-Za-z0-9_./:@+-]{1,128}", value))
+        and not (key and key in value)
+    )
 
 
 def public(settings):
@@ -100,7 +113,7 @@ def public(settings):
             name: dict(
                 url=item["url"],
                 protocol=item["protocol"],
-                model=item["model"],
+                model=item["model"] if valid_model(item["model"], item["key"]) else "",
                 defaultModel=PRESETS[name][2],
                 keySet=bool(item["key"]),
                 ready=ready(item),
@@ -110,7 +123,8 @@ def public(settings):
     }
 
 
-def save(vault, data):
+def draft(vault, data, *, require_model=True):
+    """Validate current form values without persisting or exposing the saved credential."""
     check(vault.root, "请登录正式用户后设置 AI 服务")
     settings = read(vault)
     check(data.get("version") == settings["version"], "服务配置已更新，请重新打开设置", 409)
@@ -127,8 +141,9 @@ def save(vault, data):
             data.get("url", url) == url and data.get("protocol", protocol) == protocol,
             "内置服务地址不可更改",
         )
-    model = string(data["model"], "模型名称", 128)
-    check(re.fullmatch(r"[A-Za-z0-9_./:@+-]+", model), "请填写服务支持的模型 ID")
+    model = ""
+    if require_model:
+        model = string(data.get("model", ""), "模型名称", 128)
     entered = string(data.get("key", ""), "API 密钥", 2048, True)
     check(not entered or re.fullmatch(r"[!-~]+", entered), "密钥不能含空格或换行")
     clear = data.get("clear") is True
@@ -141,8 +156,16 @@ def save(vault, data):
         model=model,
         key="" if clear else entered or previous["key"],
     )
+    if require_model:
+        check(valid_model(model, item["key"]), "请填写服务支持的模型 ID，勿填入密钥")
     settings["providers"][name] = item
-    settings.update(active=name, version=uid())
+    settings["active"] = name
+    return settings
+
+
+def save(vault, data):
+    settings = draft(vault, data)
+    settings["version"] = uid()
     settings.pop("reset", None)
     atomic_write(_path(vault), _cipher(vault).encrypt(dump(settings).encode()))
     return public(settings)

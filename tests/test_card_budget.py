@@ -38,7 +38,7 @@ def test_totals_replace_each_month_and_recalculate_after_edits(book):
         cards.remove(book, dict(month="2025-01", confirm=True))
 
 
-def test_overage_adjustment_follows_later_spending_and_is_private(book, vault, monkeypatch):
+def test_base_applies_once_and_is_private_to_a_budget(book, vault, monkeypatch):
     on = "2025-02-28"
     monkeypatch.setattr(cards, "today", lambda: on)
     month = on[:7]
@@ -46,44 +46,65 @@ def test_overage_adjustment_follows_later_spending_and_is_private(book, vault, m
         "id"
     ]
 
-    def adjust(total):
-        cards.adjust_over(book, dict(month=month, totalOver=total))
+    def adjust(base):
+        cards.set_over_base(book, dict(month=month, overBase=base))
 
     def summary():
         return cards.summary(book, on)
 
-    for invalid in ["", "-1", "0.001"]:
+    for invalid in [None, "", "  ", "0.001", "-0.001", "NaN", "1,000", "1e22", False]:
         with pytest.raises(Issue):
             adjust(invalid)
     with pytest.raises(Issue, match="月份"):
-        cards.adjust_over(book, dict(month="1999-01", totalOver="5"))
-    adjust("0")
-    assert summary()["manualOver"] and summary()["totalOver"] == "0.00"
+        cards.set_over_base(book, dict(month="1999-01", overBase="5"))
+    with pytest.raises(Issue, match="总超支"):
+        cards.set_over_base(book, dict(month=month, overBase="5", totalOver="99"))
+    assert not book.all("budget_adjustment")
     adjust("15.25")
     assert summary()["totalOver"] == "15.25" and not summary()["rows"]
     cards.save(book, dict(month=month, budget=1000, spent=1500))
     original = summary()["rows"]
-    adjust("600")
-    assert summary()["rows"] == original
+    adjust("+100")
+    adjust("100")
+    assert summary()["rows"] == original and summary()["totalOver"] == "600.00"
     assert cards.summary(book, on, other)["totalOver"] == "0.00"
     assert cards.summary(book, END)["totalOver"] == "0.00"
     cards.save(book, dict(month=month, spent="1550"))
     assert summary()["totalOver"] == summary()["net"] == "650.00"
-    assert summary()["calculatedOver"] == "550.00" and summary()["overAdjustment"] == "100.00"
+    assert summary()["calculatedOver"] == "550.00" and summary()["overBase"] == "100.00"
     for masked in [True, False]:
         stats = dict(exports.card_budget_tables(summary(), masked=masked)["累计统计"])
-        assert stats["总超支调整（元）"] == ("已隐藏" if masked else "100.00")
+        assert stats["超支基数（元）"] == ("已隐藏" if masked else "100.00")
         assert stats["总超支（元）"] == ("已隐藏" if masked else "650.00")
     backup = Vault.load(None, vault.bytes("synthetic-password"), "synthetic-password", vault.username)
     try:
         assert cards.summary(backup.ledger, on) == summary()
     finally:
         backup.close()
-    adjust("0")
-    cards.save(book, dict(month=month, spent=1200))
+    adjust("-550.01")
+    assert summary()["totalOver"] == "0.00" and summary()["overBase"] == "-550.01"
+    cards.save(book, dict(month="2025-01", budget="20", spent="20.05"))
+    assert summary()["totalOver"] == "0.04"
+    cards.remove(book, dict(month="2025-01", confirm=True))
     assert summary()["totalOver"] == "0.00"
-    cards.adjust_over(book, dict(month=month, reset=True))
-    assert summary()["totalOver"] == "200.00" and summary()["overAdjustment"] == "0.00"
+    adjust("-0.00")
+    assert summary()["totalOver"] == "550.00" and summary()["overBase"] is None
+    assert not book.all("budget_adjustment")
+
+
+def test_legacy_difference_is_the_opening_base_and_not_a_replacement_total(book, monkeypatch):
+    monkeypatch.setattr(cards, "today", lambda: END)
+    cards.save(book, dict(month="2024-12", budget=500, spent=1000))
+    cards.save(book, dict(month="2025-01", budget=1000, spent=800))
+    book.put("budget_adjustment", dict(month="2025-01", delta="-100.01", updated=END), key="cards")
+    prior = cards.summary(book, "2024-12-31")
+    assert prior["overBase"] is None and prior["totalOver"] == "500.00"
+    result = cards.summary(book, END)
+    assert result["overBase"] == "-100.01"
+    assert result["totalOver"] == "399.99" and result["net"] == "199.99"
+    assert cards.summary(book, "2026-12-31")["totalOver"] == "399.99"
+    cards.set_over_base(book, dict(month="2025-01", overBase="9007199254740993.11"))
+    assert cards.summary(book, END)["totalOver"] == "9007199254741493.11"
 
 
 def test_blank_is_not_zero_and_amounts_are_exact(book):

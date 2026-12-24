@@ -273,15 +273,15 @@ time,
   .specialFilter select {
     padding-inline: 10px 30px;
     font-size: 13px;
-    height: 38px;
   }
   .specialFilter svg {
     right: 9px;
   }
-  .pageHead .specialActions .btn {
-    min-height: 38px;
+  .pageHead:has(.accountActions) {
+    flex-wrap: wrap;
   }
   .accountActions {
+    order: 1;
     width: 100%;
     display: grid;
     grid-template-columns: 1.15fr 1fr 1fr;
@@ -292,12 +292,16 @@ time,
     gap: 4px;
     min-width: 0;
     white-space: nowrap;
-    min-height: 38px;
   }
 }
 @media (max-width: 440px) {
-  .pageHead:has(.specialActions) .pageTitle {
-    gap: 4px;
+  .pageHead:has(.specialFilter) {
+    flex-wrap: wrap;
+  }
+  .specialActions:has(.specialFilter) {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: space-between;
   }
   .pageHead :is(.accountActions, .specialActions) .btn svg {
     display: none;
