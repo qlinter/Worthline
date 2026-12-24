@@ -59,7 +59,7 @@ def layer(p):
     return "非流动资产"
 
 
-def availability(view):
+def availability_totals(view, *, contributions=None):
     windows = {30: ZERO, 90: ZERO}
     on = date.fromisoformat(view["on"])
     for p in view["lines"]:
@@ -82,10 +82,18 @@ def availability(view):
             wait = (date.fromisoformat(p["due"]) - on).days
         else:
             continue
+        contribution = value * share
+        if contributions is not None and contribution and 0 <= wait <= max(windows):
+            contributions.append(dict(id=p["id"], wait=wait, amount=dec(contribution)))
         for days in windows:
             if 0 <= wait <= days:
-                windows[days] += value * share
-    return {str(k): money(v) for k, v in windows.items()}
+                windows[days] += contribution
+    return windows
+
+
+def availability(view, *, contributions=None):
+    totals = availability_totals(view, contributions=contributions)
+    return {str(k): money(v) for k, v in totals.items()}
 
 
 def previous_date(on):
@@ -185,8 +193,9 @@ def checks(view, changes):
     sources = defaultdict(list)
     on = view["on"]
 
-    def warn(p, kind, reason):
-        findings.append(dict(id=p["id"], name=p["name"], kind=kind, reason=reason))
+    def warn(p, kind, reason, **target):
+        # Link the finding to its actual input without parsing translated messages.
+        findings.append(dict(id=p["id"], name=p["name"], kind=kind, reason=reason, **target))
 
     for p in view["lines"]:
         if p.get("transit"):
@@ -194,16 +203,16 @@ def checks(view, changes):
         name = p["name"].casefold()
         src = p.get("source", "")
         if p["missing"]:
-            warn(p, "行情", "缺少 " + "、".join(p["missing"]) + " 报价")
+            warn(p, "行情", "缺少 " + "、".join(p["missing"]) + " 报价", quotes=p["missing"])
         if p["stale"]:
-            warn(p, "行情", "报价延迟，请检查行情中心")
+            warn(p, "行情", "报价延迟，请检查行情中心", quotes=p["stale"])
         if changes[p["id"]]["alert"]:
             warn(p, "环比", "与上月末相比原币余额或数量达到提醒幅度")
         if ledger.immediate(p) and p["use"] == "自由":
             if src == "Blance Sheet!G9" or re.search("养老金|不可支取|冻结|锁定|受限", name):
-                warn(p, "流动性", "可能误入自由现金，请将资金限制改为受限")
+                warn(p, "流动性", "可能误入自由现金，请将资金限制改为受限", focus="use")
             if re.search(r"定存|定期|time[ -]?deposit", name) or src in ledger.DEPOSIT_SOURCES:
-                warn(p, "流动性", "疑似定期存款，请检查分类和到期日")
+                warn(p, "流动性", "疑似定期存款，请检查分类和到期日", focus="category")
             if src == "Blance Sheet!G46":
                 warn(p, "流动性", "澳门账户手填合计，请确认是否包含投资")
         labels = set(
@@ -217,11 +226,16 @@ def checks(view, changes):
             and p["unit"] not in labels
             and not (p["category"] == "crypto" and p["unit"] not in markets.COINS)
         ):
-            warn(p, "单位", "名称提示 " + next(iter(labels)) + "，当前单位 " + p["unit"] + "，请核实")
+            warn(
+                p,
+                "单位",
+                "名称提示 " + next(iter(labels)) + "，当前单位 " + p["unit"] + "，请核实",
+                focus="unit",
+            )
         if not D(p["value"]):
             continue
         if ledger.calculation(p) == "定存" and not p["due"]:
-            warn(p, "到期", "定存缺少到期日")
+            warn(p, "到期", "定存缺少到期日", focus="due")
         if ledger.calculation(p) in (*ledger.DEBT, "定存", "应收") and p["due"] and p["due"] <= on:
             warn(p, "到期", "已到期仍有余额，请核对实际情况")
         if (date.fromisoformat(on) - date.fromisoformat(p["checked"])).days >= 45:
@@ -343,8 +357,11 @@ def compare_month(book, view, *, all_accounts=False, inputs=None):
 def overview(book, view, *, inputs=None):
     prefs = preferences(book)
     changes = compare_month(book, view, inputs=inputs)
+    contributions = []
+    available = availability(view, contributions=contributions)
     return {
-        "available": availability(view),
+        "available": available,
+        "availableParts": contributions,
         "prefs": prefs,
         "fixed": fixed(view, prefs["fx"]),
         "changes": changes,

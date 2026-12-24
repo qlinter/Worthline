@@ -28,7 +28,15 @@ export function AppDialogs({ modal, launcher, exit, auth }: Props): ReactElement
     case 'categories':
       return <Categories selected={modal.selected} />
     case 'position':
-      return <EditAccount key={modal.id} id={modal.id} category={modal.category} fallback={modal.line} />
+      return (
+        <EditAccount
+          key={modal.id}
+          id={modal.id}
+          category={modal.category}
+          fallback={modal.line}
+          focus={modal.focus}
+        />
+      )
     case 'detail':
       if (!state.positions.some((p) => p.id === modal.id))
         return (

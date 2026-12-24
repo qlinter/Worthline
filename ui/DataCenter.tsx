@@ -257,6 +257,7 @@ export function Restore({
     reports: Report[]
     needsAccount: boolean
     expectedRev?: number
+    expectedAiRevision?: number
     nameInUse?: boolean
     matched?: 'latest' | 'earlier' | 'untracked'
   }>()
@@ -287,6 +288,7 @@ export function Restore({
             JSON.stringify({
               mode: create ? 'new' : 'current',
               expectedRev: result?.expectedRev,
+              expectedAiRevision: result?.expectedAiRevision,
               username,
               password,
               newUsername: create && restoring ? newUsername : undefined,
@@ -347,7 +349,9 @@ export function Restore({
               校验通过，含 {result.counts.position || 0} 个账户，{result.counts.change || 0} 笔重大资产变动，
               {result.counts.card_budget || 0} 条专项预算记录，
               {!!result.counts.event && `${result.counts.event} 笔旧版流水，`}
-              {result.counts.snapshot || 0} 份报表，{result.counts.evidence || 0} 份附件。
+              {result.counts.snapshot || 0} 份报表，
+              {!!result.counts.ai_report && `${result.counts.ai_report} 份 AI 分析报告，`}
+              {result.counts.evidence || 0} 份附件。
             </Note>
             {result.matched && (
               <p className="small">

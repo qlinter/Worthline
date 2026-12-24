@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { SourceItem } from './ReportLookup'
 import { Module, PageLayout } from './PageLayout'
 import { api, errorText } from './api'
 import { Edit3, Radio, History } from 'lucide-react'
@@ -149,6 +150,12 @@ function Table({ symbols, prices, on }: { symbols: string[]; prices?: Record<str
                         <span>当前没有可信报价，相关持仓只显示原值。</span>
                       )}
                     </div>
+                    {!on &&
+                      view.lines
+                        .filter((p) => Number(p.value) && p.required.includes(s))
+                        .map((item) => (
+                          <SourceItem key={item.id} row={{ item, inspect: true }} showAmount={false} />
+                        ))}
                   </td>
                 </tr>
               )}

@@ -18,8 +18,20 @@ export type SpecialLink = {
   categories: string[]
 }
 export type OptionMap = Record<string, { name: string; base: string }>
+export type AccountFocus =
+  | 'institution'
+  | 'custody'
+  | 'area'
+  | 'wallet'
+  | 'network'
+  | 'due'
+  | 'certain'
+  | 'redeemDays'
+  | 'category'
+  | 'use'
+  | 'unit'
 export type Modal =
-  | { type: 'position'; id?: string; category?: string; line?: Line }
+  | { type: 'position'; id?: string; category?: string; line?: Line; focus?: AccountFocus }
   | { type: 'categories'; selected?: string }
   | { type: 'detail'; id: string; holding?: Line }
   | { type: 'event'; entry?: Change; seed?: Omit<Change, 'id'> }
@@ -175,6 +187,7 @@ export type Report = {
   note: string
   current: boolean
   review: boolean
+  delayedQuotes?: boolean
 }
 export type Evidence = {
   id: string
@@ -217,6 +230,14 @@ export type Plan = {
   done: boolean
   cancelled?: boolean
 }
+export type PendingCash = {
+  name: string
+  due: string
+  book: string
+  reasons: string[]
+  planId?: string
+  position?: string
+}
 type Liquidity = {
   days: number
   initial: string
@@ -234,7 +255,7 @@ type Liquidity = {
     planId?: string
     position?: string
   }[]
-  unknown: string[]
+  pending: PendingCash[]
   timeline: { on: string; cash: string }[]
 }
 type Item = {
@@ -290,8 +311,16 @@ type Analysis = {
   fixed: { net: string | null; diff: string | null; missing: string[] }
   changes: Record<string, ChangeDetail>
   groups: Record<string, Distribution[]>
-  checks: { id: string; name: string; kind: string; reason: string }[]
+  checks: {
+    id: string
+    name: string
+    kind: string
+    reason: string
+    focus?: AccountFocus
+    quotes?: string[]
+  }[]
   available: Record<string, string>
+  availableParts: { id: string; wait: number; amount: string }[]
   tree: { order: string[] }
 }
 export type State = {
@@ -307,6 +336,7 @@ export type State = {
   version: string
   today: string
   rev: number
+  aiRevision: number
   demo: boolean
   current: View
   positions: Position[]

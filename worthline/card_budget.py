@@ -12,10 +12,10 @@ def _month(data):
     return month
 
 
-def _amount(value, label):
+def _amount(value, label, *, signed=False):
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
-    amount = num(value, label=label)
+    amount = num(value, label=label, signed=signed)
     check(amount == Decimal(money(amount)), f"{label}请精确到分")
     return money(amount or ZERO)
 
@@ -27,6 +27,7 @@ def record_key(book, data, month):
 
 def save(book, data):
     """Replace the monthly total. An explicit blank clears a value, zero is a known amount."""
+    check("totalOver" not in data and "overBase" not in data, "总超支由系统计算，请单独调节基数")
     month = _month(data)
     key = record_key(book, data, month)
     old = book.get("card_budget", key, {})
@@ -49,25 +50,19 @@ def remove(book, data):
     book.remove("card_budget", key)
 
 
-def adjust_over(book, data):
-    """Preserve the user's correction as a difference so later months still count."""
+def set_over_base(book, data):
+    """Replace the section's signed opening amount, never a user-specified total."""
     section = specials.require(book, data.get("section", "cards"), "budget")["id"]
-    on = today()
-    check(data.get("month") == on[:7], "月份已变化，请刷新后再修改", 409)
-    if data.get("reset") is True:
+    month = today()[:7]
+    check(data.get("month") == month, "月份已变化，请刷新后再修改", 409)
+    check("totalOver" not in data, "总超支由系统计算，请只填写基数")
+    base = _amount(data.get("overBase"), "基数", signed=True)
+    check(base is not None, "请填写基数")
+    if base == "0.00":
         book.remove("budget_adjustment", section)
-        return
-    total = _amount(data.get("totalOver"), "总超支")
-    check(total is not None, "请填写总超支")
-    current = summary(book, on, section)
-    delta = Decimal(total) - Decimal(current["calculatedOver"])
-    # Before the first completed month an explicit zero is different from no entry.
-    if delta or not current["complete"]:
-        book.put(
-            "budget_adjustment", dict(month=on[:7], delta=money(delta), updated=stamp()), key=section
-        )
     else:
-        book.remove("budget_adjustment", section)
+        # Older releases stored the difference from the monthly sum in this same field.
+        book.put("budget_adjustment", dict(month=month, delta=base, updated=stamp()), key=section)
 
 
 def summary(book, on, section="cards"):
@@ -93,20 +88,18 @@ def summary(book, on, section="cards"):
             complete += 1
         rows.append(row)
     correction = book.get("budget_adjustment", section)
-    manual = correction is not None and correction["month"] <= month
-    delta = Decimal(correction["delta"]) if manual else ZERO
-    adjusted = max(ZERO, over + delta)
+    base = correction["delta"] if correction and correction["month"] <= month else None
+    total_over = max(ZERO, over + Decimal(base or "0"))
     return {
         "month": month,
         "calculatedOver": money(over),
-        "overAdjustment": money(delta),
-        "manualOver": manual,
+        "overBase": base,
         "rev": book.rev,
         "rows": rows,
         "complete": complete,
         "totalBudget": money(budget),
         "totalSpent": money(spent),
-        "totalOver": money(adjusted),
+        "totalOver": money(total_over),
         "totalSurplus": money(surplus),
-        "net": money(adjusted - surplus),
+        "net": money(total_over - surplus),
     }

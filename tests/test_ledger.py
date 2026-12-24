@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from decimal import Decimal as D
 
 import pytest
@@ -448,3 +449,35 @@ def test_overdue_inflows_cannot_hide_today_shortfall(book):
         assert set(result["unknown"]) == {"未核定存", "未核应收", "待核收入"}
         assert {row["name"] for row in result["schedule"]} == {"未核卡债", "今日应收"}
     assert view["net"] == "450.00"
+
+
+def test_cash_unknowns_are_windowed_and_exclude_unavailable_funds(book):
+    create(book, "现金", 500)
+    for n in (0, 30, 31, 90, 91, 120):
+        due = (date.fromisoformat(JAN) + timedelta(days=n)).isoformat()
+        create(book, str(n), 50, category="应收", due=due)
+    for name, fields in (
+        ("全额划拨", {"share": 100}),
+        ("划拨账本", {"book": "edu"}),
+        ("受限款", {"use": "受限"}),
+        ("续存", {"renew": True}),
+    ):
+        create(book, name, 20, category="定存", **fields)
+    create(book, "部分划拨", 100, category="定存", share=50)
+    create(book, "无日期负债", 70, category="借款")
+    create(book, "逾期应收", 50, category="应收", certain=True, due=T0)
+    plans = [dict(name="逾期计划收入", amount="50", income=True, due=T0, done=False)]
+    view = L.valuation(book, JAN, "family")
+    short, long = R.cash_outlook(view, plans)["liquidity"]
+    both = {"0", "30", "无日期负债", "部分划拨", "逾期应收", "逾期计划收入"}
+    assert set(short["unknown"]) == both
+    assert set(long["unknown"]) == both | {"31", "90"}
+    for window in (short, long):
+        assert [r["name"] for r in window["pending"]] == window["unknown"]
+        for item in window["pending"]:
+            if "position" in item:
+                assert book.require("position", item["position"])["name"] == item["name"]
+            assert item["reasons"]
+    assert short["end"] == long["end"] == "500.00"
+    assert short == R.liquidity(view, plans, 30)
+    assert long == R.liquidity(view, plans, 90)

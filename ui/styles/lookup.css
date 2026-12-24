@@ -1,0 +1,182 @@
+/* Local evidence for the analysis and cash forecast */
+.reportLookup {
+  container-type: inline-size;
+  margin-block: 12px 16px;
+  scroll-margin-top: 78px;
+  overflow-wrap: anywhere;
+}
+.sourceTools,
+.sourceTools > b,
+.sourceTools > button,
+.sourceActions,
+.sourceHeader,
+.sourceItem,
+.bucketItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sourceTools,
+.sourceHeader,
+.sourceItem,
+.sourceActions {
+  flex-wrap: wrap;
+}
+.sourceTools > b {
+  font-size: var(--type-control);
+  margin-right: 4px;
+  color: var(--sub);
+}
+.sourceTools > select,
+.sourceTools > button {
+  font-size: var(--type-caption);
+  font-weight: 500;
+  border-radius: 7px;
+  height: 32px;
+  padding: 0 10px;
+  max-width: 100%;
+}
+.sourceTools > select {
+  width: auto;
+  min-width: 0;
+  padding-right: 27px;
+  text-overflow: ellipsis;
+  margin-left: auto;
+}
+.sourceTools > button {
+  background: var(--tint);
+  color: var(--accent-ink);
+  gap: 5px;
+}
+.sourceTools > button:is(:hover, [aria-expanded='true']) {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sourceTools > button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.sourceList {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0 15px;
+  margin-top: 10px;
+}
+.sourceHeader {
+  color: var(--muted);
+  padding-block: 7px;
+  font-size: var(--type-caption);
+}
+.sourceHeader b {
+  color: var(--ink);
+  font-size: var(--type-control);
+}
+.sourceHeader .icon {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+}
+.sourceItem {
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--type-control);
+  overflow-wrap: anywhere;
+  gap: 6px 14px;
+}
+.sourceItem > div:first-child {
+  flex: 1 1 165px;
+  min-width: 0;
+}
+.sourceItem small {
+  display: block;
+  font-size: var(--type-caption);
+  color: var(--muted);
+  line-height: 1.6;
+}
+.sourceActions {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.sourceList .pages {
+  margin: 4px 0 10px;
+}
+.sourceLink {
+  display: inline;
+  color: var(--accent-ink);
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  white-space: normal;
+}
+.sourceLink:hover {
+  background: var(--soft);
+  text-decoration-style: solid;
+}
+.bucketItem {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  gap: 0 12px;
+}
+.bucketItem:last-child {
+  border-bottom: none;
+}
+.bucketItem .pair {
+  flex: 1 1 160px;
+  min-width: 0;
+  border: none;
+}
+.bucketItem .link {
+  margin-left: auto;
+  padding: 6px 0;
+}
+@container (max-width: 520px) {
+  .sourceTools > b {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .sourceTools > select {
+    max-width: calc(100% - 100px);
+  }
+  .sourceTools > button {
+    order: 1;
+    padding-inline: 8px;
+  }
+  .sourceList {
+    padding-inline: 10px;
+  }
+  .sourceItem > div:first-child:has(+ strong) {
+    flex-basis: 100%;
+  }
+  .sourceItem > strong {
+    text-align: left;
+  }
+  .sourceItem .link {
+    min-height: 30px;
+  }
+  .sourceHeader span {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+.sourceMetric {
+  text-align: left;
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sourceMetric small {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.sourceMetric:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.sourceMetric:enabled:hover :is(small, strong) {
+  color: var(--accent);
+}
+.marketTable .sourceItem {
+  white-space: normal;
+}

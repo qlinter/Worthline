@@ -1,11 +1,10 @@
 import { useId, useState } from 'react'
-import { Check, KeyRound, ShieldCheck } from 'lucide-react'
+import { Check, CircleCheck, ListFilter, LoaderCircle, PlugZap, ShieldCheck } from 'lucide-react'
 import { api } from './api'
-import { Actions, Dialog, Field, Note, Select, useBook, useTask } from './shared'
+import { Dialog, Field, Note, Select, useBook, useTask } from './shared'
 
 export const providers = { openai: 'OpenAI', deepseek: 'DeepSeek', custom: '自定义' }
-export type Provider = keyof typeof providers
-
+type Provider = keyof typeof providers
 type Service = {
   url: string
   protocol: 'responses' | 'chat'
@@ -14,35 +13,23 @@ type Service = {
   keySet: boolean
   ready: boolean
 }
-
 export type Settings = {
   version: string
   active: Provider
   reset: boolean
   providers: Record<Provider, Service>
 }
-
 const protocols = { chat: 'Chat Completions', responses: 'Responses' }
+type Props = { settings: Settings; close: () => void; saved: (value: Settings) => void }
 
-export function ServiceDialog({
-  settings,
-  initial,
-  close,
-  saved,
-}: {
-  settings: Settings
-  initial: Provider
-  close: () => void
-  saved: (value: Settings) => void
-}) {
-  const [provider, select] = useState(initial)
-  const { state } = useBook()
+export function ServiceDialog({ settings, close, saved }: Props) {
+  const [provider, select] = useState(settings.active)
   const task = useTask()
   const dismiss = () => {
     if (!task.pending) close()
   }
   return (
-    <Dialog title="AI 服务设置" close={dismiss}>
+    <Dialog title="AI 设置" close={dismiss}>
       <div className="aiChooser" role="group" aria-label="选择服务">
         {(Object.keys(providers) as Provider[]).map((id) => (
           <button
@@ -62,136 +49,144 @@ export function ServiceDialog({
       </div>
       <ProviderForm
         key={provider}
-        item={settings.providers[provider]}
+        settings={settings}
         provider={provider}
-        demo={state.demo}
-        reset={settings.reset}
         task={task}
         close={dismiss}
-        save={async (data) => {
-          const response = await api<Settings>('ai/settings', {
-            ...data,
-            provider,
-            version: settings.version,
-          })
-          saved(response)
-        }}
+        saved={saved}
       />
     </Dialog>
   )
 }
 
-// Changing provider unmounts this form, including any unsaved credential.
+// Switching providers drops unsaved credentials, model lists and test results together.
 function ProviderForm({
-  item,
+  settings,
   provider,
-  demo,
-  reset,
   task,
   close,
-  save,
-}: {
-  item: Service
+  saved,
+}: Props & {
   provider: Provider
-  demo: boolean
-  reset: boolean
   task: ReturnType<typeof useTask>
-  close: () => void
-  save: (value: Record<string, unknown>) => Promise<void>
 }) {
+  const { state } = useBook()
+  const item = settings.providers[provider]
   const [url, setUrl] = useState(item.url)
-  const [model, setModel] = useState(item.model)
   const [protocol, change] = useState<string>(item.protocol)
   const [secret, setSecret] = useState('')
   const [clear, setClear] = useState(false)
   const [accepted, confirmReset] = useState(false)
-  const custom = provider === 'custom'
+  const [model, setModel] = useState(item.model)
+  const [models, setModels] = useState<string[]>([])
+  const [manual, typeManually] = useState(true)
+  const selectedModel = manual || models.includes(model.trim()) ? model.trim() : ''
+  const [busy, setBusy] = useState<'models' | 'test' | 'save'>()
+  const [tested, setTested] = useState(false)
   const id = useId()
-  const changedUrl = custom && item.keySet && url.trim().replace(/\/+$/, '') !== item.url
-  const disabled = demo || task.pending
+  const custom = provider === 'custom'
+  const baseUrl = url
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/(responses|chat\/completions)$/, '')
+  const changedUrl = custom && item.keySet && baseUrl !== item.url
+  const disabled = state.demo || task.pending
+  const blocked =
+    disabled || !url.trim() || (settings.reset && !accepted) || (changedUrl && !secret.trim() && !clear)
+  const draft = { version: settings.version, provider, url, protocol, key: secret, clear, reset: accepted }
+  function invalidate(connection = true) {
+    setTested(false)
+    task.fail('')
+    if (connection) {
+      setModels([])
+      typeManually(true)
+    }
+  }
+  function chooseModel(value: string) {
+    invalidate(false)
+    setModel(value)
+  }
+  async function run(action: 'models' | 'test' | 'save') {
+    if (blocked || (action !== 'models' && !selectedModel)) return
+    setBusy(action)
+    setTested(false)
+    try {
+      if (action === 'models') {
+        const result = await api<{ models: string[] }>('ai/models', draft)
+        setModels(result.models)
+        typeManually(false)
+      } else if (action === 'test') {
+        await api('ai/test', { ...draft, model: selectedModel })
+        setTested(true)
+      } else {
+        saved(await api<Settings>('ai/settings', { ...draft, model: selectedModel }))
+      }
+    } finally {
+      setBusy(undefined)
+    }
+  }
   return (
-    <form
-      className="aiConfig"
-      autoComplete="off"
-      onSubmit={task.submit(async () => {
-        if (disabled) return
-        await save({ url, protocol, model, key: secret, clear, reset: accepted })
-        setSecret('')
-      })}
-    >
-      <div className="stack compact">
-        {demo && <Note>演示账本只展示配置方式。请登录正式用户后设置服务。</Note>}
-        {custom ? (
-          <>
-            <Field label="服务地址">
-              <input
-                type="url"
-                autoComplete="off"
-                required
-                spellCheck={false}
-                disabled={disabled}
-                maxLength={512}
-                value={url}
-                placeholder="https://example.com/v1"
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </Field>
-            <small>
-              填写兼容接口的基础地址或完整地址。远程服务用 HTTPS，本机可用
-              http://127.0.0.1:11434/v1。请勿在地址中放密钥。
-            </small>
-            <Field label="接口格式">
-              <Select
-                name="接口格式"
-                value={protocol}
-                values={protocols}
-                disabled={disabled}
-                onChange={change}
-              />
-            </Field>
-          </>
-        ) : (
-          <div className="aiNative">
-            <ShieldCheck size={18} aria-hidden />
-            <div>
-              <strong>
-                {providers[provider]} · {protocols[protocol as Service['protocol']]}
-              </strong>
-              <small>{url}</small>
-            </div>
-          </div>
-        )}
-        <div className="field">
-          <span className="optionFieldHead">
-            <label htmlFor={id + '-model'}>模型 ID</label>
-            {item.defaultModel && model !== item.defaultModel && (
-              <button
-                type="button"
-                className="link"
-                disabled={disabled}
-                onClick={() => setModel(item.defaultModel)}
-              >
-                恢复默认模型
-              </button>
-            )}
-          </span>
-          <input
-            id={id + '-model'}
-            required
-            value={model}
-            maxLength={128}
-            spellCheck={false}
-            autoComplete="off"
-            disabled={disabled}
-            placeholder="填写服务提供方的模型 ID"
-            onChange={(e) => setModel(e.target.value)}
-          />
+    <form className="aiConfig" autoComplete="off" onSubmit={task.submit(() => run('save'))}>
+      {state.demo && <Note>演示账本仅展示设置，登录正式用户后可连接服务。</Note>}
+      {custom ? (
+        <div className="aiEndpoint">
+          <Field label="服务地址">
+            <input
+              type="url"
+              autoComplete="off"
+              required
+              spellCheck={false}
+              disabled={disabled}
+              maxLength={512}
+              value={url}
+              placeholder="https://example.com/v1"
+              onChange={(e) => {
+                invalidate()
+                if (url.trim() && secret) setSecret('')
+                setUrl(e.target.value)
+              }}
+            />
+          </Field>
+          <Field label="接口格式">
+            <Select
+              name="接口格式"
+              value={protocol}
+              values={protocols}
+              disabled={disabled}
+              onChange={(v) => {
+                invalidate()
+                change(v)
+              }}
+            />
+          </Field>
         </div>
-        <div className="field">
-          <span className="optionFieldHead">
-            <label htmlFor={id}>API 密钥</label>
-            {item.keySet && <small>{clear ? '保存后将清除' : '已保存'}</small>}
-          </span>
+      ) : (
+        <div className="aiNative">
+          <ShieldCheck size={17} aria-hidden />
+          <span>{url}</span>
+          <small>{protocols[item.protocol]}</small>
+        </div>
+      )}
+      <div className="field">
+        <span className="optionFieldHead">
+          <label htmlFor={id}>API 密钥</label>
+          {item.keySet && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={clear}
+                disabled={disabled}
+                onChange={(e) => {
+                  invalidate()
+                  setClear(e.target.checked)
+                  setSecret('')
+                }}
+              />
+              清除已保存的密钥
+            </label>
+          )}
+        </span>
+        <div className="aiFieldAction">
           <input
             id={id}
             type="password"
@@ -200,63 +195,138 @@ function ProviderForm({
             maxLength={2048}
             disabled={disabled || clear}
             value={secret}
-            onChange={(e) => setSecret(e.target.value)}
+            onChange={(e) => {
+              invalidate()
+              setSecret(e.target.value)
+            }}
             placeholder={
               clear
-                ? '已选择清除'
+                ? '保存后清除'
                 : changedUrl
                   ? '新地址请重新输入'
                   : item.keySet
-                    ? '留空保留原密钥'
+                    ? '留空保留已保存的密钥'
                     : custom
-                      ? '仅本机服务可留空'
+                      ? '本机服务可留空'
                       : '粘贴 ' + providers[provider] + ' 的 API 密钥'
             }
           />
-          {item.keySet && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={clear}
-                disabled={disabled}
-                onChange={(e) => {
-                  setClear(e.target.checked)
-                  setSecret('')
-                }}
-              />
-              清除已保存的密钥
-            </label>
-          )}
+          <button
+            type="button"
+            className="btn"
+            disabled={blocked}
+            onClick={() => task.run(() => run('models'))}
+          >
+            {busy === 'models' ? <LoaderCircle className="spin" size={15} /> : <ListFilter size={15} />}
+            {busy === 'models' ? '读取中' : '读取模型'}
+          </button>
         </div>
-        {changedUrl && <Note warn>地址已改变，请重新填写或清除密钥。原密钥不会转交给新地址。</Note>}
-        {reset && (
-          <label className="check">
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={accepted}
-              onChange={(e) => confirmReset(e.target.checked)}
-            />
-            原配置无法读取，我同意重置本用户的所有 AI 服务设置。
-          </label>
-        )}
-        <div className="aiHint">
-          <KeyRound size={15} aria-hidden />
-          <span>配置只为当前用户在本机加密保存，不含在账本备份中。保存不会发起请求。</span>
-        </div>
-        {task.alert}
+        {changedUrl && !clear && !secret && <small>地址已改变，请重新填写或清除密钥。</small>}
       </div>
-      <Actions
-        label="保存并使用"
-        cancel={close}
-        disabled={
-          disabled ||
-          !model.trim() ||
-          !url.trim() ||
-          (reset && !accepted) ||
-          (changedUrl && !secret.trim() && !clear)
-        }
-      />
+      <div className="field">
+        <span className="optionFieldHead">
+          <label htmlFor={id + '-model'}>模型 ID</label>
+          {models.length ? (
+            <button
+              type="button"
+              className="link"
+              disabled={disabled}
+              onClick={() => {
+                invalidate(false)
+                typeManually(!manual)
+              }}
+            >
+              {manual ? '从列表选择' : '手动填写'}
+            </button>
+          ) : (
+            item.defaultModel &&
+            model !== item.defaultModel && (
+              <button
+                type="button"
+                className="link"
+                disabled={disabled}
+                onClick={() => chooseModel(item.defaultModel)}
+              >
+                恢复默认模型
+              </button>
+            )
+          )}
+        </span>
+        <div className="aiFieldAction">
+          {manual ? (
+            <input
+              id={id + '-model'}
+              required
+              value={model}
+              maxLength={128}
+              spellCheck={false}
+              autoComplete="off"
+              disabled={disabled}
+              placeholder="填写或读取模型 ID"
+              onChange={(e) => chooseModel(e.target.value)}
+            />
+          ) : (
+            <select
+              id={id + '-model'}
+              required
+              value={selectedModel}
+              disabled={disabled}
+              onChange={(e) => chooseModel(e.target.value)}
+            >
+              {!selectedModel && (
+                <option value="" disabled>
+                  请选择模型
+                </option>
+              )}
+              {models.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            className="btn"
+            disabled={blocked || !selectedModel}
+            onClick={() => task.run(() => run('test'))}
+          >
+            {busy === 'test' ? <LoaderCircle className="spin" size={16} /> : <PlugZap size={16} />}
+            {busy === 'test' ? '测试中' : '测试连接'}
+          </button>
+        </div>
+        {tested ? (
+          <span className="aiTested" role="status">
+            <CircleCheck size={16} aria-hidden />
+            连接成功 · {selectedModel}
+          </span>
+        ) : models.length > 0 && !manual ? (
+          <small role="status">
+            已读取 {models.length} 个模型
+            {!selectedModel && model.trim() ? '，当前模型不在列表中，请重新选择' : ''}
+          </small>
+        ) : null}
+      </div>
+      {settings.reset && (
+        <label className="check">
+          <input
+            type="checkbox"
+            disabled={disabled}
+            checked={accepted}
+            onChange={(e) => confirmReset(e.target.checked)}
+          />
+          原配置无法读取，我同意重置本用户的全部 AI 设置。
+        </label>
+      )}
+      {task.alert}
+      <div className="actions">
+        <button type="button" className="btn" disabled={task.pending} onClick={close}>
+          取消
+        </button>
+        <button type="submit" className="btn primary" disabled={blocked || !selectedModel}>
+          保存并使用
+        </button>
+      </div>
     </form>
   )
 }

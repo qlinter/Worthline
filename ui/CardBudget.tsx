@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Metrics, Section } from './SpecialEditor'
 import { Download, PencilLine } from 'lucide-react'
+import { sumValues } from './amounts'
 import { ExportDialog } from './ExportDialog'
 import {
   Actions,
@@ -34,8 +35,7 @@ export type CardBudgetSummary = {
   totalBudget: string
   totalSpent: string
   calculatedOver: string
-  overAdjustment: string
-  manualOver: boolean
+  overBase: string | null
   totalOver: string
   totalSurplus: string
   net: string
@@ -59,7 +59,7 @@ export function CardBudget({
 
   const { month, rows, complete, totalOver, totalSurplus, net } = data
   const current = rows.find((r) => r.month === month)
-  const hasTotals = complete > 0 || data.manualOver
+  const hasTotals = complete > 0 || data.overBase !== null
   const pending = rows.length - complete
   const ratio =
     current?.budget && +current.budget > 0 && current.spent != null
@@ -116,7 +116,7 @@ export function CardBudget({
       ) : current?.over != null ? (
         <p className="small muted budgetUsage">零预算 · 全额超支</p>
       ) : null}
-      <div className="budgetTotals" title="总超支包含手动调整，净额已抵扣节余">
+      <div className="budgetTotals">
         {!hidden.includes('months') && (
           <div>
             <small>{labels.months}</small>
@@ -125,17 +125,15 @@ export function CardBudget({
           </div>
         )}
         {!hidden.includes('totalOver') && (
-          <div>
-            <button
-              className="link editOver"
-              aria-label={'编辑' + labels.totalOver}
-              onClick={() => adjust(data)}
-            >
-              {labels.totalOver}
-              <PencilLine size={13} />
-            </button>
+          <div className="budgetOver">
+            <div className="budgetOverHead">
+              <small>{labels.totalOver}</small>
+              <button type="button" className="link" onClick={() => adjust(data)}>
+                基数调节
+              </button>
+            </div>
             <strong className={+totalOver > 0 ? 'negative' : ''}>{hasTotals ? cash(totalOver) : '—'}</strong>
-            {Number(data.overAdjustment) !== 0 && <small>已调整 {cash(data.overAdjustment, 2, true)}</small>}
+            {Number(data.overBase) !== 0 && <small>基数 {cash(data.overBase, 2, true)}</small>}
           </div>
         )}
         {!hidden.includes('totalSurplus') && (
@@ -159,7 +157,7 @@ export function CardBudget({
         <button className="link" onClick={() => edit({ data, month: previousMonthEnd(month).slice(0, 7) })}>
           补录往月
         </button>
-        {(!!rows.length || data.manualOver) && (
+        {(!!rows.length || data.overBase !== null) && (
           <button className="link" onClick={() => showExport(true)}>
             <Download size={14} />
             导出预算与消费
@@ -231,7 +229,7 @@ export function CardBudget({
         </details>
       )}
       {adjusting && (
-        <OverEditor
+        <BudgetBaseEditor
           data={adjusting}
           section={section}
           label={labels.totalOver}
@@ -246,7 +244,7 @@ export function CardBudget({
   )
 }
 
-function OverEditor({
+function BudgetBaseEditor({
   data,
   section,
   label,
@@ -257,45 +255,59 @@ function OverEditor({
   label: string
   close: () => void
 }) {
-  const { mutate } = useBook()
+  const { state, mutate } = useBook()
   const task = useTask()
-  const [amount, set] = useState(data.totalOver)
-  async function save(reset = false) {
-    await mutate(
-      'budget_over',
-      { section: section.id, month: data.month, rev: data.rev, totalOver: amount, reset },
-      reset ? '已按月汇总' : '总超支已更新',
-    )
-    close()
-  }
+  const [amount, setAmount] = useState(data.overBase ?? '0.00')
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    input.current?.focus()
+  }, [])
+  const stale = data.rev !== state.rev
+  const base = amount.trim()
+  const valid = /^[+-]?(?:\d{1,21}(?:\.\d{0,2})?|\.\d{1,2})$/.test(base)
+  const sum = valid ? sumValues([data.calculatedOver, base]) : null
+  const belowZero = sum?.startsWith('-')
   return (
-    <Dialog title={'编辑' + label} desc={section.name} close={close}>
-      <form className="stack" onSubmit={task.submit(() => save())}>
-        <Field label={label + '（元）'}>
+    <Dialog title="基数调节" desc={section.name} close={close}>
+      <form
+        className="stack"
+        onSubmit={task.submit(async () => {
+          if (!valid || stale) return
+          await mutate(
+            'budget_base',
+            { section: section.id, month: data.month, rev: data.rev, overBase: base },
+            '超支基数已更新',
+          )
+          close()
+        })}
+      >
+        <Field
+          label="基数（元）"
+          hint={belowZero ? '扣减超过月度超支合计，总超支按 0 计算。' : '正数增加，负数扣减，填 0 清除。'}
+        >
           <input
-            inputMode="decimal"
-            autoFocus
+            aria-label="基数（元）"
+            ref={input}
             required
             value={amount}
             onFocus={(e) => e.target.select()}
-            onChange={(e) => set(e.target.value)}
+            onChange={(e) => setAmount(e.target.value)}
           />
         </Field>
-        <small>按月合计 {cash(data.calculatedOver)}。修改只调整差额，之后仍随月度记录变化。</small>
+        {!valid && base && base !== '-' && base !== '+' && (
+          <small role="alert" className="negative">
+            基数请填数字，最多 21 位整数、2 位小数。
+          </small>
+        )}
+        <div className="valueBox kv budgetBasePreview">
+          <span>月度超支合计</span>
+          <b>{cash(data.calculatedOver)}</b>
+          <span>{label}</span>
+          <b aria-live="polite">{cash(belowZero ? '0.00' : sum)}</b>
+        </div>
+        {stale && <Note warn>账本已有更新，请关闭后重新打开核对。</Note>}
         {task.alert}
-        <Actions label="保存" cancel={close} disabled={task.pending}>
-          {data.manualOver && (
-            <button
-              type="button"
-              className="link"
-              disabled={task.pending}
-              onClick={() => task.run(() => save(true))}
-            >
-              恢复按月计算
-            </button>
-          )}
-          <span className="grow" />
-        </Actions>
+        <Actions label="保存基数" cancel={close} disabled={stale || task.pending || !valid} />
       </form>
     </Dialog>
   )

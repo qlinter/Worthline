@@ -223,7 +223,6 @@ export function Welcome({
                 <span>v{status.version}</span>
               )}
               {!status.launcher && (!exists || status.canAddAccount) && <span>v{status.version}</span>}
-              {status.launcher && status.build && <span>构建 {status.build}</span>}
               {status.launcher && (
                 <button className="exitApp" disabled={task.pending} onClick={() => task.run(exit)}>
                   <Power size={15} />

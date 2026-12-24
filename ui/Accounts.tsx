@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { accountSources, matchesSource } from './reportSources'
+import { useState, useEffect, useMemo } from 'react'
 import { Search, Edit3, ChevronRight } from 'lucide-react'
 import {
   useBook,
@@ -48,6 +49,9 @@ export function Accounts() {
     if (cat && !state.categoryOptions[cat]) filter('')
   }, [cat, state.categoryOptions])
   const term = query.trim().toLowerCase()
+  const flags = useMemo(() => accountSources(state), [state])
+  const issue = flags.find((g) => matchesSource(g, term))
+  const matches = issue && new Map(issue.rows.map((r) => [r.item.id, r.focus]))
   const list = v.lines
     .filter(
       (p) =>
@@ -55,24 +59,27 @@ export function Accounts() {
         (!cat || !state.categoryOptions[cat] || categoryKey(p) === cat) &&
         (!unit || p.unit === unit) &&
         (!term ||
-          [
-            p.name,
-            p.institution,
-            p.unit,
-            p.region,
-            p.useLabel || p.use,
-            p.note,
-            state.bookNames[p.book],
-            ...linkedSpecials(state, categoryKey(p)).map((s) => s.name),
-            p.categoryLabel || p.category,
-            p.area,
-            p.custodyLabel || p.custody,
-            p.wallet,
-            p.network,
-          ]
-            .join(' ')
-            .toLowerCase()
-            .includes(term)),
+          (matches
+            ? matches.has(p.id)
+            : [
+                p.name,
+                p.institution,
+                state.analysis.institutions[p.id] === '未填机构' ? '' : state.analysis.institutions[p.id],
+                p.unit,
+                p.region,
+                p.useLabel || p.use,
+                p.note,
+                state.bookNames[p.book],
+                ...linkedSpecials(state, categoryKey(p)).map((s) => s.name),
+                p.categoryLabel || p.category,
+                p.area,
+                p.custodyLabel || p.custody,
+                p.wallet,
+                p.network,
+              ]
+                .join(' ')
+                .toLowerCase()
+                .includes(term))),
     )
     .sort((a, b) =>
       sort === 'value'
@@ -103,8 +110,21 @@ export function Accounts() {
                 aria-label="查找账户"
                 value={query}
                 onChange={(e) => search(e.target.value)}
-                placeholder="账户、机构、分类或专项"
+                list="accountIssues"
+                type="search"
+                placeholder="账户、机构或未填项"
               />
+              <datalist id="accountIssues">
+                {flags
+                  .filter((g) => g.rows.length)
+                  .map((g) => (
+                    <option
+                      key={g.label}
+                      value={g.label}
+                      label={new Set(g.rows.map((r) => r.item.id)).size + ' 项'}
+                    />
+                  ))}
+              </datalist>
             </div>
             <Select
               name="分类筛选"
@@ -131,7 +151,7 @@ export function Accounts() {
             )}
           </div>
           {layout === 'tree' ? (
-            <AccountTree key={v.scope} list={list} />
+            <AccountTree key={v.scope} list={list} matches={matches} />
           ) : list.length ? (
             <div className="tableScroll accountTable">
               <table>
@@ -218,7 +238,7 @@ export function Accounts() {
                             aria-label={'编辑 ' + p.name}
                             onClick={(e) => {
                               e.stopPropagation()
-                              open({ type: 'position', id: p.id })
+                              open({ type: 'position', id: p.id, focus: matches?.get(p.id) })
                             }}
                           >
                             编辑

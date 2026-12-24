@@ -196,6 +196,7 @@ class Ledger:
                     )
                 }
                 header["bookNames"] = snap.get("bookNames", {})
+                header["delayedQuotes"] = bool(snap.get("stale"))
                 header["evidenceIds"] = tuple(f["id"] for f in snap.get("evidence", []))
                 if not self.db.in_transaction:
                     self._snapshot_headers[key] = header
@@ -230,6 +231,9 @@ class Ledger:
 
     def remove(self, kind, key):
         check(kind not in {"snapshot", "audit"}, "不能删除已确认的版本或操作历史")
+        # Deserializing a vault or rolling back a write resets connection pragmas.
+        # Clear discarded content before serializing the next encrypted image.
+        self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("DELETE FROM records WHERE kind=? AND k=?", (kind, key))
 
     @property

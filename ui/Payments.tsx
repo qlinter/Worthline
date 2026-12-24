@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
+import { SourceItem } from './ReportLookup'
+import { pendingRow } from './reportSources'
 import type { Plan } from './types'
 import {
   useBook,
@@ -200,6 +202,8 @@ export function Plans() {
   const x = state.liquidity.find((flow) => String(flow.days) === period) ?? state.liquidity[0]
   const plans = new Map(state.plans.map((p) => [p.id, p]))
   const included = new Set(x.schedule.map((row) => row.planId))
+  const positions = new Map(state.current.lines.map((p) => [p.id, p]))
+  for (const r of x.pending) if (r.planId) included.add(r.planId)
   const other = state.plans
     .filter((p) => !included.has(p.id))
     .sort(
@@ -342,10 +346,32 @@ export function Plans() {
           ) : (
             <Empty title="期间没有已知到期款项" />
           )}
-          {!!x.unknown.length && (
-            <p className="small muted topSpace">
-              未计入 {x.unknown.length} 项待核款项{' · ' + x.unknown.join('、')}
-            </p>
+          {!!x.pending.length && (
+            <details className="otherPlans pendingCash" open>
+              <summary>未计入 {x.pending.length} 项待核款项</summary>
+              {x.pending.map((r) => {
+                const account = r.position && positions.get(r.position)
+                if (account)
+                  return (
+                    <SourceItem key={account.id} row={pendingRow(state, account, r)} showAmount={false} />
+                  )
+                const plan = r.planId && plans.get(r.planId)
+                return (
+                  plan && (
+                    <div key={plan.id} className="pair">
+                      <div className="grow">
+                        <b>{plan.name}</b>
+                        <small>
+                          {state.bookNames[r.book]} · {r.due} · {r.reasons.join(' · ')}
+                        </small>
+                      </div>
+                      <strong>{cash(plan.amount, 2, true)}</strong>
+                      {planAction(plan)}
+                    </div>
+                  )
+                )
+              })}
+            </details>
           )}
           {!!other.length && (
             <details className="otherPlans">

@@ -322,7 +322,14 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
     by_book = {label: key for label, key in IMPORT_BOOKS.items() if key in owners}
     by_book.update({name: key for key, name in owners.items()})
     rule_keys = {label: key for key, label in RULES["category"].items()}
-    use_names = {item["name"]: key for key, item in (purposes or {}).items()}
+    use_names = {}
+    ambiguous = set()
+    for key, item in (purposes or {}).items():
+        if item.get("ambiguous"):
+            ambiguous.add(item["ambiguous"])
+        if item["name"] in use_names:
+            ambiguous.add(item["name"])
+        use_names[item["name"]] = key
     custody_names = {item["name"]: key for key, item in (custodies or {}).items()}
     # A deleted built-in from an older worksheet may be remapped during preview.
     allowed_uses = {**{key: {"base": key} for key in BUILTINS["use"]}, **(purposes or {})}
@@ -353,6 +360,10 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
         check(
             row.get("计入方式", "完整持仓") == "完整持仓" and row.get(USE_COLUMN) != "在途",
             f"第 {n} 行是归属份额或在途金额，请只导入完整底层账户，避免重复计入",
+        )
+        check(
+            row.get(USE_COLUMN) not in ambiguous,
+            f"第 {n} 行资金限制重名，请先在「管理分类」中给自定义项改名，核对表格后重新导入",
         )
         book = by_book.get(row["账本"]) if "账本" in row else next(iter(owners))
         if not book and IMPORT_BOOKS.get(row.get("账本")) == "edu":
