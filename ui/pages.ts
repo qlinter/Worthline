@@ -8,12 +8,13 @@ export const pageTitles = {
   insights: '资产分析',
   history: '历史分析',
   activity: '重大资产变动',
+  ai: 'AI 分析',
   data: '数据管理',
   markets: '行情中心',
 } as const
 export type Page = keyof typeof pageTitles
 
-export const analysisPages: readonly Page[] = ['checklist', 'insights', 'history', 'activity']
+export const analysisPages: readonly Page[] = ['checklist', 'insights', 'history', 'activity', 'ai']
 export type Section = {
   page: Page
   label: string

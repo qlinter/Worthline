@@ -75,6 +75,7 @@ def workbook(
     purposes=BUILTINS["use"],
     custodies=CUSTODIES,
     owners=(SCOPES["main"], SCOPES["edu"]),
+    allocation=True,
 ):
     wb = Workbook()
     wb.remove(wb.active)
@@ -97,6 +98,9 @@ def workbook(
         ws.auto_filter.ref = ws.dimensions
     if template:
         _format_template(wb, template, categories, purposes, custodies, owners)
+        # Preserve column positions and the headers expected by older templates.
+        if not allocation:
+            wb[template].column_dimensions["K" if template == CURRENT_SHEET else "I"].hidden = True
     data = BytesIO()
     wb.save(data)
     return data.getvalue()

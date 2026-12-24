@@ -376,16 +376,6 @@ textarea {
 .stack.compact {
   gap: 14px;
 }
-.split,
-.overviewGrid,
-.dataCards {
-  display: grid;
-  gap: var(--gap);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.overviewGrid {
-  grid-template-columns: minmax(0, 1.52fr) minmax(347px, 1fr);
-}
 .panel,
 .autoCard,
 .startCard {
@@ -427,10 +417,6 @@ textarea {
 .note svg {
   margin-top: 3px;
 }
-.note.warn {
-  background: var(--warning-bg);
-  color: var(--warning);
-}
 .note .link {
   color: inherit;
   text-decoration: underline;
@@ -453,6 +439,8 @@ textarea {
   font-size: var(--type-small);
   white-space: nowrap;
 }
+.note.warn,
+.symbol.coin,
 .tag.warn,
 .demoTag {
   background: var(--warning-bg);
@@ -523,7 +511,6 @@ textarea {
   color: #3978ff;
 }
 .mobile,
-.mobileBrand,
 .shade {
   display: none;
 }
@@ -833,16 +820,36 @@ textarea {
 .pageTitle {
   flex-shrink: 0;
 }
-.scopeLabel {
-  font-size: var(--type-caption);
+.accountActions .importAction {
   color: var(--muted);
-  border-left: 1px solid var(--field-border);
-  padding-left: 12px;
-  line-height: 1.35;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  font-weight: 500;
+  padding-inline: 9px;
 }
-.specialActions select {
-  width: clamp(122px, 12vw, 186px);
-  text-overflow: ellipsis;
+.accountActions .categoryAction {
+  color: var(--accent-ink);
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 33%, var(--surface));
+}
+.accountActions .categoryAction:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+@media (min-width: 681px) {
+  .accountActions .importAction {
+    position: relative;
+    padding-right: 19px;
+    margin-right: 6px;
+  }
+  .accountActions .importAction::after {
+    content: '';
+    position: absolute;
+    height: 18px;
+    right: 0;
+    border-right: 1px solid var(--field-border);
+  }
 }
 .headActions > :is(select, .btn) {
   min-height: 40px;
@@ -852,6 +859,39 @@ textarea {
 }
 .headActions {
   flex-wrap: wrap;
+}
+.pageHead:has(.specialActions),
+.specialActions {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.specialFilter {
+  position: relative;
+  min-width: 112px;
+  max-width: 260px;
+}
+.specialFilter select {
+  appearance: none;
+  field-sizing: content;
+  width: 100%;
+  padding-inline: 14px 36px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow);
+}
+.specialFilter select:hover {
+  border-color: var(--accent);
+}
+.specialFilter svg {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.specialActions .btn {
+  flex: none;
 }
 .sectionTabs {
   display: flex;

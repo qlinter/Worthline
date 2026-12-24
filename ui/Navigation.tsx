@@ -2,6 +2,7 @@ import {
   Calculator,
   CalendarClock,
   ChartNoAxesCombined,
+  ChevronDown,
   ClipboardCheck,
   Database,
   FileInput,
@@ -11,6 +12,7 @@ import {
   ListChecks,
   Plus,
   RefreshCw,
+  Sparkles,
   Tags,
   TrendingUp,
   WalletCards,
@@ -27,6 +29,7 @@ export const pageIcons = {
   insights: ChartNoAxesCombined,
   history: History,
   activity: ListChecks,
+  ai: Sparkles,
   data: Database,
   markets: TrendingUp,
   rules: Calculator,
@@ -49,7 +52,7 @@ export function PageHeader({ section, page, navigate, selectedSpecial, filterSpe
       <div className="pageHead">
         <div className="pageTitle">
           <h1>{section.label}</h1>
-          {page === 'special' && <span className="scopeLabel">跨账本 · 按分类汇总</span>}
+          <span id="layoutAnchor" />
         </div>
         <div
           className={
@@ -58,34 +61,35 @@ export function PageHeader({ section, page, navigate, selectedSpecial, filterSpe
           }
         >
           {page === 'special' && (specialLinks.length > 1 || selectedSpecial) && (
-            <Select
-              name="筛选专项"
-              values={{
-                '': '全部专项',
-                ...Object.fromEntries(specialLinks.map((s) => [s.id, s.name])),
-              }}
-              value={selectedSpecial}
-              onChange={filterSpecial}
-            />
-          )}
-          {(page === 'accounts' || page === 'special') && (
-            <button className="btn" onClick={() => open({ type: 'categories' })}>
-              <Tags size={16} /> 管理分类
-            </button>
+            <div
+              className="specialFilter"
+              title={specialLinks.find((s) => s.id === selectedSpecial)?.name || '全部专项'}
+            >
+              <Select
+                name="筛选专项"
+                values={{
+                  '': '全部专项',
+                  ...Object.fromEntries(specialLinks.map((s) => [s.id, s.name])),
+                }}
+                value={selectedSpecial}
+                onChange={filterSpecial}
+              />
+              <ChevronDown size={16} aria-hidden />
+            </div>
           )}
           {page === 'accounts' && (
-            <button className="btn" onClick={() => open({ type: 'import' })}>
-              <FileInput size={16} /> 从表格导入
-            </button>
-          )}
-          {(page === 'accounts' || (page === 'overview' && !!state.current.count)) && (
-            <button
-              className={page === 'accounts' ? 'btn primary' : 'btn'}
-              onClick={() => open({ type: 'position' })}
-            >
-              <Plus size={17} />
-              添加账户
-            </button>
+            <>
+              <button className="btn importAction" onClick={() => open({ type: 'import' })}>
+                <FileInput size={16} /> 从表格导入
+              </button>
+              <button className="btn categoryAction" onClick={() => open({ type: 'categories' })}>
+                <Tags size={16} /> 管理分类
+              </button>
+              <button className="btn primary" onClick={() => open({ type: 'position' })}>
+                <Plus size={17} />
+                添加账户
+              </button>
+            </>
           )}
           {page === 'payments' && (
             <button

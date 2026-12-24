@@ -19,13 +19,17 @@ import {
 import { api, download } from './api'
 import type { Auth, Report } from './types'
 import { AccountTemplate } from './ImportSheet'
+import { EvidenceArchive } from './Evidence'
+import { Module, PageLayout } from './PageLayout'
 
 export function DataCenter() {
   const { open, state } = useBook()
   return (
-    <div className="stack dataPage">
-      <div className="dataCards">
+    <PageLayout page="data" className="dataPage">
+      <Module id="template" label="账户模板" pair="files">
         <AccountTemplate compact />
+      </Module>
+      <Module id="export" label="导出当前估值" pair="files">
         <button className="panel dataTile" aria-label="导出当前估值" onClick={() => open({ type: 'export' })}>
           <span className="metricIcon accentIcon">
             <Download />
@@ -34,48 +38,61 @@ export function DataCenter() {
           <small>Excel / CSV</small>
           <ChevronRight />
         </button>
-      </div>
-      <StoragePanel />
-      {!state.demo && <BackupReminder />}
-      <details className="panel importLog">
-        <summary>导入记录 · {state.imports.length}</summary>
-        {state.imports.length ? (
-          <div className="entryList">
-            {state.imports.map((r) => (
-              <button key={r.id} onClick={() => open({ type: 'batch', id: r.id })}>
-                <div className="grow">
-                  <b>{r.filename}</b>
-                  <small>
-                    {time(r.at)} · {r.count} 行
-                  </small>
-                </div>
-                <Tag kind={r.undone ? '' : 'ok'}>{r.undone ? '已撤回' : '已导入'}</Tag>
-                <ChevronRight size={16} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="emptySmall">暂无导入记录</p>
-        )}
-      </details>
-      <details className="panel auditLog">
-        <summary>最近操作 · {state.audit.length}</summary>
-        <div className="scrollList">
-          {state.audit.length ? (
-            state.audit.map((a) => (
-              <div key={a.id} className="pair">
-                <span>{a.action}</span>
-                <span className="muted">
-                  {time(a.time)} · #{a.rev}
-                </span>
-              </div>
-            ))
+      </Module>
+      <Module id="storage" label="数据存储与安全">
+        <StoragePanel />
+      </Module>
+      {!state.demo && (
+        <Module id="backup" label="备份提醒">
+          <BackupReminder />
+        </Module>
+      )}
+      <Module id="evidence" label="历史凭证">
+        <EvidenceArchive />
+      </Module>
+      <Module id="imports" label="导入记录">
+        <details className="panel importLog">
+          <summary>导入记录 · {state.imports.length}</summary>
+          {state.imports.length ? (
+            <div className="entryList">
+              {state.imports.map((r) => (
+                <button key={r.id} onClick={() => open({ type: 'batch', id: r.id })}>
+                  <div className="grow">
+                    <b>{r.filename}</b>
+                    <small>
+                      {time(r.at)} · {r.count} 行
+                    </small>
+                  </div>
+                  <Tag kind={r.undone ? '' : 'ok'}>{r.undone ? '已撤回' : '已导入'}</Tag>
+                  <ChevronRight size={16} />
+                </button>
+              ))}
+            </div>
           ) : (
-            <p className="emptySmall">暂无修改记录</p>
+            <p className="emptySmall">暂无导入记录</p>
           )}
-        </div>
-      </details>
-    </div>
+        </details>
+      </Module>
+      <Module id="audit" label="最近操作">
+        <details className="panel auditLog">
+          <summary>最近操作 · {state.audit.length}</summary>
+          <div className="scrollList">
+            {state.audit.length ? (
+              state.audit.map((a) => (
+                <div key={a.id} className="pair">
+                  <span>{a.action}</span>
+                  <span className="muted">
+                    {time(a.time)} · #{a.rev}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="emptySmall">暂无修改记录</p>
+            )}
+          </div>
+        </details>
+      </Module>
+    </PageLayout>
   )
 }
 

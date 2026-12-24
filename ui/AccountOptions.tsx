@@ -1,5 +1,6 @@
 import { RuleHint } from './Help'
 import { categoryKey, linkedSpecials } from './accountFields'
+import { entryMethod, methodGroups, methods } from './categoryMethods'
 import { useId, useState } from 'react'
 import { ChevronDown, RotateCcw, Trash2 } from 'lucide-react'
 import { Actions, debts, Dialog, Field, Note, Select, Tabs, useBook, useTask } from './shared'
@@ -12,7 +13,7 @@ type Props = {
   selected?: string
   close?: () => void
   applied?: (id: string, base: string, rev: number) => void
-  categoryType?: 'asset' | 'debt'
+  direction?: 'asset' | 'debt'
   newForSpecial?: number
 }
 
@@ -59,7 +60,7 @@ function OptionEditor({
   close,
   applied,
   switchTab,
-  categoryType,
+  direction,
   newForSpecial,
 }: Props & { kind: OptionKind; switchTab?: (kind: OptionKind) => void }) {
   const { state, mutate, open } = useBook()
@@ -70,7 +71,7 @@ function OptionEditor({
   }[kind] as [typeof state.categoryOptions, string[], string, string]
   const title = titles[kind]
   const adding = newForSpecial !== undefined
-  const allowed = (base: string) => !categoryType || (categoryType === 'debt') === debts.includes(base)
+  const allowed = (base: string) => !direction || (direction === 'debt') === debts.includes(base)
   const withRule = kind !== 'custody'
   const rules = withRule
     ? Object.fromEntries(Object.entries(state.ruleNames[kind]).filter(([id]) => allowed(id)))
@@ -80,7 +81,7 @@ function OptionEditor({
   const ruleTask = useTask()
   const [key, select] = useState(options[selected] ? selected : '')
   const [name, rename] = useState(options[key]?.name || '')
-  const initialBase = categoryType === 'debt' ? '借款' : defaultBase
+  const initialBase = direction === 'debt' ? '借款' : defaultBase
   const [base, choose] = useState(options[key]?.base || initialBase)
   const [deleting, ask] = useState(false)
   const [showAccounts, expand] = useState(false)
@@ -121,7 +122,29 @@ function OptionEditor({
     rename(options[id]?.name || '')
     choose(options[id]?.base || initialBase)
   }
+  const method = kind === 'category' ? entryMethod(base, rule) : undefined
+  const canApply = kind === 'category' && !!applied && !adding && key !== selected
+  const unchanged = !linksChanged && name.trim() === options[key]?.name
+  const renameRule = withRule && !adding && (
+    <button
+      type="button"
+      className="link"
+      aria-label="修改规则名称"
+      onClick={() => {
+        ruleTask.fail('')
+        setAlias(rules[rule])
+        editRule(true)
+      }}
+    >
+      {kind === 'category' ? '修改规则名称' : '改名'}
+    </button>
+  )
   async function save(remove = false) {
+    if (!remove && canApply && unchanged) {
+      applied?.(key, base, state.rev)
+      dismiss()
+      return
+    }
     const result = await mutate(
       kind,
       {
@@ -138,6 +161,7 @@ function OptionEditor({
       remove ? (count ? '已转移 ' + count + ' 个账户并删除' + title : title + '已删除') : title + '已保存',
     )
     if (!key || (remove && key === selected)) applied?.(result.id || '', base, result.rev)
+    else if (!remove && canApply) applied?.(key, base, result.rev)
     dismiss()
   }
   function cancelDelete() {
@@ -147,7 +171,7 @@ function OptionEditor({
   if (deleting)
     return (
       <Dialog title={'删除' + title} close={cancelDelete}>
-        <form onSubmit={task.submit(() => save(true))} className="optionDelete">
+        <form onSubmit={task.submit(() => save(true))}>
           <div className="stack compact">
             <Note warn>
               删除「{options[key]?.name}」后无法撤销。
@@ -237,7 +261,7 @@ function OptionEditor({
                 {showAccounts && count > 0 && <RelatedAccounts accounts={affected} />}
               </div>
             )}
-            <div className={'field' + (withRule ? '' : ' wide')}>
+            <div className={'field' + (kind === 'use' ? '' : ' wide')}>
               <span className="optionFieldHead">
                 <label htmlFor={nameId}>{title}名称</label>
                 {builtin && (
@@ -261,50 +285,58 @@ function OptionEditor({
                 onChange={(e) => rename(e.target.value)}
               />
             </div>
-            {withRule && (
+            {kind === 'use' && (
               <div className="field">
-                <span className="optionFieldHead">
-                  {kind === 'category' ? '默认计算规则' : '支配规则'}
-                  {!adding && (
-                    <button
-                      type="button"
-                      className="link"
-                      aria-label="修改规则名称"
-                      onClick={() => {
-                        ruleTask.fail('')
-                        setAlias(rules[rule])
-                        editRule(true)
-                      }}
-                    >
-                      改名
-                    </button>
-                  )}
-                </span>
-                <Select
-                  name={kind === 'category' ? '计算规则' : '支配规则'}
-                  disabled={!!key}
-                  values={rules}
-                  value={rule}
-                  onChange={choose}
-                />
+                <span className="optionFieldHead">支配规则{renameRule}</span>
+                <Select name="支配规则" disabled={!!key} values={rules} value={rule} onChange={choose} />
                 <RuleHint name={original} />
               </div>
             )}
-            {kind === 'category' && rule === '其他资产' && (
-              <Field label="账户类型">
-                <Select
-                  disabled={!!key}
-                  value={base}
-                  values={{
-                    其他资产: '通用',
-                    证券基金: '证券基金',
-                    crypto: 'crypto',
-                    门店权益: '权益投资',
-                    球星卡: '收藏品',
-                  }}
-                  onChange={choose}
-                />
-              </Field>
+            {method && (
+              <>
+                {!key && direction !== 'debt' && (
+                  <div className="field wide">
+                    <label htmlFor={nameId + '-method'}>这一类账户通常填什么？</label>
+                    <select id={nameId + '-method'} value={base} onChange={(e) => choose(e.target.value)}>
+                      {Object.entries(methodGroups).map(([group, ids]) => {
+                        const choices = ids.filter(allowed)
+                        return choices.length ? (
+                          <optgroup key={group} label={group}>
+                            {choices.map((id) => (
+                              <option key={id} value={id}>
+                                {methods[id].question}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ) : null
+                      })}
+                    </select>
+                  </div>
+                )}
+                <div className="wide categoryMethod" aria-live="polite">
+                  <span className="optionFieldHead">
+                    <strong>
+                      {key || direction === 'debt' ? method.question + ' · ' : '自动使用「'}
+                      <span className="methodRule">{rules[rule]}</span>
+                      {!key && direction !== 'debt' && '」'}
+                    </strong>
+                    {renameRule}
+                  </span>
+                  <p>{method.detail}</p>
+                  <RuleHint name={original} />
+                </div>
+                {key && (
+                  <div className="wide methodChange">
+                    <small>
+                      改名会保留原来的记录方式。
+                      {!debts.includes(base) && '个别账户可在编辑时单独调整计算规则。'}
+                    </small>
+                    <button type="button" className="link" onClick={() => selectItem('')}>
+                      另建分类
+                    </button>
+                  </div>
+                )}
+              </>
             )}
             {canLink && (
               <div className="wide optionLinks">
@@ -335,8 +367,13 @@ function OptionEditor({
           </div>
           {task.alert}
           <Actions
-            label={(key ? '保存' : '添加') + title}
-            disabled={task.pending || !name.trim() || (!linksChanged && name.trim() === options[key]?.name)}
+            label={canApply ? (key ? '确认并使用' : '创建并使用') : (key ? '保存' : '添加') + title}
+            disabled={
+              task.pending ||
+              !name.trim() ||
+              (unchanged && !canApply) ||
+              (!!key && options[key]?.base !== base)
+            }
             cancel={dismiss}
           >
             {key && !(kind === 'category' && close) && (

@@ -210,7 +210,7 @@ class LocalSettings:
         try:
             check(
                 test.saved_digest == vault.saved_digest,
-                "磁盘账本已变化，请重新解锁",
+                "磁盘账本已变化，请重新登录",
                 409,
             )
         finally:

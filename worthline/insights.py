@@ -1,14 +1,14 @@
 """Read-only analytics. Keep scenarios and uncommitted balances out of official reports."""
 
-import json
 import re
+from calendar import monthrange
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal as D
 
 from . import books, ledger, markets, pricing
 from .accounts import free_share
-from .common import ONE, ZERO, check, day, dec, dump, money, num, region_name, string
+from .common import ONE, ZERO, check, day, dec, money, num
 
 
 def preferences(book):
@@ -60,14 +60,12 @@ def layer(p):
 
 
 def availability(view):
-    amounts = defaultdict(D)
     windows = {30: ZERO, 90: ZERO}
     on = date.fromisoformat(view["on"])
     for p in view["lines"]:
         if p["cny"] is None or p["sign"] < 0:
             continue
         value = D(p["cny"])
-        amounts[layer(p)] += value
         share = free_share(p, view["scope"])
         if not share:
             continue
@@ -87,21 +85,49 @@ def availability(view):
         for days in windows:
             if 0 <= wait <= days:
                 windows[days] += value * share
-    return {
-        "layers": {k: money(v) for k, v in amounts.items()},
-        "available": {str(k): money(v) for k, v in windows.items()},
-    }
+    return {str(k): money(v) for k, v in windows.items()}
 
 
 def previous_date(on):
     return (date.fromisoformat(on).replace(day=1) - timedelta(days=1)).isoformat()
 
 
-def prior(book, view, *, all_accounts=False):
+def last_year_end(on):
+    """The end of the same calendar month last year, including leap Februaries."""
+    current = date.fromisoformat(on)
+    year, month = current.year - 1, current.month
+    return date(year, month, monthrange(year, month)[1]).isoformat()
+
+
+def tree_year(book, scope, on):
+    """Only load the extra valuation when the account tree is requested."""
+    before = last_year_end(on)
+    result = {"on": before, "rows": {}}
+    check(scope in books.names(book), "请选择账本")
+    if before < "1900-01-01":
+        return result
+    inputs = ledger.ValuationInputs(book)
+    if not any(row["on"] <= before for row in inputs.observations):
+        return result
+    prior_view = ledger.valuation(book, before, scope, inputs=inputs)
+    old = {p["id"]: p for p in prior_view["lines"]}
+    current = ledger.valuation(book, on, scope, inputs=inputs)
+    threshold = D(preferences(book)["change"])
+    result["rows"] = {
+        p["id"]: change(p, old[p["id"]], threshold) for p in current["lines"] if p["id"] in old
+    }
+    return result
+
+
+def prior(book, view, *, all_accounts=False, inputs=None):
     on = previous_date(view["on"])
     if on < "1900-01-01":
         return {}
-    values = ledger.all_accounts(book, on) if all_accounts else ledger.valuation(book, on, view["scope"])
+    values = (
+        ledger.all_accounts(book, on, inputs=inputs)
+        if all_accounts
+        else ledger.valuation(book, on, view["scope"], inputs=inputs)
+    )
     return {p["id"]: p for p in values["lines"]}
 
 
@@ -109,11 +135,14 @@ def change(p, old, threshold, actual=None):
     if old and old.get("unit") != p.get("unit"):
         old = None
     value = D(actual) if actual is not None else D(p["value"])
-    price = None if p["price"] is None else D(p["price"]) * D(p["fx"])
-    current = money(value * price) if price is not None else None if value else "0.00"
+    price = D(p["price"]) if p["price"] is not None else None
+    fx = D(p["fx"]) if price is not None else None
+    converted = pricing.value_at(value, price, fx)
+    current = money(converted) if converted is not None else None
     raw = D(old["value"]) if old else None
     prev = old["cny"] if old else None
-    delta = money(D(current) - D(prev)) if prev is not None and current is not None else None
+    # Compare the two amounts as displayed to the cent, including a half-cent valuation.
+    delta = money(D(current) - D(money(D(prev)))) if prev is not None and current is not None else None
     diff = value - raw if raw is not None else None
     big = diff is not None and diff and (not raw or abs(diff) * 100 >= raw * threshold)
     return dict(
@@ -131,8 +160,9 @@ def change(p, old, threshold, actual=None):
 def monthly(book, data):
     on = day(data["on"])
     check(data.get("rev") == book.rev, "账本已更新，请重新读取清单", 409)
-    view = ledger.all_accounts(book, on)
-    history = prior(book, view, all_accounts=True)
+    inputs = ledger.ValuationInputs(book)
+    view = ledger.all_accounts(book, on, inputs=inputs)
+    history = prior(book, view, all_accounts=True, inputs=inputs)
     limit = D(preferences(book)["change"])
     items = data.get("items", {})
     check(isinstance(items, dict), "清单格式有误")
@@ -234,7 +264,7 @@ def institution(p):
     return last or "未填机构"
 
 
-def distribution(view):
+def _asset_groups(view, *, liquidity_only=False):
     groups = defaultdict(dict)
 
     def add(dim, key, p, amount, unit=""):
@@ -253,12 +283,14 @@ def distribution(view):
         if p["sign"] < 0:
             continue
         amount = None if p["cny"] is None else D(p["cny"])
+        add("流动性", layer(p), p, amount)
+        if liquidity_only:
+            continue
         inst = institution(p)
         add("机构", inst, p, amount)
         add("地区", p["region"] + " · " + (p.get("area") or "未细分"), p, amount)
         add("托管方式", p.get("custodyLabel") or p.get("custody") or "未填方式", p, amount)
         add("币种", p["unit"], p, amount, p["unit"])
-        add("流动性", layer(p), p, amount)
         share = D(p["share"]) / 100 if p["book"] != "edu" and view["scope"] != "edu" else ONE
         if share:
             destination = view.get("bookNames", {}).get("edu", "教育基金")
@@ -276,8 +308,18 @@ def distribution(view):
             add("数字币种", unit if unit in markets.COINS else "合并估值 · " + unit, p, amount, unit)
             add("保管位置", p.get("wallet") or (inst if inst != "未填机构" else "未填位置"), p, amount)
             add("网络", p["network"] or "未填网络", p, amount)
+    return groups
+
+
+def liquidity_totals(view):
+    """Expose only aggregate values, before rounding, for the optional AI summary."""
+    layers = _asset_groups(view, liquidity_only=True)["流动性"]
+    return {key: row["amount"] for key, row in layers.items()}
+
+
+def distribution(view):
     result = {}
-    for dim, values in groups.items():
+    for dim, values in _asset_groups(view).items():
         rows = sorted(values.values(), key=lambda b: -b["amount"])
         total = sum((b["amount"] for b in rows), ZERO)
         result[dim] = [
@@ -292,63 +334,23 @@ def distribution(view):
     return result
 
 
-def compare_month(book, view, *, all_accounts=False):
-    history = prior(book, view, all_accounts=all_accounts)
+def compare_month(book, view, *, all_accounts=False, inputs=None):
+    history = prior(book, view, all_accounts=all_accounts, inputs=inputs)
     threshold = D(preferences(book)["change"])
     return {p["id"]: change(p, history.get(p["id"]), threshold) for p in view["lines"]}
 
 
-def overview(book, view):
+def overview(book, view, *, inputs=None):
     prefs = preferences(book)
-    changes = compare_month(book, view)
+    changes = compare_month(book, view, inputs=inputs)
     return {
-        **availability(view),
+        "available": availability(view),
         "prefs": prefs,
         "fixed": fixed(view, prefs["fx"]),
         "changes": changes,
         "checks": checks(view, changes),
         "groups": distribution(view),
         "institutions": {p["id"]: institution(p) for p in view["lines"]},
-        "tree": tree_settings(book, view["scope"]),
+        # Keep the manual ordering from older versions, without restoring hidden rows.
+        "tree": {"order": book.get("tree", view["scope"], {}).get("order", [])},
     }
-
-
-def tree_settings(book, scope):
-    settings = book.get("tree", scope, {"order": [], "expanded": [], "hideZero": False})
-    # Saved paths are JSON arrays of category, region, and institution.
-    for i, key in enumerate(settings["expanded"]):
-        if not key.startswith("["):
-            continue
-        try:
-            parts = json.loads(key)
-        except ValueError:
-            continue
-        if isinstance(parts, list) and len(parts) > 1 and isinstance(parts[1], str):
-            translated = region_name(parts[1])
-            if translated != parts[1]:
-                parts[1] = translated
-                settings["expanded"][i] = dump(parts)
-    return settings
-
-
-def save_tree(book, data):
-    scope = data["scope"]
-    check(scope in books.names(book), "请选择账本")
-    order, expanded = data["order"], data["expanded"]
-    check(
-        isinstance(order, list) and isinstance(expanded, list) and len(expanded) <= 10000, "展开范围无效"
-    )
-    keys = {p["id"] for p in book.all("position")}
-    check(
-        all(isinstance(i, str) and i in keys for i in order) and len(set(order)) == len(order),
-        "账户顺序无效",
-    )
-    book.put(
-        "tree",
-        dict(
-            order=order,
-            expanded=[string(k, "分组", 512) for k in expanded],
-            hideZero=bool(data.get("hideZero")),
-        ),
-        key=scope,
-    )

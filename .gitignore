@@ -30,6 +30,7 @@ pending-*.tmp
 *.db*
 *.wlv
 *.wlb
+*.wla
 *.xlsx
 *.xls
 *.csv

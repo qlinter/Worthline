@@ -90,7 +90,7 @@ function Editor({ data, initial }: { data: SpecialCatalog; initial?: Section }) 
     )
   return (
     <>
-      <form className="stack specialEditor" onSubmit={task.submit(save)}>
+      <form className="stack" onSubmit={task.submit(save)}>
         <div className="formGrid">
           <Field label="专项名称">
             <input
@@ -226,7 +226,7 @@ function Editor({ data, initial }: { data: SpecialCatalog; initial?: Section }) 
       {newCategory && (
         <Categories
           kind="category"
-          categoryType="asset"
+          direction="asset"
           newForSpecial={rev}
           close={() => addCategory(false)}
           applied={(id, _, updated) => {

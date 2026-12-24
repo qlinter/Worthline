@@ -374,7 +374,7 @@ export function ImportDialog() {
                   <th className="num">原值</th>
                   <th>单位</th>
                   <th>分类</th>
-                  <th className="num">{state.owners.edu || '划拨'} %</th>
+                  {state.owners.edu && <th className="num">{state.owners.edu} %</th>}
                 </tr>
               </thead>
               <tbody>
@@ -453,16 +453,18 @@ export function ImportDialog() {
                         />
                       )}
                     </td>
-                    <td>
-                      {r.book !== 'edu' && !!state.owners.edu && (
-                        <input
-                          aria-label={state.owners.edu + ' ' + r.source}
-                          value={r.share || ''}
-                          inputMode="decimal"
-                          onChange={(e) => patch(i, { share: e.target.value })}
-                        />
-                      )}
-                    </td>
+                    {state.owners.edu && (
+                      <td>
+                        {r.book !== 'edu' && (
+                          <input
+                            aria-label={state.owners.edu + ' ' + r.source}
+                            value={r.share || ''}
+                            inputMode="decimal"
+                            onChange={(e) => patch(i, { share: e.target.value })}
+                          />
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

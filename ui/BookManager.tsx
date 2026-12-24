@@ -1,23 +1,29 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { BookOpen, ChevronRight, Layers3, Pencil, Plus } from 'lucide-react'
 import { Actions, Dialog, Field, Note, Tag, useBook, useTask } from './shared'
 import type { Book } from './types'
 
 type CreateBook = { added: (id: string) => void; cancel: () => void }
 
 export function BookManager({ create }: { create?: CreateBook }) {
-  const { state, scope, mutate, go } = useBook()
-  const { books, owners, bookNames, members } = state
+  const { state, scope, mutate, go, busy } = useBook()
+  const { books, owners, members, positions } = state
+  const family = books.find((b) => b.id === 'family')!
+  const included = books.filter((b) => b.included)
+  const separate = books.filter((b) => b.id !== 'family' && !b.included)
+  const accountCount = included.reduce((sum, b) => sum + b.accounts, 0)
   const task = useTask()
   const [edit, set] = useState<{ id: string; name: string; included: boolean; rev: number } | undefined>(
     create ? { id: '', name: '', included: true, rev: state.rev } : undefined,
   )
   const [confirm, ask] = useState(false)
+  const [education, enableEducation] = useState(false)
   const current = books.find((row) => row.id === edit?.id)
   const combined = current?.id === 'family'
   function start(row?: Book) {
     task.fail('')
     ask(false)
+    enableEducation(false)
     set({ id: row?.id || '', name: row?.name || '', included: row?.included ?? true, rev: state.rev })
   }
   function close() {
@@ -29,7 +35,7 @@ export function BookManager({ create }: { create?: CreateBook }) {
     if (!edit) return
     const result = await mutate(
       'book',
-      { ...edit, remove: confirm },
+      { ...edit, remove: confirm, education },
       confirm ? '账本已删除，历史月报已保留' : '账本已保存',
     )
     if (create && result.id) create.added(result.id)
@@ -48,34 +54,85 @@ export function BookManager({ create }: { create?: CreateBook }) {
             : current.plans
               ? '请先处理未完成的收支计划。'
               : '')
-  function row(b: Book) {
-    const derived = b.id === 'family'
+  function actions(b: Book) {
     return (
-      <div key={b.id} className="pair bookRow">
-        <div className="grow">
-          <div className="row wrap">
+      <div className="bookActions">
+        <button
+          type="button"
+          className="link"
+          disabled={busy}
+          aria-label={'查看' + b.name + '的账户'}
+          onClick={() => go('accounts', b.id)}
+        >
+          查看账户
+        </button>
+        <button
+          type="button"
+          className="icon"
+          disabled={busy}
+          title="编辑账本"
+          aria-label={'编辑账本 ' + b.name}
+          onClick={() => start(b)}
+        >
+          <Pencil size={15} />
+        </button>
+      </div>
+    )
+  }
+  function row(b: Book) {
+    const accounts = positions.filter((p) => p.book === b.id && !p.closed)
+    return (
+      <div key={b.id} className="bookRow">
+        <span className="bookMark">
+          <BookOpen size={18} />
+        </span>
+        <div className="bookIdentity">
+          <div>
             <b>{b.name}</b>
             {scope === b.id && <Tag kind="ok">当前</Tag>}
           </div>
-          <small>
-            {derived
-              ? members.map((k) => bookNames[k]).join('、') || '暂无参与合并的账本'
-              : b.accounts + ' 个账户 · ' + (b.included ? '参与合并' : '不参与合并')}
-          </small>
+          {accounts.length ? (
+            <details>
+              <summary aria-label={'查看' + b.name + '的直属账户'}>
+                <ChevronRight size={14} />
+                {b.accounts} 个账户
+              </summary>
+              <ul>
+                {accounts.map((p) => (
+                  <li key={p.id}>
+                    {p.name}
+                    <small>{[p.institution, p.unit].filter(Boolean).join(' · ')}</small>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            <small>暂无直属账户</small>
+          )}
+          {!!b.allocated && <small>另有 {b.allocated} 个账户划入份额，合并时按原账本计入</small>}
         </div>
-        <div className="bookActions">
-          <button
-            type="button"
-            className="link"
-            aria-label={'查看' + b.name + '的账户'}
-            onClick={() => go('accounts', b.id)}
-          >
-            查看账户
-          </button>
-          <button type="button" className="link" aria-label={'编辑账本 ' + b.name} onClick={() => start(b)}>
-            编辑
-          </button>
-        </div>
+        {actions(b)}
+        <button
+          className="bookSwitch"
+          role="switch"
+          type="button"
+          disabled={busy || task.pending}
+          aria-label={b.name + '参与合并'}
+          aria-checked={b.included}
+          title={b.included ? '移出合并范围' : '纳入合并范围'}
+          onClick={() =>
+            task.run(async () => {
+              await mutate(
+                'book',
+                { id: b.id, included: !b.included, rev: state.rev },
+                b.name + (b.included ? '已移出合并范围' : '已纳入合并范围'),
+              )
+            })
+          }
+        >
+          <span aria-hidden />
+          {b.included ? '已合并' : '未合并'}
+        </button>
       </div>
     )
   }
@@ -93,18 +150,38 @@ export function BookManager({ create }: { create?: CreateBook }) {
               onChange={(e) => set({ ...edit, name: e.target.value })}
             />
           </Field>
-          {combined ? (
-            <small>在各账本中勾选「参与合并」即可调整合并范围。</small>
-          ) : (
-            <label className="check">
-              <input
-                type="checkbox"
-                disabled={confirm || task.pending}
-                checked={edit.included}
-                onChange={(e) => set({ ...edit, included: e.target.checked })}
-              />
-              参与合并
-            </label>
+          {!combined && (
+            <div className="bookChoice">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  disabled={confirm || task.pending}
+                  checked={edit.included}
+                  onChange={(e) => set({ ...edit, included: e.target.checked })}
+                />
+                参与合并
+              </label>
+              <small>
+                {edit.included ? '此账本的直属账户会计入' : '此账本单独统计，账户不计入'}「{family.name}」。
+              </small>
+            </div>
+          )}
+          {!edit.id && state.canAddEducation && (
+            <div className="bookChoice">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={education}
+                  disabled={task.pending}
+                  onChange={(e) => {
+                    enableEducation(e.target.checked)
+                    if (e.target.checked && !edit.name.trim()) set({ ...edit, name: '教育基金' })
+                  }}
+                />
+                启用教育基金划拨
+              </label>
+              <small>可按比例划入其他账户的资产。仅适用于一个账本，创建后不能切换类型。</small>
+            </div>
           )}
           {confirm && <Note warn>{blocked || '删除后无法撤销，已确认的月报会保留。'}</Note>}
           {task.alert}
@@ -122,20 +199,41 @@ export function BookManager({ create }: { create?: CreateBook }) {
           </Actions>
         </form>
       ) : (
-        <div className="stack compact bookList">
-          <div>
-            <h3>账户归属</h3>
-            {books.filter((b) => b.id !== 'family').map(row)}
-          </div>
-          <div className="stageBox">
-            <h3>合并视图</h3>
-            {books.filter((b) => b.id === 'family').map(row)}
-          </div>
+        <div className="bookList">
+          <section aria-label="合并范围">
+            <div className="bookRoot">
+              <span className="bookMark">
+                <Layers3 size={22} />
+              </span>
+              <div className="bookIdentity">
+                <div>
+                  <b>{family.name}</b>
+                  {scope === family.id && <Tag kind="ok">当前</Tag>}
+                </div>
+                <small>
+                  合并视图 · {members.length} 个账本 · {accountCount} 个账户
+                </small>
+              </div>
+              {actions(family)}
+            </div>
+            <div className="bookBranches">
+              {included.length ? included.map(row) : <p>暂无参与合并的账本。打开下方开关即可加入。</p>}
+            </div>
+          </section>
+          {!!separate.length && (
+            <section className="separateBooks">
+              <h3>不参与合并 · {separate.length}</h3>
+              {separate.map(row)}
+            </section>
+          )}
           {task.alert}
-          <button className="btn primary" onClick={() => start()}>
-            <Plus />
-            新增账本
-          </button>
+          <div className="bookFooter">
+            <small>每个账户按所属账本计入一次。调整合并范围不会改变已确认月报。</small>
+            <button className="btn primary" disabled={busy} onClick={() => start()}>
+              <Plus />
+              新增账本
+            </button>
+          </div>
         </div>
       )}
     </Dialog>

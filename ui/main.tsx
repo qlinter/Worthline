@@ -18,7 +18,7 @@ import {
   ShieldCheck,
   UserRound,
 } from 'lucide-react'
-import { api, remember, sessionToken, errorText } from './api'
+import { api, ApiError, remember, sessionToken, errorText } from './api'
 import type { Status, Auth, State, Scope, Modal, Ctx, Market } from './types'
 import { Brand, Context, Select, marketSymbols, Loading, monthEnd } from './shared'
 import { analysisPages, type Page } from './pages'
@@ -30,6 +30,7 @@ import { Plans } from './Payments'
 import { Accounts } from './Accounts'
 import { Special } from './SpecialAssets'
 import { ActivityPage } from './Activity'
+import { AIAnalysis } from './AIAnalysis'
 import { History } from './Review'
 import { ThemePicker, useProfileTheme } from './Theme'
 import { Help } from './Help'
@@ -305,6 +306,13 @@ function App() {
       if (success || r.warning) msg(r.warning || success!, !!r.warning)
       if (cmd === 'special' && (!payload.id || payload.remove)) filterSpecial('')
       return r
+    } catch (e) {
+      // A write can race the next poll. Refresh the open editor without
+      // retrying the rejected request or discarding any user input.
+      if (e instanceof ApiError && e.status === 409 && ['position', 'balance', 'plan'].includes(cmd)) {
+        await reload()
+      }
+      throw e
     } finally {
       saving.current = false
       setBusy(false)
@@ -444,7 +452,8 @@ function App() {
           </div>
           <small className="sideVersion">
             <ShieldCheck size={12} />
-            {state.demo ? '退出即清空' : '本地加密'} · v{state.version}
+            {state.demo ? '退出即清空' : '本地加密'} ·{' '}
+            {status?.build ? '构建 ' + status.build : 'v' + state.version}
           </small>
         </aside>
         <main className="main" inert={navOpen} data-page={page}>
@@ -532,6 +541,7 @@ function App() {
             {page === 'overview' && <Overview />}
             {page === 'payments' && <Plans />}
             {page === 'insights' && <Insights key={scope} />}
+            {page === 'ai' && <AIAnalysis key={scope} />}
             {page === 'accounts' && <Accounts key={scope + ':' + accountListVersion} />}
             {page === 'activity' && <ActivityPage />}
             {page === 'checklist' && <MonthlyChecklist on={checkDate} date={setCheckDate} />}

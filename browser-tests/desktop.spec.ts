@@ -1,7 +1,8 @@
 import { test, expect, Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { click, openDemo, openPage as checkPage, lastMonth } from './navigation'
-import { demoGallery, pageTitles } from './gallery'
+import { pageTitles } from '../ui/pages'
+import { click, openDemo, openPage as checkPage, lastMonth, pagesWithChecklistLast } from './navigation'
+import { demoGallery } from './gallery'
 const gallery = demoGallery()
 const screenshot = async (page: Page, label: string) => {
   mkdirSync('tmp/screens', { recursive: true })
@@ -264,18 +265,7 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
   await expect(purpose).toHaveCount(0)
   await click(page, '保存修改')
   await expect(page.locator('.accountEditor')).toHaveCount(0)
-  for (const label of [
-    '总览',
-    '账户与资产',
-    '专项资产',
-    '资金安排',
-    '月度对账',
-    '资产分析',
-    '历史分析',
-    '重大资产变动',
-    '数据管理',
-    '行情中心',
-  ]) {
+  for (const label of Object.values(pageTitles)) {
     if (await page.getByRole('button', { name: '展开导航' }).isVisible()) await click(page, '展开导航')
     await checkPage(page, label)
     if (label === '月度对账') {
@@ -407,21 +397,54 @@ test('market default, fixed comparison, frozen version and drill down by currenc
   await expect(page.locator('.bigNet')).toHaveText(net)
 })
 
-test('tree remembers its expansion and monthly comparison records only an independent journal entry', async ({
+test('tree uses dated references and monthly comparison records only an independent journal entry', async ({
   page,
 }) => {
   await openDemo(page)
   const net = await page.locator('.bigNet').innerText()
   await checkPage(page, '账户与资产')
   await click(page, '树状视图')
+  await expect(page.getByRole('button', { name: '记住视图' })).toHaveCount(0)
+  await expect(page.locator('.treeTools')).not.toContainText(/全部展开|全部折叠|对比/)
+  const toggle = page.locator('.treeTools button')
+  await expect(toggle).toHaveCount(1)
+  await expect(toggle).toHaveAccessibleName('全部展开')
+  const expandIcon = await toggle.locator('svg').innerHTML()
+  await page.locator('.treeToggle').first().click()
+  await expect(toggle).toHaveAccessibleName('全部展开')
+  const today = (await page.locator('.stampDate').innerText()).trim()
+  const [year, month] = today.split('-').map(Number)
+  const prior = new Date(Date.UTC(year - 1, month, 0)).toISOString().slice(0, 10)
+  const previous = new Date(Date.UTC(year, month - 1, 0)).toISOString().slice(0, 10)
   await click(page, '全部展开')
+  await expect(toggle).toHaveAccessibleName('全部折叠')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(await toggle.locator('svg').innerHTML()).not.toBe(expandIcon)
   await expect(page.locator('.treeLeaf').first()).toBeVisible()
+  const daily = page.locator('.treeLeaf').filter({ hasText: '日常账户' })
+  await expect(daily.locator('time')).toHaveText([previous, prior])
+  await expect(daily.locator('.treeReference').last()).toContainText('120,000.00')
+  await expect(daily.locator('.treeReference').last()).toContainText('+¥126,260.00')
+  await expect(
+    page.locator('.treeLeaf').filter({ hasText: '随身现金' }).locator('.treeReference').last(),
+  ).toContainText('无记录')
+  await click(page, '全部折叠')
+  await expect(toggle).toHaveAccessibleName('全部展开')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.treeLeaf')).toHaveCount(0)
+  const search = page.getByLabel('查找账户')
+  await search.fill('随身现金')
+  await page.locator('.treeToggle').first().click()
+  await expect(page.locator('.treeLeaf')).toHaveCount(1)
+  await expect(toggle).toHaveAccessibleName('全部折叠')
+  await toggle.press('Enter')
+  await expect(page.locator('.treeLeaf')).toHaveCount(0)
+  await search.clear()
   await page.getByLabel('隐藏零余额').check()
-  await click(page, '记住视图')
-  await expect(page.getByText('已记住这个账本的展开状态和顺序')).toBeVisible()
   await click(page, '账户列表')
   await click(page, '树状视图')
-  await expect(page.getByLabel('隐藏零余额')).toBeChecked()
+  await expect(page.getByLabel('隐藏零余额')).not.toBeChecked()
+  await click(page, '全部展开')
   await click(page, '编辑 日常账户')
   await expect(page.getByRole('dialog')).toContainText('余额核对日')
   await click(page, '取消')
@@ -550,7 +573,7 @@ test('card spending replaces month totals without changing assets or confirmed d
   await expect(page.locator('.chosenKeep')).toHaveCount(2)
   await checkPage(page, '专项资产')
   await click(page, '编辑 Card Vault')
-  await dialog.getByLabel(/账户总估值/).fill('35200')
+  await dialog.getByLabel(/收藏品估值/).fill('35200')
   await dialog.getByLabel('余额核对日').fill(await lastMonth(page))
   await click(page, '保存修改')
   await expect(page.locator('.budgetPanel .cardBalance')).toContainText('35,200.00')
@@ -655,6 +678,8 @@ test('Card Vault and debts are updated by full account balance in both views', a
   const net = page.locator('.bigNet')
   const amount = async () => Number((await net.innerText()).replace(/[^0-9.]/g, ''))
   const start = await amount()
+  await expect(page.locator('.headActions').getByText('添加账户')).toHaveCount(0)
+  await checkPage(page, '账户与资产')
   await click(page, '添加账户')
   await expect(dialog.getByLabel('账户名称')).toBeVisible()
   await click(page, '取消')
@@ -664,7 +689,7 @@ test('Card Vault and debts are updated by full account balance in both views', a
   await expect(cards).not.toContainText(/新增藏品|购买预算|已记录买入/)
   await click(page, '编辑 Card Vault')
   await expect(dialog.getByLabel('账户名称')).toHaveValue('Card Vault')
-  await dialog.getByLabel(/账户总估值/).fill('39700.45')
+  await dialog.getByLabel(/收藏品估值/).fill('39700.45')
   await click(page, '保存修改')
   await expect(cards.locator('.specialSummary')).toContainText('39,700.45')
   await cards.getByRole('button', { name: '添加账户' }).click()
@@ -675,7 +700,7 @@ test('Card Vault and debts are updated by full account balance in both views', a
   await dialog.getByRole('button', { name: /更多设置/ }).click()
   await expect(dialog.getByLabel('机构或保管位置')).toBeVisible()
   await dialog.getByLabel('账户名称').fill('第二个球星卡账户')
-  await dialog.getByLabel('账户总估值').fill('100')
+  await dialog.getByLabel('收藏品估值').fill('100')
   await click(page, '保存账户')
   await expect(cards.locator('.specialSummary')).toContainText('39,800.45')
   await checkPage(page, '总览')
@@ -689,7 +714,7 @@ test('Card Vault and debts are updated by full account balance in both views', a
   await click(page, '负债')
   await expect(page.locator('.accountTable')).not.toContainText('Card Vault')
   await page.getByRole('row').filter({ hasText: '长期借款' }).getByText('编辑').click()
-  await dialog.getByLabel(/未偿余额/).fill('80000')
+  await dialog.getByLabel(/待还金额/).fill('80000')
   await click(page, '保存修改')
   await expect(page.locator('.metric.debt')).toContainText('88,200.00')
   await checkPage(page, '总览')
@@ -772,8 +797,7 @@ test('long account names, large amounts and high-precision units fit without cli
 
 test('contextual help is searchable on every page and preserves unsaved balances', async ({ page }) => {
   await openDemo(page)
-  const topics = Object.values(pageTitles).filter((title) => title !== '月度对账')
-  for (const title of [...topics, '月度对账']) {
+  for (const title of pagesWithChecklistLast) {
     const topic = title === '数据管理' ? '数据管理与安全' : title
     await checkPage(page, title)
     if (title === '月度对账') {

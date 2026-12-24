@@ -3,6 +3,7 @@ import { useId, useState, useEffect, useRef } from 'react'
 import { Plus } from 'lucide-react'
 import { BookManager } from './BookManager'
 import { Categories, type OptionKind } from './AccountOptions'
+import { entryMethod } from './categoryMethods'
 import { useBook, Field, Dialog, Actions, Note, Select, isCoin, debts, UnitAmount, useTask } from './shared'
 import {
   allocationPurpose,
@@ -15,10 +16,40 @@ import {
 } from './accountFields'
 import type { Scope, Line } from './types'
 
+const labels = {
+  name: '账户名称',
+  institution: '机构',
+  area: '地区细分',
+  custody: '托管方式',
+  wallet: '账户标识',
+  redeemDays: '赎回天数',
+  calcRule: '计算规则',
+  recovered: '累计回收',
+  category: '分类',
+  book: '所属账本',
+  region: '地区',
+  use: '资金限制',
+  unit: '货币 / 单位',
+  due: '到期日',
+  note: '备注',
+  share: '划拨比例',
+  cost: '累计投入',
+  equity: '持股比例',
+  network: '网络',
+  renew: '到期续存',
+  certain: '确认收回',
+}
+type EditField = keyof typeof labels
+const fields = Object.keys(labels) as EditField[]
+
 export function EditAccount({ id, category, fallback }: { id?: string; category?: string; fallback?: Line }) {
   const { state, scope, open, mutate, setScope } = useBook()
-  const p = state.positions.find((p) => p.id === id)
-  const line = state.current.lines.find((l) => l.id === id) || fallback
+  const found = state.positions.find((p) => p.id === id)
+  const [opened] = useState(found)
+  const p = found || opened
+  const unavailable = id && (!found || found.closed)
+  const balance = id ? state.positionBalances[id] : undefined
+  const line = balance || fallback
   const task = useTask()
   const preferred = category || '活期'
   const [managing, manage] = useState<OptionKind | 'book'>()
@@ -27,11 +58,10 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
   const initial =
     preferredOption(state.categoryOptions, preferred) ||
     (!category ? Object.keys(state.categoryOptions)[0] : undefined)
-  const coinKey = preferredOption(state.categoryOptions, 'crypto')
   const initialCategory = p?.category || (initial ? state.categoryOptions[initial].base : preferred)
   const initialRule = p?.calcRule || state.categoryRules[initialCategory]
   const isCardDefault = (key?: string) => key === '球星卡' && state.categoryOptions[key]?.name === '球星卡'
-  const [form, set] = useState({
+  const latest = {
     name: p?.name || (isCardDefault(category) ? 'Card Vault' : ''),
     institution: p?.institution || '',
     area: p?.area || '',
@@ -58,16 +88,48 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
     network: p?.network || '',
     renew: initialRule === '定存' && !!p?.renew,
     certain: initialRule === '应收' && !!p?.certain,
-  })
+  }
+  const [form, set] = useState(latest)
   const amountInput = useRef<HTMLInputElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (id) amountInput.current?.focus({ preventScroll: true })
   }, [id])
-  const [original] = useState(form)
-  const changed = (Object.keys(form) as (keyof typeof form)[]).some(
-    (k) => !['on', 'value', 'basis'].includes(k) && form[k] !== original[k],
-  )
+  const [original, rebase] = useState(form)
+  const [initialBalance, acceptBalance] = useState(balance)
+  // The option ID and its calculation base always travel together.
+  function value(row: typeof form, key: EditField) {
+    if (key === 'category') return categoryKey(row)
+    if (key === 'use') return row.useKey || row.use
+    return row[key]
+  }
+  function display(row: typeof form, key: EditField) {
+    const item = value(row, key)
+    if (typeof item === 'boolean') return item ? '是' : '否'
+    if (!item) return '未填'
+    if (key === 'category') return state.categoryOptions[item]?.name || row.category
+    if (key === 'use') return state.useOptions[item]?.name || row.use
+    if (key === 'custody') return state.custodyOptions[item]?.name || '已删除'
+    if (key === 'book') return state.bookNames[item] || '已删除'
+    if (key === 'calcRule') return state.ruleNames.category[item]
+    if (key === 'share' || key === 'equity') return item + '%'
+    return item
+  }
+  const edited = (k: EditField) => value(form, k) !== value(original, k)
+  const changed = fields.some(edited)
   const hasAmount = !!form.value.trim()
+  // Compare the opened account, not the whole vault: creating an option inside
+  // the editor or editing another account should not invalidate this draft.
+  const incoming = p
+    ? fields.filter((k) => value(latest, k) !== value(original, k) && value(latest, k) !== value(form, k))
+    : []
+  const overlaps = incoming.filter(edited)
+  const balanceChanged =
+    hasAmount &&
+    (initialBalance?.last !== balance?.last ||
+      initialBalance?.observation !== balance?.observation ||
+      initialBalance?.base !== balance?.base)
+  const conflict = incoming.length > 0 || balanceChanged
   const earlier = hasAmount && line && form.on < line.checked
   const patch = (v: Partial<typeof form>) => set((f) => ({ ...f, ...v }))
   const categoryId = categoryKey(form)
@@ -86,10 +148,29 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
   const correction = p && (p.book !== form.book || p.unit !== form.unit)
   const [confirmed, confirm] = useState('')
   const correctionKey = form.book + '/' + form.unit
+  function review(keepMine: boolean) {
+    const merge = incoming.filter((k) => !keepMine || !edited(k))
+    patch({
+      ...Object.fromEntries(merge.map((k) => [k, latest[k]])),
+      ...(merge.includes('category') ? { categoryKey: latest.categoryKey } : {}),
+      ...(merge.includes('use') ? { useKey: latest.useKey } : {}),
+    })
+    rebase(latest)
+    acceptBalance(balance)
+    confirm('')
+    task.fail('')
+    amountInput.current?.focus()
+  }
 
   const held = scope === 'edu' && form.book !== 'edu' && Number(form.share) > 0
   const opening = !!p && state.withReturns.includes(p.id)
   const [expanded, expand] = useState(false)
+  if (id && !p)
+    return (
+      <Dialog title="账户已删除">
+        <p>该账户已从列表删除。</p>
+      </Dialog>
+    )
   if (!p && !initial)
     return (
       <Dialog title="添加账户">
@@ -133,21 +214,12 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
       unit: isCoin(form.unit) && next !== 'crypto' ? 'CNY' : form.unit,
     })
   }
+  const defaultRule = state.categoryRules[form.category]
+  const method = entryMethod(form.category, defaultRule)
+  const overridden = form.calcRule !== defaultRule
   const balanceFields = (
     <>
-      <Field
-        label={
-          isCoin(form.unit)
-            ? '代币数量'
-            : debt
-              ? '未偿余额'
-              : cards
-                ? '账户总估值'
-                : store
-                  ? '本人持有价值'
-                  : '原币余额 / 净值'
-        }
-      >
+      <Field label={isCoin(form.unit) ? '代币数量' : method.amount}>
         <input
           inputMode="decimal"
           ref={amountInput}
@@ -202,6 +274,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
         <form
           className="accountEditor"
           onSubmit={task.submit(async () => {
+            if (unavailable || conflict) return
             if (p && !changed) {
               if (!hasAmount) return
               await mutate(
@@ -236,7 +309,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             <div className="pair currentBalance">
               <span>当前全额 · {line.checked}</span>
               <b>
-                <UnitAmount value={line.base} unit={line.unit} />
+                <UnitAmount value={line.base} unit={p.unit} />
               </b>
             </div>
           )}
@@ -286,43 +359,37 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             )}
             <Field label="货币 / 单位">
               <Select
-                values={
-                  !coinKey || cards || (p && debt) ? state.units.filter((u) => !isCoin(u)) : state.units
-                }
+                values={form.category === 'crypto' ? state.units : state.units.filter((u) => !isCoin(u))}
                 value={form.unit}
-                onChange={(unit) =>
-                  patch({
-                    unit,
-                    ...(isCoin(unit) && form.category !== 'crypto'
-                      ? {
-                          category: 'crypto',
-                          calcRule: ruleForCategory('crypto'),
-                          categoryKey: coinKey === 'crypto' ? '' : coinKey || '',
-                          ...(debt ? defaultUse : {}),
-                        }
-                      : {}),
-                  })
-                }
+                onChange={(unit) => patch({ unit })}
               />
             </Field>
             {!compact && (
-              <div className="field">
-                <span>计算规则</span>
-                {debt ? (
-                  <output aria-label="计算规则" className="debtRule">
-                    {state.ruleNames.category['借款']}
-                  </output>
-                ) : (
-                  <Select
-                    name="计算规则"
-                    values={Object.fromEntries(
-                      Object.entries(state.ruleNames.category).filter(([key]) => key !== '借款'),
-                    )}
-                    value={form.calcRule}
-                    onChange={(calcRule) => patch({ calcRule })}
-                  />
-                )}
+              <div className="field accountRule">
+                <div className="ruleSummary" aria-live="polite">
+                  {debt ? '按' : overridden ? '仅此账户按' : '默认按'}
+                  <strong>{state.ruleNames.category[form.calcRule]}</strong>计算
+                </div>
                 <RuleHint name={state.ruleDefaults.category[form.calcRule]} />
+                {!debt && (
+                  <details className="ruleOverride" key={categoryId}>
+                    <summary>只调整这个账户的计算规则</summary>
+                    <Select
+                      name="计算规则"
+                      values={{
+                        [defaultRule]: '沿用分类默认规则',
+                        ...Object.fromEntries(
+                          Object.entries(state.ruleNames.category).filter(
+                            ([key]) => key !== '借款' && key !== defaultRule,
+                          ),
+                        ),
+                      }}
+                      value={form.calcRule}
+                      onChange={(calcRule) => patch({ calcRule })}
+                    />
+                    <small>分类默认使用「{state.ruleNames.category[defaultRule]}」，其他账户不受影响。</small>
+                  </details>
+                )}
               </div>
             )}
             {!p && balanceFields}
@@ -499,16 +566,60 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
               </span>
             </label>
           )}
-          {task.alert}
+          {unavailable ? (
+            <Note warn>此账户已{found ? '关闭' : '删除'}，无法保存。可在关闭窗口前复制已填内容。</Note>
+          ) : conflict ? (
+            <div className="editConflict" role="alert" ref={notice} tabIndex={-1}>
+              <Note warn>
+                <b>此账户有新修改，已保留你的输入。</b>
+                {incoming.map((k) => (
+                  <p key={k}>
+                    {labels[k]} · 最新值「{display(latest, k)}」
+                    {edited(k) && <>，我的填写「{display(form, k)}」</>}
+                  </p>
+                ))}
+                {balanceChanged && <p>余额记录有更新，请核对当前全额、核对日和所填金额。</p>}
+                {incoming.includes('unit') && hasAmount && <p>单位已有变化，所填金额不会自动换算。</p>}
+                {!!overlaps.length && (
+                  <p>双方都修改了{overlaps.map((k) => labels[k]).join('、')}。请选择保留的值。</p>
+                )}
+                <p>合并后仍需核对并保存。其他已填内容会保留。</p>
+                <div className="actions">
+                  <button type="button" className="btn" onClick={() => review(false)}>
+                    {overlaps.length
+                      ? '冲突项采用最新值'
+                      : incoming.length
+                        ? '合并最新资料'
+                        : '继续核对所填余额'}
+                  </button>
+                  {!!overlaps.length && (
+                    <button type="button" className="btn" onClick={() => review(true)}>
+                      冲突项保留我的值
+                    </button>
+                  )}
+                </div>
+              </Note>
+            </div>
+          ) : (
+            task.alert
+          )}
           <Actions
             label={p ? '保存修改' : '保存账户'}
             disabled={
               task.pending ||
+              !!unavailable ||
+              conflict ||
               (!!p && !changed && !hasAmount) ||
               needUse ||
               (!!correction && confirmed !== correctionKey)
             }
-          />
+          >
+            {!unavailable && conflict && (
+              <button type="button" className="link" onClick={() => notice.current?.focus()}>
+                查看新修改
+              </button>
+            )}
+          </Actions>
         </form>
       </Dialog>
       {managing === 'book' ? (
@@ -520,7 +631,7 @@ export function EditAccount({ id, category, fallback }: { id?: string; category?
             selected={
               managing === 'category' ? categoryId : managing === 'custody' ? form.custody : purposeKey
             }
-            categoryType={managing === 'category' && p ? (debt ? 'debt' : 'asset') : undefined}
+            direction={managing === 'category' && p ? (debt ? 'debt' : 'asset') : undefined}
             close={() => manage(undefined)}
             applied={(key, base) => {
               if (managing === 'category') selectCategory(key, base)

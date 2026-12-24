@@ -129,12 +129,13 @@ def pos_data(data, *, purposes=None, custodies=None, owners=("main", "edu")):
     )
     check(unit not in COINS or cat == "crypto", "代币数量请选择 crypto 分类")
     share = num(data.get("share") or "0", label="教育基金比例")
+    if share or use == SCOPES["edu"]:
+        check("edu" in owners, "未启用教育基金划拨，请先在「管理账本」核对划拨设置")
     check(
-        share <= 100 and not (share and (cat in DEBT or book == "edu" or "edu" not in owners)),
+        share <= 100 and not (share and (cat in DEBT or book == "edu")),
         "教育基金比例不能超过 100% 或重复指定资金限制",
     )
     if use == SCOPES["edu"] and book != "edu":
-        check("edu" in owners, "划拨账本已删除，请更改资金限制")
         check(cat not in DEBT, "负债不可划为教育基金")
         share = D(100)
     due = day(data.get("due"), future=True) if data.get("due") else ""

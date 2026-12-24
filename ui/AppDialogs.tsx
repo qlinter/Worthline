@@ -28,7 +28,7 @@ export function AppDialogs({ modal, launcher, exit, auth }: Props): ReactElement
     case 'categories':
       return <Categories selected={modal.selected} />
     case 'position':
-      return <EditAccount id={modal.id} category={modal.category} fallback={modal.line} />
+      return <EditAccount key={modal.id} id={modal.id} category={modal.category} fallback={modal.line} />
     case 'detail':
       if (!state.positions.some((p) => p.id === modal.id))
         return (
@@ -40,7 +40,7 @@ export function AppDialogs({ modal, launcher, exit, auth }: Props): ReactElement
     case 'event':
       return <EventEdit entry={modal.entry} seed={modal.seed} />
     case 'payment':
-      return <PaymentEdit />
+      return <PaymentEdit key={modal.plan?.id} plan={modal.plan} cancel={modal.cancel} />
     case 'books':
       return <BookManager />
     case 'special':

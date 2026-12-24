@@ -10,6 +10,7 @@ from .common import ONE, ZERO, check, day, dec, is_month_end, money, num, stamp,
 from .ledger import (
     INCOME,
     OUTCOME,
+    ValuationInputs,
     active_events,
     all_accounts,
     category_options,
@@ -155,7 +156,7 @@ def freeze(book, data, *, prices=None):
     kind = data.get("kind", "point")
     check(scope in books.names(book), "账本无效")
     key = period_key(scope, on, kind)
-    reports = [s for s in book.all("snapshot") if s["period"] == key]
+    reports = [s for s in book.snapshot_headers() if s["period"] == key]
     check(
         data.get("baseId", "") == (reports[-1]["id"] if reports else ""),
         "已有新版本，请重新打开盘点核对",
@@ -231,7 +232,7 @@ def record_snapshot(book, result, key, kind, reports, diff, note, reason):
             "created": stamp(),
             "rev": book.rev + 1,
             "diff": diff,
-            "events": active_events(book, on),
+            "events": active_events(book.all("event"), on),
             "evidence": [
                 f for f in book.all("evidence") if f["position"] in referenced and f["on"] <= on
             ],
@@ -242,38 +243,22 @@ def record_snapshot(book, result, key, kind, reports, diff, note, reason):
 
 
 def catalog(book):
-    snaps = book.all("snapshot")
+    snaps = book.snapshot_headers()
     live = {s["period"]: s["id"] for s in snaps}
-    out = []
-    for s in snaps:
-        summary = {
-            k: s[k]
-            for k in (
-                "id",
-                "scope",
-                "on",
-                "version",
-                "note",
-                "kind",
-                "period",
-                "net",
-                "assets",
-                "debts",
-                "cash",
-                "count",
-                "created",
-                "reason",
-                "previous",
-            )
-        }
-        summary["bookNames"] = s.get("bookNames", {})
-        summary["current"] = live[s["period"]] == s["id"]
-        summary["review"] = any(
-            other["scope"] == s["scope"] and other["on"] < s["on"] and other["rev"] > s["rev"]
-            for other in snaps
-        )
-        out.append(summary)
-    return sorted(out, key=lambda x: (x["on"], x["version"]), reverse=True)
+    # Only strictly earlier dates in the same scope can trigger a review.
+    # A new version on the same day must not flag its predecessors.
+    prior = {}
+    snaps.sort(key=lambda s: s["on"])
+    for _, group in groupby(snaps, key=lambda s: s["on"]):
+        same_day = list(group)
+        for s in same_day:
+            s["current"] = live[s["period"]] == s["id"]
+            s["review"] = prior.get(s["scope"], 0) > s["rev"]
+        for s in same_day:
+            scope = s["scope"]
+            prior[scope] = max(prior.get(scope, 0), s.pop("rev"))
+            del s["evidenceIds"]
+    return sorted(snaps, key=lambda x: (x["on"], x["version"]), reverse=True)
 
 
 def contribution(line):
@@ -356,36 +341,77 @@ def compare(a, b):
     )
 
 
-def plans_for(view, plans):
-    owners = view.get("members", ["main"]) if view["scope"] == "family" else [view["scope"]]
-    return [p for p in plans if p.get("book", "main") in owners]
-
-
 def plan_payment(book, data):
+    """Adjust a forecast item in place. No action posts a balance or transaction."""
     owners = books.names(book, owners=True)
-    if data.get("id"):
-        existing = book.require("plan", data["id"])
-        check(existing.get("book", "main") in owners, "所属账本已删除，无法重新启用这笔计划")
-        return book.put("plan", {**existing, "done": bool(data["done"])})
-    owner = data.get("book", "main")
+    key = data.get("id")
+    action = data.get("action", "status" if key else "add")
+    existing = {}
+    if key:
+        existing = book.require("plan", string(key, "计划编号"))
+        check(existing.get("book", "main") in owners, "所属账本已删除，无法操作这笔计划")
+        if action == "cancel":
+            check(data.get("confirm") is True, "请确认取消计划")
+            check(books.pending_plan(existing), "仅可取消未完成的计划")
+            return book.put("plan", {**existing, "cancelled": True})
+        if action == "restore":
+            check(existing.get("cancelled"), "该计划未取消")
+            return book.put("plan", {**existing, "cancelled": False})
+        if action == "status":
+            check(not existing.get("cancelled"), "请先恢复已取消的计划")
+            check(type(data.get("done")) is bool, "请确认计划状态")
+            return book.put("plan", {**existing, "done": data["done"]})
+        check(action == "edit", "请选择有效的计划操作")
+    else:
+        check(action == "add" and "done" not in data, "请选择收支计划")
+    fields = {**existing, **data}
+    owner = fields.get("book", "main")
     check(isinstance(owner, str) and owner in owners, "请选择收支计划所属账本")
+    check(fields.get("unit", "CNY") == "CNY", "计划金额请用人民币填写")
+    amount = num(fields.get("amount"), positive=True, label="计划金额")
+    check(amount == D(money(amount)), "计划金额请精确到分，最多保留两位小数")
+    income = fields.get("income", False)
+    check(type(income) is bool, "请选择计划收支方向")
     return book.put(
         "plan",
-        dict(
+        existing
+        | dict(
             book=owner,
-            name=string(data.get("name")),
-            due=day(data["due"], future=True),
-            amount=dec(num(data["amount"], positive=True)),
-            income=data.get("income") is True,
-            done=False,
+            name=string(fields.get("name")),
+            due=day(fields.get("due"), future=True),
+            amount=dec(amount),
+            income=income,
+            done=existing.get("done", False),
         ),
     )
 
 
+CASH_WINDOWS = (30, 90)
+
+
+def cash_outlook(view, plans, *, windows=CASH_WINDOWS):
+    """Select one book's plans and sort its cash events once for both horizons."""
+    check(all(days in CASH_WINDOWS for days in windows), "仅支持 30 天或 90 天")
+    owners = view.get("members", ["main"]) if view["scope"] == "family" else [view["scope"]]
+    selected = [p for p in plans if p.get("book", "main") in owners]
+    on = date.fromisoformat(view["on"])
+    limits = {days: (on + timedelta(days=days)).isoformat() for days in windows}
+    schedule, unknown = _cash_schedule(view, selected, max(limits.values()))
+    return {
+        "plans": selected,
+        "liquidity": [
+            _cash_window(view, days, [r for r in schedule if r["due"] <= end], unknown)
+            for days, end in limits.items()
+        ],
+    }
+
+
 def liquidity(view, plans, days=30):
-    check(days in (30, 90), "仅支持 30 天或 90 天")
+    return cash_outlook(view, plans, windows=(days,))["liquidity"][0]
+
+
+def _cash_schedule(view, plans, end):
     on = view["on"]
-    end = (date.fromisoformat(on) + timedelta(days=days)).isoformat()
     schedule = []
     unknown = []
     for p in view["lines"]:
@@ -421,8 +447,8 @@ def liquidity(view, plans, days=30):
                     value=dec(D(p["value"]) * factor),
                 )
             )
-    for p in plans_for(view, plans):
-        if not p["done"] and p["due"] <= end:
+    for p in plans:
+        if books.pending_plan(p) and p["due"] <= end:
             if p["income"] and p["due"] < on:
                 unknown.append(p["name"])
                 continue
@@ -438,6 +464,11 @@ def liquidity(view, plans, days=30):
                 )
             )
     schedule.sort(key=lambda r: r["due"])
+    return schedule, unknown
+
+
+def _cash_window(view, days, schedule, unknown):
+    on = view["on"]
     cash = D(view["cash"])
     low = cash
     first = None
@@ -466,22 +497,26 @@ def refresh_estimates(book, since, *, position=None, until=None):
     """Revalue affected, previously estimated days locally. Never rewrite a confirmed statement."""
     if since >= today():
         return
-    dates = {e["on"] for e in book.all("estimate") if e["on"] >= since}
-    if position and dates:
+    dates = {
+        e["on"] for e in book.all("estimate") if e["on"] >= since and (not until or e["on"] <= until)
+    }
+    if not dates:
+        return
+    inputs = ValuationInputs(book)
+    if position:
         following = min(
-            (o["on"] for o in book.all("observation") if o["position"] == position and o["on"] > since),
+            (o["on"] for o in inputs.observations if o["position"] == position and o["on"] > since),
             default=today(),
         )
         dates = {on for on in dates if on < following}
     for on in sorted(dates):
-        if not until or on <= until:
-            record_estimate(book, on)
+        record_estimate(book, on, inputs=inputs)
 
 
-def record_estimate(book, on):
+def record_estimate(book, on, *, inputs=None):
     if on >= today():
         return
-    for scope, v in valuations(book, on).items():
+    for scope, v in valuations(book, on, inputs=inputs).items():
         key = scope + ":" + on
         if v["lines"] and not v["missing"] and not v["stale"]:
             book.put(

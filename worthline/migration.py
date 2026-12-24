@@ -355,6 +355,8 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
             f"第 {n} 行是归属份额或在途金额，请只导入完整底层账户，避免重复计入",
         )
         book = by_book.get(row["账本"]) if "账本" in row else next(iter(owners))
+        if not book and IMPORT_BOOKS.get(row.get("账本")) == "edu":
+            raise Issue(f"第 {n} 行需要教育基金账本，请先在「管理账本」核对账本和划拨设置")
         check(book, f"第 {n} 行账本无效，请使用当前账本名称")
         item = dict(
             name=row.get("账户名称", ""),
@@ -499,9 +501,14 @@ def preview(book, filename, blob):
         return {"duplicate": duplicate["id"], "on": duplicate["on"]}
     catalogs = option_catalogs(book)
     options = catalogs["category"]
-    doc = parse_file(
-        filename, blob, options, catalogs["use"], catalogs["custody"], books.names(book, owners=True)
-    )
+    info = books.scope_info(book)
+    owners = info["owners"]
+    doc = parse_file(filename, blob, options, catalogs["use"], catalogs["custody"], owners)
+    if doc["format"] == "legacy":
+        check("main" in owners, "旧表需要原个人账本，请改用标准持仓模板")
+        if info["canAddEducation"]:
+            raise Issue("旧表需要教育基金划拨账本，请到「管理账本 → 新增账本」勾选「启用教育基金划拨」")
+        check("edu" in owners, "原划拨账本已删除，请改用标准持仓模板")
     if doc["format"] == "current":
         doc = sheet_preview("current", current_sheet.preview_rows(book, doc))
     else:

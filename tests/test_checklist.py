@@ -2,8 +2,8 @@
 
 import pytest
 
-from worthline import checklist, ledger, reports
-from worthline.common import Issue
+from worthline import books, checklist, ledger, reports
+from worthline.common import Issue, today
 
 JAN, FEB, MAR = "2025-01-31", "2025-02-28", "2025-03-31"
 
@@ -204,3 +204,100 @@ def test_conflicting_draft_cannot_be_confirmed_implicitly(book, vault):
         checklist.preview(book, dict(rev=book.rev, on=FEB, items={}), {})
     assert ledger.valuation(book, FEB)["net"] == "145.00"
     assert checklist.packet(book, FEB)["conflicts"] and not book.all("snapshot")
+
+
+@pytest.mark.parametrize(
+    "unit,prices", [("CNY", {}), ("USD", {}), ("USD", {"USD": {"price": "7", "stale": True}})]
+)
+def test_removed_book_is_listed_but_its_unreported_quote_cannot_block_closing(book, vault, unit, prices):
+    with vault.change():
+        account(book, "当前", amount=50)
+        owner = books.manage(book, dict(name="过往账本"))["id"]
+        old = account(book, "旧账户", book=owner, amount=200, unit=unit)
+        prior = reports.freeze(
+            book,
+            dict(scope=owner, kind="month", on=JAN, items={old: {"mode": "keep"}}),
+            prices={"USD": {"price": "7", "stale": False}},
+        )
+        ledger.record_balance(book, dict(id=old, on=today(), value=0))
+        ledger.close_position(book, old)
+        books.manage(book, dict(id=owner, remove=True))
+    data = dict(on=FEB, rev=book.rev, items={}, confirm=True)
+    preview = checklist.preview(book, data, prices)
+    assert preview["closed"] == [] and preview["missing"] == preview["stale"] == []
+    assert preview["history"] == [
+        dict(id=old, name="旧账户", book=owner, unit=unit, base="200", reports=[])
+    ]
+    assert all(c["id"] != old for c in preview["checks"])
+    assert {x["scope"]: x["net"] for x in preview["totals"]} == {"main": "50.00", "family": "50.00"}
+    with vault.change():
+        result = checklist.reconcile(book, data, prices)
+    assert set(result["reports"]) == {"main", "family"}
+    for key in result["reports"].values():
+        report = book.require("snapshot", key)
+        assert report["net"] == "50.00" and not report["issues"] and not report["note"]
+        assert old not in {p["id"] for p in report["lines"]}
+    assert book.require("snapshot", prior["id"]) == prior
+
+
+def test_closed_history_lists_only_participating_reports_and_keeps_their_quote_checks(book, vault):
+    with vault.change():
+        account(book, "活期", amount=50)
+        owner = books.manage(book, dict(name="单列", included=False))["id"]
+        old = account(book, "单列存款", book=owner, unit="USD", amount=200, share="25")
+        ledger.record_balance(book, dict(id=old, on=today(), value=0))
+        ledger.close_position(book, old)
+        ledger.remove_closed(book, dict(id=old, confirm=True))
+    data = dict(on=FEB, rev=book.rev, items={}, confirm=True)
+    preview = checklist.preview(book, data, {})
+    assert preview["closed"] == ["单列存款"] and preview["missing"] == ["USD"]
+    assert preview["history"][0]["reports"] == [
+        dict(scope="edu", percent="25"),
+        dict(scope=owner, percent="100"),
+    ]
+    with pytest.raises(Issue, match="补齐报价"), vault.change():
+        checklist.reconcile(book, data, {})
+    prices = {"USD": {"price": "7", "stale": True}}
+    assert checklist.preview(book, data, prices)["stale"] == ["USD"]
+    with pytest.raises(Issue, match="延迟"), vault.change():
+        checklist.reconcile(book, data, prices)
+    with vault.change():
+        books.manage(book, dict(id=owner, remove=True))
+    data["rev"] = book.rev
+    preview = checklist.preview(book, data, prices)
+    assert preview["history"][0]["reports"] == [dict(scope="edu", percent="25")]
+    assert preview["stale"] == ["USD"]
+    with vault.change():
+        ids = checklist.reconcile(book, {**data, "acceptedStale": ["USD"]}, prices)["reports"]
+    assert set(ids) == {"main", "family", "edu"}
+    assert book.require("snapshot", ids["edu"])["net"] == "350.00"
+    assert book.require("snapshot", ids["family"])["net"] == "50.00"
+    assert "USD" in book.require("snapshot", ids["edu"])["note"]
+    assert not book.require("snapshot", ids["family"])["note"]
+
+
+def test_history_only_month_can_be_confirmed_but_cannot_create_an_empty_statement(book, vault):
+    with vault.change():
+        owner = books.manage(book, dict(name="旧储蓄"))["id"]
+        old = account(book, "历史存款", book=owner, amount=200)
+        ledger.record_balance(book, dict(id=old, on=today(), value=0))
+        ledger.close_position(book, old)
+        ledger.remove_closed(book, dict(id=old, confirm=True))
+    original = book.all("observation")
+    data = dict(on=FEB, items={}, confirm=True, rev=book.rev)
+    assert checklist.packet(book, FEB)["historyOnly"]
+    assert checklist.preview(book, data, {})["closed"] == ["历史存款"]
+    with vault.change():
+        ids = checklist.reconcile(book, data, {})["reports"]
+    assert book.require("snapshot", ids["family"])["net"] == "200.00"
+    with vault.change():
+        books.manage(book, dict(id=owner, remove=True))
+    data.update(on=MAR, rev=book.rev)
+    preview = checklist.preview(book, data, {})
+    assert not preview["totals"] and not preview["history"][0]["reports"]
+    with pytest.raises(Issue, match="没有可计入"), vault.change():
+        checklist.reconcile(book, data, {})
+    assert book.all("observation") == original
+    assert {s["id"] for s in book.all("snapshot")} == set(ids.values())
+    with pytest.raises(Issue, match="没有可对账"):
+        checklist.preview(book, dict(data, on="2023-12-31"), {})

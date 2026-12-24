@@ -56,14 +56,41 @@ def add(book, data):
     )
 
 
+def catalog(book):
+    """Index original IDs and every frozen reference without loading attachment bytes."""
+    items = book.all("evidence")
+    if not items:
+        return {"accounts": {}, "items": []}
+    accounts = {}
+    for pid in dict.fromkeys(f["position"] for f in items):
+        current = book.get("position", pid)
+        p = current or book.require("position_history", pid)
+        accounts[pid] = {
+            "book": p["book"],
+            "name": p["name"],
+            "institution": p.get("institution", ""),
+            "closed": p.get("closed", ""),
+            "deleted": current is None,
+        }
+    references = {f["id"]: [] for f in items}
+    for snap in reversed(book.snapshot_headers()):
+        for fid in snap["evidenceIds"]:
+            references[fid].append(snap["id"])
+    items.reverse()
+    items.sort(key=lambda f: f["on"], reverse=True)
+    return {
+        "accounts": accounts,
+        "items": [{**f, "reports": references[f["id"]]} for f in items],
+    }
+
+
 def remove(book, fid):
-    book.require("evidence", fid)
+    item = book.require("evidence", fid)
     check(
-        not any(
-            any(item["id"] == fid for item in snap.get("evidence", [])) for snap in book.all("snapshot")
-        ),
+        not any(fid in snap["evidenceIds"] for snap in book.snapshot_headers()),
         "此附件已归入确认版本，须保留原件",
     )
+    check(book.get("position", item["position"]), "已删除账户的历史凭证仅可另存")
     book.remove("evidence", fid)
     book.remove("file", fid)
 

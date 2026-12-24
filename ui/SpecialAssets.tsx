@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Module, PageLayout } from './PageLayout'
 import { useResource } from './useResource'
 import { Field, Actions, Dialog, Loading, cash, fmt, useTask, useBook, Panel, Empty } from './shared'
 import type { Line } from './types'
@@ -337,14 +338,16 @@ export function Special({ selected }: { selected: string }) {
       </p>
     )
   if (!data) return <Loading />
+  if (!data.sections.length) return <Empty title="暂无专项" desc="新增专项后，选择需要统计的账户分类。" />
   return (
-    <div className="stack specialPage">
-      {!data.sections.length && <Empty title="暂无专项" desc="新增专项后，选择需要统计的账户分类。" />}
+    <PageLayout page="special">
       {data.sections
         .filter((row) => !selected || row.id === selected)
         .map((row) => (
-          <SpecialPanel key={row.id} row={row} defaults={data.fields[row.kind]} rev={data.rev} />
+          <Module key={row.id} id={row.id} label={row.name}>
+            <SpecialPanel row={row} defaults={data.fields[row.kind]} rev={data.rev} />
+          </Module>
         ))}
-    </div>
+    </PageLayout>
   )
 }

@@ -22,7 +22,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
-from . import evidence
+from . import books, evidence
 from .accounts import opening_recovery
 from .common import Issue, check, dec, dump, now, region_name, stamp, uid
 
@@ -158,6 +158,49 @@ class Ledger:
 
     def __init__(self, db: sqlite3.Connection):
         self.db = db
+        self._snapshot_headers = {}
+
+    def close(self):
+        self._snapshot_headers.clear()
+        self.db.close()
+
+    def snapshot_headers(self):
+        """Read the immutable report index in insertion order, scoped to this unlock."""
+        # Query membership even on a cache hit so previews and rollbacks are visible.
+        # Only committed IDs can be reused. Never retain line items or file data.
+        keys = self.db.execute("SELECT k FROM records WHERE kind='snapshot' ORDER BY rowid")
+        result = []
+        for (key,) in keys:
+            header = self._snapshot_headers.get(key)
+            if header is None:
+                snap = self.require("snapshot", key)
+                header = {
+                    k: snap[k]
+                    for k in (
+                        "id",
+                        "scope",
+                        "on",
+                        "version",
+                        "note",
+                        "kind",
+                        "period",
+                        "net",
+                        "assets",
+                        "debts",
+                        "cash",
+                        "count",
+                        "created",
+                        "reason",
+                        "previous",
+                        "rev",
+                    )
+                }
+                header["bookNames"] = snap.get("bookNames", {})
+                header["evidenceIds"] = tuple(f["id"] for f in snap.get("evidence", []))
+                if not self.db.in_transaction:
+                    self._snapshot_headers[key] = header
+            result.append({**header, "bookNames": header["bookNames"].copy()})
+        return result
 
     def get(self, kind, key, default=None):
         row = self.db.execute("SELECT body FROM records WHERE kind=? AND k=?", (kind, key)).fetchone()
@@ -233,7 +276,7 @@ class Vault:
     @classmethod
     def create(cls, root: Path | None, password="", username=None):
         if root:
-            check(not (root / "worthline.wlv").exists(), "已有账本，请直接解锁", 409)
+            check(not (root / "worthline.wlv").exists(), "已有账本，请直接登录", 409)
         salt = os.urandom(16)
         name = login_name(username) if root else "demo"
         if root:
@@ -249,6 +292,8 @@ class Vault:
         """)
         vault = cls(root, db, key, salt, name)
         try:
+            if root:
+                books.initialize(vault.ledger)
             vault.persist(creating=True)
         except BaseException:
             vault.close()
@@ -301,7 +346,7 @@ class Vault:
         self.key, self.salt, self.username = key, salt, name
 
     def close(self):
-        self.ledger.db.close()
+        self.ledger.close()
         self.key = b""
         self.username = None
 
@@ -336,7 +381,7 @@ class Vault:
                     check(
                         self.path.stat().st_size <= MAX_SIZE
                         and hashlib.file_digest(current, "sha256").digest() == expected,
-                        "磁盘上的账本已变化，未覆盖文件。请锁定后重新解锁",
+                        "磁盘上的账本已变化，未覆盖文件。请锁定后重新登录",
                         409,
                     )
             payload = self.bytes()

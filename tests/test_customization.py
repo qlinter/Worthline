@@ -334,6 +334,40 @@ def test_legacy_receipts_are_counted_once_and_separate_from_balance(book, vault)
     assert store()["lines"][0] == row
 
 
+def test_new_login_personal_only_until_allocation_book_is_chosen(tmp_path):
+    with client(tmp_path) as http:
+        login = ("个人默认", "test-password-01")
+        sign_in(http, *login)
+        state = http.get("/api/state").json()
+        assert state["scopes"] == state["bookNames"] == {"main": "个人", "family": "合并"}
+        assert state["members"] == ["main"] and state["owners"] == {"main": "个人"}
+        assert state["canAddEducation"] and "教育基金" not in state["useOptions"]
+        assert state["rev"] == 0
+        data = dict(name="储蓄", category="活期", unit="CNY", value=100, on=START, share=20)
+        assert http.post("/api/mutate/position", json=dict(rev=0, **data)).status_code == 422
+        assert http.post("/api/lock", json={}).is_success
+        sign_in(http, *login, action="unlock")
+        assert http.get("/api/state").json()["scopes"] == state["scopes"]
+        new = dict(rev=0, name="成长金", education=True)
+        assert http.post("/api/mutate/book", json=new).json()["id"] == "edu"
+        assert http.post("/api/mutate/book", json={**new, "rev": 1}).status_code == 409
+        assert http.post("/api/mutate/position", json=dict(rev=1, **data)).is_success
+        state = http.get("/api/state?scope=edu").json()
+        assert state["current"]["net"] == "20.00"
+        assert not state["canAddEducation"] and state["useOptions"]["教育基金"]["name"] == "成长金"
+        assert http.get("/api/state?scope=family").json()["current"]["net"] == "100.00"
+
+
+def test_old_empty_book_and_deleted_allocation_book_are_not_new_defaults(vault, book):
+    assert books.names(book) == {"main": "个人", "edu": "教育基金", "family": "合并"}
+    with vault.change():
+        books.manage(book, dict(id="edu", remove=True))
+    assert not books.scope_info(book)["canAddEducation"]
+    with pytest.raises(Issue), vault.change():
+        books.manage(book, dict(education=True, name="不应恢复"))
+    assert books.names(book) == {"main": "个人", "family": "合并"}
+
+
 def test_per_login_state_and_month_end_guards(tmp_path):
     with client(tmp_path) as http:
         sign_in(http, "测试账户", "test-password-00")
@@ -346,7 +380,7 @@ def test_per_login_state_and_month_end_guards(tmp_path):
         key = post("book", dict(name="新建")).json()["id"]
         assert post("book", dict(id="main", remove=True)).is_success
         state = http.get("/api/state").json()
-        assert state["current"]["scope"] == "edu"
+        assert state["current"]["scope"] == key
         assert "main" not in {row["id"] for row in state["books"]}
         assert post("book", dict(id="main", restore=True)).status_code == 422
         assert post("special", dict(id="education", remove=True)).is_success
@@ -416,13 +450,95 @@ def test_payment_source_and_period_do_not_duplicate_items(book):
     p = account(book, "定存", "定存", due="2024-03-12")
     plan = reports.plan_payment(book, dict(due="2024-04-30", name="汇款", amount="30"))
     view = ledger.valuation(book, END)
-    short = reports.liquidity(view, book.all("plan"), 30)
-    long = reports.liquidity(view, book.all("plan"), 90)
+    outlook = reports.cash_outlook(view, book.all("plan"))
+    assert outlook["plans"] == [plan]
+    short, long = outlook["liquidity"]
+    assert [short, long] == [reports.liquidity(view, [plan], days) for days in (30, 90)]
     assert len(short["schedule"]) == 1 and short["schedule"][0]["position"] == p["id"]
     assert len(long["schedule"]) == 2 and long["schedule"][1]["planId"] == plan["id"]
     assert short["end"] == "100.00" and long["end"] == "70.00"
     reports.plan_payment(book, dict(id=plan["id"], done=True))
     assert reports.liquidity(view, book.all("plan"), 90)["end"] == "100.00"
+
+
+@pytest.mark.parametrize(
+    "amount", ["0.001", "0.005", "12.999", "1e-3", "9007199254740992.001", "0", "-1", ""]
+)
+def test_plan_amounts_reject_fractions_of_a_cent_on_create_and_edit(book, amount):
+    with pytest.raises(Issue, match="计划金额"):
+        reports.plan_payment(book, dict(name="精度", due=END, amount=amount))
+    assert not book.all("plan")
+    plan = reports.plan_payment(book, dict(name="精度", due=END, amount="9007199254740992.010"))
+    assert plan["amount"] == "9007199254740992.01"
+    with pytest.raises(Issue, match="计划金额"):
+        reports.plan_payment(book, dict(id=plan["id"], action="edit", amount=amount, name="未写入"))
+    assert book.all("plan") == [plan]
+
+
+def test_edit_cancel_restore_and_complete_are_non_posting_and_in_place(book):
+    account(book, "现金", amount=100)
+    owner = books.manage(book, dict(name="出行", included=False))["id"]
+    before = ledger.valuation(book, END)
+    originals = book.all("observation")
+    plan = reports.plan_payment(book, dict(name="行程", due=END, amount="10.20"))
+
+    def change(**data):
+        return reports.plan_payment(book, dict(id=plan["id"], **data))
+
+    def forecast(scope="main", days=30):
+        return reports.liquidity(ledger.valuation(book, END, scope), book.all("plan"), days)
+
+    assert forecast()["end"] == "89.80"
+    changed = change(action="edit", due="2024-04-30", amount="0.01", name="改期")
+    assert changed["id"] == plan["id"]
+    assert forecast()["end"] == "100.00" and forecast(days=90)["end"] == "99.99"
+    change(action="edit", book=owner, due=END, amount="80.25", income=True)
+    assert forecast(owner)["end"] == "80.25" and forecast("family")["end"] == "100.00"
+    for invalid in (
+        dict(action="cancel"),
+        dict(action="edit", book="family"),
+        dict(action="restore"),
+        dict(done="false"),
+        dict(action="edit", income="true"),
+        dict(action="edit", unit="BTC"),
+        dict(action="edit", due="2024-02-31"),
+        dict(action="unknown"),
+    ):
+        with pytest.raises(Issue):
+            change(**invalid)
+    cancelled = change(action="cancel", confirm=True)
+    assert not cancelled["done"] and cancelled["cancelled"]
+    assert not forecast(owner)["schedule"] and forecast(owner)["end"] == "0.00"
+    assert all(not b["plans"] for b in books.state(book)["books"])
+    with pytest.raises(Issue, match="恢复"):
+        change(done=False)
+    assert change(action="edit", amount="120.01")["cancelled"]
+    assert not forecast(owner)["schedule"]
+    change(action="restore")
+    assert forecast(owner)["end"] == "120.01"
+    change(done=True)
+    assert change(action="edit", amount="130.01")["done"]
+    assert forecast(owner)["end"] == "0.00"
+    with pytest.raises(Issue, match="未完成"):
+        change(action="cancel", confirm=True)
+    change(done=False)
+    assert forecast(owner)["end"] == "130.01" and len(book.all("plan")) == 1
+    change(action="cancel", confirm=True)
+    assert ledger.valuation(book, END) == before
+    books.manage(book, dict(id=owner, remove=True))
+    with pytest.raises(Issue, match="已删除"):
+        change(action="restore")
+    assert ledger.valuation(book, END)["net"] == before["net"]
+    assert book.all("observation") == originals and not book.all("event") and not book.all("change")
+
+
+def test_preexisting_fractional_plans_keep_original_until_explicit_correction(book):
+    old = book.put("plan", dict(name="旧计划", amount="0.005", due=END, done=False, income=False))
+    view = ledger.valuation(book, END)
+    assert reports.liquidity(view, [old])["end"] == "-0.01"
+    assert book.require("plan", old["id"])["amount"] == "0.005"
+    fixed = reports.plan_payment(book, dict(id=old["id"], action="edit", amount="0.02"))
+    assert fixed["book"] == "main" and reports.liquidity(view, [fixed])["end"] == "-0.02"
 
 
 def test_renaming_or_removing_allocation_owner_preserves_separate_goal(book, vault):

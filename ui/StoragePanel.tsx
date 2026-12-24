@@ -335,7 +335,7 @@ export function StoragePanel() {
                   ? '保存时更新当天副本 · 保留 30 份'
                   : storage.backupFrequency === 'save'
                     ? '每次另存一份 · 保留 30 份'
-                    : '解锁期间生效 · 保留 30 份'}
+                    : '登录期间生效 · 保留 30 份'}
             </small>
           </div>
         </div>

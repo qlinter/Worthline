@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from . import card_budget, specials
 from .common import today
+from .insights import last_year_end
 from .ledger import add_event, category_options, manage_category, observe, position, valuation
 from .markets import SYMBOLS, quote, reference_time
 from .reports import freeze, plan_payment
@@ -22,9 +23,13 @@ def seed(vault):
     pos = {}
 
     def put(key, name, cat, value, unit="CNY", **kw):
-        pos[key] = position(b, dict(name=name, category=cat, value=str(value), unit=unit, on=base, **kw))[
-            "id"
-        ]
+        prior = {"bank": 120000, "fund": 285000, "loan": 95000}.get(key)
+        on = base if prior is None else last_year_end(d.isoformat())
+        initial = value if prior is None else prior
+        row = position(b, dict(name=name, category=cat, value=str(initial), unit=unit, on=on, **kw))
+        if prior is not None:
+            observe(b, row, base, value)
+        pos[key] = row["id"]
 
     def prices(on, i):
         for s, px in zip(

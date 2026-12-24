@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Module, PageLayout } from './PageLayout'
 import { ChevronRight, SlidersHorizontal } from 'lucide-react'
 import {
   Actions,
@@ -22,8 +23,9 @@ export function CashSummary() {
     state: { analysis: a, current: v },
     go,
   } = useBook()
-  const frozen = a.layers['受限或在途'] || '0'
-  const ratio = +v.assets ? (Number(a.layers['非流动资产'] || 0) / +v.assets) * 100 : null
+  const layerAmount = (name: string) => a.groups['流动性']?.find((row) => row.name === name)?.amount ?? '0'
+  const frozen = layerAmount('受限或在途')
+  const ratio = +v.assets ? (+layerAmount('非流动资产') / +v.assets) * 100 : null
   return (
     <section className="panel insightBox">
       <div className="row spaced wrap">
@@ -122,7 +124,7 @@ function Valuation({ settings }: { settings: () => void }) {
       className="valuation"
       title="净资产估值"
       action={
-        <div className="row wrap">
+        <div className="row wrap valuationModes" data-source={snap ? 'report' : mode}>
           <button className="link" onClick={settings}>
             <SlidersHorizontal size={16} />
             汇率与提醒设置
@@ -292,7 +294,7 @@ function Distribution({ digital = false }: { digital?: boolean }) {
   )
 }
 
-export function Checks() {
+function Checks() {
   const { state, open, go } = useBook()
   const [filter, show] = useState('全部')
   const rows = state.analysis.checks
@@ -343,12 +345,20 @@ export function Insights() {
           {!!v.missing.length && '缺价项未纳入分布。'} {!!v.stale.length && '部分报价延迟。'}{' '}
         </Note>
       )}
-      <Valuation settings={() => set(true)} />
-      <Checks />
-      <div className="split">
-        <Distribution />
-        <Distribution digital />
-      </div>
+      <PageLayout page="insights">
+        <Module id="valuation" label="净资产估值">
+          <Valuation settings={() => set(true)} />
+        </Module>
+        <Module id="checks" label="数据检查">
+          <Checks />
+        </Module>
+        <Module id="distribution" label="资产分布" pair="distribution">
+          <Distribution />
+        </Module>
+        <Module id="crypto" label="crypto 穿透" pair="distribution">
+          <Distribution digital />
+        </Module>
+      </PageLayout>
       {edit && <Settings close={() => set(false)} />}
     </div>
   )

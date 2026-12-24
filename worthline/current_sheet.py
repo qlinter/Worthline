@@ -52,6 +52,8 @@ def cells(p, observation, amount):
 
 def generate(book):
     accounts = active(book)
+    owners = books.names(book, owners=True)
+    allocation = "edu" in owners
     if not accounts:
         options = option_catalogs(book)
         check(options["category"], "请先在账户与资产中添加分类")
@@ -65,7 +67,9 @@ def generate(book):
                         "填写账户名称、分类、单位、余额或数量。请从下拉菜单选择分类、单位和账本。",
                     ],
                     ["金额", "填写原币全额或持有数量。负债填正数，留空跳过，0 表示零余额。"],
-                    [SHARE_COLUMN, "在来源账户中填写 0 到 100 的划拨比例，不重复填写教育基金持仓。"],
+                    [SHARE_COLUMN, "在来源账户中填写 0 到 100 的划拨比例，不重复填写教育基金持仓。"]
+                    if allocation
+                    else ["所属账本", "按实际归属选择一个账本。合并视图自动汇总参与合并的账本。"],
                     ["计算规则", "选填，留空沿用分类默认规则。使用系统规则原名，负债只可选未偿负债。"],
                     ["快速赎回天数", "赎回可用余额可填 0 至 90 天，0 表示当日到账，留空表示未知。"],
                     [
@@ -76,7 +80,8 @@ def generate(book):
                 ],
             },
             template="持仓",
-            owners=tuple(books.names(book, owners=True).values()),
+            owners=tuple(owners.values()),
+            allocation=allocation,
             categories=tuple(x["name"] for x in options["category"].values()),
             purposes=tuple(x["name"] for x in options["use"].values()),
             custodies=tuple(x["name"] for x in options["custody"].values()),
@@ -103,6 +108,7 @@ def generate(book):
             ],
         },
         template=CURRENT_SHEET,
+        allocation=allocation,
     )
 
 

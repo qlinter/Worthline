@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Module, PageLayout } from './PageLayout'
 import {
   ArrowDownRight,
   Layers,
@@ -25,7 +26,9 @@ import {
   shortDate,
   marketSymbols,
 } from './shared'
-import { Trend, Donut, palette, Point } from './Charts'
+import { Trend, Donut, sliceColor, Point } from './Charts'
+import { categoryKey } from './accountFields'
+import { sumValues } from './amounts'
 import { CashSummary } from './Insights'
 import type { View, State } from './types'
 
@@ -82,8 +85,7 @@ export function pointsOf(state: State, months = 0, includeCurrent = false, estim
   const map = new Map<string, Point>()
   const month = (s: string) => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7))
   if (estimates)
-    for (const e of state.estimates)
-      if (e.scope === v.scope) map.set(e.on, { date: e.on, value: +e.net, estimated: true })
+    for (const e of state.estimates) map.set(e.on, { date: e.on, value: +e.net, estimated: true })
   for (const r of state.reports)
     if (
       r.current &&
@@ -102,7 +104,7 @@ function MarketPreview() {
   const { state, go } = useBook(),
     prices = state.current.prices
   return (
-    <section className="panel marketPreview">
+    <section className="panel">
       <div className="panelHead">
         <h2>行情速览</h2>
         <More onClick={() => go('markets')}>全部 {marketSymbols.length} 个品种</More>
@@ -182,27 +184,24 @@ function Net() {
     </Panel>
   )
 }
-function groupCat(x: string) {
-  if (['现金', '活期', '定存'].includes(x)) return '现金与存款'
-  if (['理财', '证券基金'].includes(x)) return '证券与理财'
-  return x
-}
-export function Allocation({ view }: { view: View }) {
+function Allocation({ view }: { view: View }) {
   const [by, set] = useState('类别')
-  const data: Record<string, number> = Object.create(null)
+  const data = new Map<string, { name: string; amounts: string[] }>()
   const total = +view.assets
-  for (const p of view.lines)
-    if (p.sign === 1 && p.cny && +p.cny > 0) {
-      const k = by === '币种' ? p.unit : by === '地区' ? p.region : p.categoryLabel || groupCat(p.category)
-      data[k] = (data[k] || 0) + Number(p.cny)
-    }
-  const sorted = Object.entries(data)
-    .sort((x, y) => y[1] - x[1])
-    .map(([name, value]) => ({ name, value }))
-  const rows =
-    sorted.length <= 6
-      ? sorted
-      : [...sorted.slice(0, 5), { name: '其余', value: sorted.slice(5).reduce((n, r) => n + r.value, 0) }]
+  for (const p of view.lines) {
+    if (p.sign !== 1 || !p.cny || +p.cny <= 0) continue
+    const name = by === '币种' ? p.unit : by === '地区' ? p.region : p.categoryLabel || p.category
+    const id = by === '类别' ? categoryKey(p) : name
+    const group = data.get(id)
+    if (group) group.amounts.push(p.cny)
+    else data.set(id, { name, amounts: [p.cny] })
+  }
+  const rows = [...data]
+    .map(([id, { name, amounts }]) => {
+      const exact = sumValues(amounts)
+      return { id, name, exact, value: Number(exact) }
+    })
+    .sort((x, y) => y.value - x.value)
   return (
     <Panel
       title="资产结构"
@@ -223,20 +222,20 @@ export function Allocation({ view }: { view: View }) {
       {rows.length && total > 0 ? (
         <>
           <div className="donutWrap">
-            <Donut data={rows} />
+            <Donut data={rows} dimension={by} />
             <div className="donutCenter">
-              <b>{sorted.length}</b>
+              <b>{rows.length}</b>
               <span>{by === '类别' ? '类资产' : by}</span>
             </div>
           </div>
           <div className="legend">
             {rows.map((r, i) => (
-              <div key={r.name}>
+              <div key={r.id}>
                 <span>
-                  <i style={{ backgroundColor: palette[i] }} />
+                  <i style={{ backgroundColor: sliceColor(i) }} />
                   {r.name}
                 </span>
-                <strong>{cash(r.value)}</strong>
+                <strong>{cash(r.exact)}</strong>
                 <span>{fmt((r.value / total) * 100, 1)}%</span>
               </div>
             ))}
@@ -300,8 +299,7 @@ export function Overview() {
     .map((p) => p.checked)
     .sort()
   return (
-    <div className="stack dashboard">
-      {!!v.count && <Metrics view={v} />}
+    <div className="stack">
       {v.missing.length > 0 && (
         <Note warn>
           缺少 {v.missing.join('、')} 报价，已排除缺价项。
@@ -318,65 +316,85 @@ export function Overview() {
           </button>
         </Note>
       )}
-      {!v.count ? (
-        <>
-          <section className="panel startCard">
-            <div className="startDetails">
-              <div className="bigNet">
-                <small>净资产 · CNY</small>
-                <Secret>¥ —</Secret>
-              </div>
-              <h2>添加第一笔余额</h2>
+      <PageLayout page="overview" className="dashboard">
+        {!!v.count && (
+          <Module id="metrics" label="资产概览">
+            <Metrics view={v} />
+          </Module>
+        )}
+        {!v.count && (
+          <Module id="start" label="首次录入">
+            <section className="panel startCard">
+              <div>
+                <div className="bigNet">
+                  <small>净资产 · CNY</small>
+                  <Secret>¥ —</Secret>
+                </div>
+                <h2>添加第一笔余额</h2>
 
-              <div className="row wrap">
-                <button className="btn primary" onClick={() => open({ type: 'position' })}>
-                  <Plus size={16} />
-                  添加账户
-                </button>
-                <button className="btn" onClick={() => open({ type: 'import' })}>
-                  <FileSpreadsheet size={16} />
-                  导入表格
-                </button>
+                <div className="row wrap">
+                  <button className="btn primary" onClick={() => open({ type: 'position' })}>
+                    <Plus size={16} />
+                    添加账户
+                  </button>
+                  <button className="btn" onClick={() => open({ type: 'import' })}>
+                    <FileSpreadsheet size={16} />
+                    导入表格
+                  </button>
+                </div>
               </div>
-            </div>
-            <div className="startArt" aria-hidden>
-              <svg viewBox="0 0 342 224" fill="none">
-                <g transform="translate(176 125)">
-                  {[2, 1, 0].map((i) => (
-                    <g key={i} transform={'translate(0 ' + (i * 26 - 42) + ')'}>
-                      <path
-                        d="M-122 -3 Q-131 -9 -119 -15 L-12 -70 Q0 -76 12 -70 L120 -15 Q131 -9 120 -3 L12 53 Q0 59 -12 53Z"
-                        fill={['#f7faff', '#bed6ff', '#7099ee'][i]}
-                        stroke="#4070c7"
-                        strokeWidth="1.5"
-                      />
-                    </g>
-                  ))}
-                  <path
-                    d="M-74 -40 -42 -34 -19 -56 16 -46 52 -76M36 -74 52 -76 51 -66"
-                    stroke="#2459d3"
-                    strokeWidth="4"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                  />
-                  <ellipse cx="-72" cy="-41" rx="9" ry="5" fill="#2459d3" />
-                </g>
-              </svg>
-            </div>
-          </section>
-          <MarketPreview />
-          {state.reports.some((r) => r.scope === v.scope) && <Net />}
-        </>
-      ) : (
-        <>
-          <div className="overviewGrid">
+              <div className="startArt" aria-hidden>
+                <svg viewBox="0 0 342 224" fill="none">
+                  <g transform="translate(176 125)">
+                    {[2, 1, 0].map((i) => (
+                      <g key={i} transform={'translate(0 ' + (i * 26 - 42) + ')'}>
+                        <path
+                          d="M-122 -3 Q-131 -9 -119 -15 L-12 -70 Q0 -76 12 -70 L120 -15 Q131 -9 120 -3 L12 53 Q0 59 -12 53Z"
+                          fill={['#f7faff', '#bed6ff', '#7099ee'][i]}
+                          stroke="#4070c7"
+                          strokeWidth="1.5"
+                        />
+                      </g>
+                    ))}
+                    <path
+                      d="M-74 -40 -42 -34 -19 -56 16 -46 52 -76M36 -74 52 -76 51 -66"
+                      stroke="#2459d3"
+                      strokeWidth="4"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                    <ellipse cx="-72" cy="-41" rx="9" ry="5" fill="#2459d3" />
+                  </g>
+                </svg>
+              </div>
+            </section>
+          </Module>
+        )}
+        {(!!v.count || state.reports.some((r) => r.scope === v.scope)) && (
+          <Module id="trend" label="净资产趋势" pair="overview">
             <Net />
+          </Module>
+        )}
+        {!!v.count && (
+          <Module id="allocation" label="资产结构" pair="overview">
             <Allocation view={v} />
-          </div>
-          <CashSummary />
-          <Contributions />
+          </Module>
+        )}
+        {!!v.count && (
+          <Module id="cash" label="资金可用性">
+            <CashSummary />
+          </Module>
+        )}
+        {!!v.count && (
+          <Module id="changes" label="账户变化">
+            <Contributions />
+          </Module>
+        )}
+        <Module id="market" label="行情速览">
           <MarketPreview />
-          {dates.length > 0 && (
+        </Module>
+        {dates.length > 0 && (
+          <Module id="fresh" label="余额核对">
             <div className="fresh">
               <span>余额核对</span>
               <time>
@@ -384,9 +402,9 @@ export function Overview() {
                 {dates[0] !== dates.at(-1) ? ' — ' + dates.at(-1) : ''}
               </time>
             </div>
-          )}
-        </>
-      )}
+          </Module>
+        )}
+      </PageLayout>
     </div>
   )
 }

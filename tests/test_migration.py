@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from worthline import exports
+from worthline import books, current_sheet, exports
 from worthline import ledger as L
 from worthline import migration as M
 from worthline import reports as R
@@ -90,6 +90,42 @@ def decisions(doc):
         "decisions": {f"D{i:02}": "已核实" for i in range(1, 15)},
         "choices": {r["source"]: {} for r in doc["rows"] if r["include"]},
     }
+
+
+def test_new_login_templates_and_imports_follow_allocation_settings(book, vault):
+    books.initialize(book)
+    source = synthetic()
+    with pytest.raises(Issue, match="启用教育基金划拨"):
+        M.preview(book, "fixture.xlsx", source)
+    with pytest.raises(Issue, match="管理账本"):
+        M.preview(book, "test.csv", "账户名称,分类,单位,余额或数量,账本\nA,活期,CNY,12,教育基金".encode())
+    with pytest.raises(Issue, match="管理账本"):
+        M.preview(
+            book, "test.csv", "账户名称,分类,单位,余额或数量,教育基金比例\nA,活期,CNY,12,25".encode()
+        )
+    assert not book.all("position")
+    wb = load_workbook(BytesIO(current_sheet.generate(book)))
+    assert wb["持仓"].column_dimensions["I"].hidden
+    ws = wb["持仓"]
+    ws.append(["日常", "活期", "CNY", "50", "个人"])
+    data = BytesIO()
+    wb.save(data)
+    doc = M.preview(book, "new.xlsx", data.getvalue())
+    assert doc["rows"][0]["book"] == "main"
+    with vault.change():
+        M.commit(book, doc, dict(on=ON, choices={doc["rows"][0]["source"]: {}}))
+    account = load_workbook(BytesIO(current_sheet.generate(book)))["当前账户"]
+    assert account.column_dimensions["K"].hidden and account["D2"].value == "50"
+    with vault.change():
+        books.manage(book, dict(name="成长金", education=True))
+    assert M.preview(book, "fixture.xlsx", source)["format"] == "legacy"
+    assert (
+        not load_workbook(BytesIO(current_sheet.generate(book)))["当前账户"].column_dimensions["K"].hidden
+    )
+    with vault.change():
+        books.manage(book, dict(id="edu", remove=True))
+    with pytest.raises(Issue, match="已删除"):
+        M.preview(book, "fixture.xlsx", source)
 
 
 def test_t02_t03_t04_legacy_map(book, vault):
@@ -310,7 +346,7 @@ def test_exported_holdings_keep_rules_without_copying_private_aliases(book, ext)
         result = L.valuation(restored, ON)
         assert result["cash"] == view["cash"] == "100.00"
         assert result["net"] == view["net"] == "600.00"
-        assert insights.availability(result)["available"] == {"30": "300.00", "90": "300.00"}
+        assert insights.availability(result) == {"30": "300.00", "90": "300.00"}
         assert R.liquidity(result, [])["end"] == "200.00"
     finally:
         other.close()

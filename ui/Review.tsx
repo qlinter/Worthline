@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import { Module, PageLayout } from './PageLayout'
 import { useState } from 'react'
 import { ArrowRight, ChevronRight, Download, Printer } from 'lucide-react'
 import { useResource } from './useResource'
@@ -15,6 +16,7 @@ import {
   qty,
   UnitAmount,
   cash,
+  signedCash,
   time,
   tone,
   quoted,
@@ -39,68 +41,70 @@ const captions: Record<string, string> = {
   scope: '范围与划拨',
   unexplained: '待解释差额',
 }
-export function Changes({ delta }: { delta: Delta }) {
+function ChangeSources({ delta }: { delta: Delta }) {
   const max = Math.max(1, ...Object.values(delta.parts).map((v) => Math.abs(+v)))
   return (
-    <div className="split">
-      <Panel title="变化来源" action={<b className={tone(delta.total)}>{cash(delta.total, 2, true)}</b>}>
-        <div className="moves attribution">
-          {Object.entries(delta.parts).map(([k, v]) => (
-            <div key={k}>
-              <span>{captions[k]}</span>
-              <span className="meter">
-                <i className={+v < 0 ? 'down' : ''} style={{ width: (100 * Math.abs(+v)) / max + '%' }} />
-              </span>
-              <b className={tone(v)}>{cash(v, 2, true)}</b>
-            </div>
-          ))}
-        </div>
-        {+delta.rounding !== 0 && <small>显示尾差 {cash(delta.rounding)}</small>}
+    <Panel title="变化来源" action={<b className={tone(delta.total)}>{cash(delta.total, 2, true)}</b>}>
+      <div className="moves attribution">
+        {Object.entries(delta.parts).map(([k, v]) => (
+          <div key={k}>
+            <span>{captions[k]}</span>
+            <span className="meter">
+              <i className={+v < 0 ? 'down' : ''} style={{ width: (100 * Math.abs(+v)) / max + '%' }} />
+            </span>
+            <b className={tone(v)}>{cash(v, 2, true)}</b>
+          </div>
+        ))}
+      </div>
+      {+delta.rounding !== 0 && <small>显示尾差 {cash(delta.rounding)}</small>}
 
-        {!!delta.events.length && (
-          <details>
-            <summary>旧版关联流水 · {delta.events.length} 笔</summary>
-            <div className="scrollList">
-              {delta.events.map((e) => (
-                <div key={e.id} className="pair">
-                  <div>
-                    <b>
-                      {e.on} · {e.type}
-                    </b>
-                    <small>
-                      {[e.src, e.dst]
-                        .filter(Boolean)
-                        .map((k) => delta.accounts.find((p) => p.id === k)?.name || '范围外')
-                        .join(' → ')}
-                    </small>
-                    {e.note && <small>{e.note}</small>}
-                  </div>
-                  <div className="num">
-                    <UnitAmount value={e.amount} unit={e.unit} />
-                    <small>{e.cny === null ? '折算待核' : cash(e.cny)}</small>
-                  </div>
+      {!!delta.events.length && (
+        <details>
+          <summary>旧版关联流水 · {delta.events.length} 笔</summary>
+          <div className="scrollList">
+            {delta.events.map((e) => (
+              <div key={e.id} className="pair">
+                <div>
+                  <b>
+                    {e.on} · {e.type}
+                  </b>
+                  <small>
+                    {[e.src, e.dst]
+                      .filter(Boolean)
+                      .map((k) => delta.accounts.find((p) => p.id === k)?.name || '范围外')
+                      .join(' → ')}
+                  </small>
+                  {e.note && <small>{e.note}</small>}
                 </div>
-              ))}
-            </div>
-          </details>
-        )}
-      </Panel>
-      <Panel title="账户贡献" action={<Tag>{delta.accounts.length} 项</Tag>}>
-        <div className="scrollList">
-          {delta.accounts.map((p) => (
-            <div className="pair" key={p.id}>
-              <div>
-                {p.name}
-                <small>
-                  {cash(p.from)} → {cash(p.to)}
-                </small>
+                <div className="num">
+                  <UnitAmount value={e.amount} unit={e.unit} />
+                  <small>{e.cny === null ? '折算待核' : cash(e.cny)}</small>
+                </div>
               </div>
-              <b className={tone(p.delta)}>{cash(p.delta, 2, true)}</b>
+            ))}
+          </div>
+        </details>
+      )}
+    </Panel>
+  )
+}
+function AccountContributions({ delta }: { delta: Delta }) {
+  return (
+    <Panel title="账户贡献" action={<Tag>{delta.accounts.length} 项</Tag>}>
+      <div className="scrollList">
+        {delta.accounts.map((p) => (
+          <div className="pair" key={p.id}>
+            <div>
+              {p.name}
+              <small>
+                {cash(p.from)} → {cash(p.to)}
+              </small>
             </div>
-          ))}
-        </div>
-      </Panel>
-    </div>
+            <b className={tone(p.delta)}>{cash(p.delta, 2, true)}</b>
+          </div>
+        ))}
+      </div>
+    </Panel>
   )
 }
 export function History() {
@@ -128,66 +132,70 @@ export function History() {
 
   const points = pointsOf(state, +range, false, est)
   return (
-    <div className="stack">
-      <Panel
-        title="净资产趋势"
-        action={<Tabs items={{ 6: '半年', 12: '一年', all: '全部' }} value={range} onChange={set} />}
-      >
-        <div className="row wrap spaced">
-          <span className="small muted">已确认净资产 · 缺月留空</span>
-          <label className="check">
-            <input type="checkbox" checked={est} onChange={(e) => toggle(e.target.checked)} />
-            叠加日终估算
-          </label>
-        </div>
-        {points.length >= 2 ? (
-          <div className="historyTrend">
-            <Trend points={points} onSelect={(p) => p.id && open({ type: 'snapshot', id: p.id })} />
+    <PageLayout page="history">
+      <Module id="trend" label="净资产趋势">
+        <Panel
+          title="净资产趋势"
+          action={<Tabs items={{ 6: '半年', 12: '一年', all: '全部' }} value={range} onChange={set} />}
+        >
+          <div className="row wrap spaced">
+            <span className="small muted">已确认净资产 · 缺月留空</span>
+            <label className="check">
+              <input type="checkbox" checked={est} onChange={(e) => toggle(e.target.checked)} />
+              叠加日终估算
+            </label>
           </div>
-        ) : (
-          <Empty title="暂无足够的历史数据" />
-        )}
-      </Panel>
-      {month && (
-        <Panel title={'月报变化 · ' + month.on.slice(0, 7)} action={<Tag>最新确认版</Tag>}>
-          <div className="periodGrid">
-            {periods.map(([label, period]) => {
-              const prev = current.find((r) => r.kind === 'month' && r.on.startsWith(period))
-              const change = prev ? Number(month.net) - Number(prev.net) : 0
-              return (
-                <button
-                  key={label}
-                  disabled={!prev}
-                  onClick={() => {
-                    if (prev) {
-                      a(prev.id)
-                      b(month.id)
-                    }
-                  }}
-                >
-                  <span>{label}</span>
-                  {prev ? (
-                    <>
-                      <strong className={tone(change)}>{cash(change, 2, true)}</strong>
-                      <small>
-                        较 {period}{' '}
-                        {+prev.net > 0 ? ' · ' + ((100 * change) / +prev.net).toFixed(2) + '%' : ''}
-                      </small>
-                    </>
-                  ) : (
-                    <>
-                      <strong>—</strong>
-                      <small>缺少 {period} 月报</small>
-                    </>
-                  )}
-                </button>
-              )
-            })}
-          </div>
+          {points.length >= 2 ? (
+            <div className="historyTrend">
+              <Trend points={points} onSelect={(p) => p.id && open({ type: 'snapshot', id: p.id })} />
+            </div>
+          ) : (
+            <Empty title="暂无足够的历史数据" />
+          )}
         </Panel>
+      </Module>
+      {month && (
+        <Module id="monthly" label="月报变化">
+          <Panel title={'月报变化 · ' + month.on.slice(0, 7)} action={<Tag>最新确认版</Tag>}>
+            <div className="periodGrid">
+              {periods.map(([label, period]) => {
+                const prev = current.find((r) => r.kind === 'month' && r.on.startsWith(period))
+                const change = prev ? Number(month.net) - Number(prev.net) : 0
+                return (
+                  <button
+                    key={label}
+                    disabled={!prev}
+                    onClick={() => {
+                      if (prev) {
+                        a(prev.id)
+                        b(month.id)
+                      }
+                    }}
+                  >
+                    <span>{label}</span>
+                    {prev ? (
+                      <>
+                        <strong className={tone(change)}>{cash(change, 2, true)}</strong>
+                        <small>
+                          较 {period}{' '}
+                          {+prev.net > 0 ? ' · ' + ((100 * change) / +prev.net).toFixed(2) + '%' : ''}
+                        </small>
+                      </>
+                    ) : (
+                      <>
+                        <strong>—</strong>
+                        <small>缺少 {period} 月报</small>
+                      </>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </Panel>
+        </Module>
       )}
       {list.length > 1 && (
-        <>
+        <Module id="comparison" label="两期对比">
           <section className="panel comparison">
             <h2>两期对比</h2>
             <Select name="期初版本" values={{ '': '选择期初', ...opts }} value={start} onChange={a} />
@@ -196,64 +204,121 @@ export function History() {
           </section>
           {err && <Note warn>{err}</Note>}
           {start === end && <Note>请选择两个不同的版本。</Note>}
-          {delta && <Changes delta={delta} />}
-        </>
+        </Module>
       )}
-      <Panel
-        title="已确认报表"
-        action={
-          <label className="check">
-            <input type="checkbox" checked={versions} onChange={(e) => show(e.target.checked)} />
-            包含旧版本
-          </label>
-        }
-      >
-        {!!list.length ? (
-          <div className="tableScroll historyTable">
-            <table>
-              <thead>
-                <tr>
-                  <th className="date">日期</th>
-                  <th>类型</th>
-                  <th className="num">净资产</th>
-                  <th className="num">账户数</th>
-                  <th>说明</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {(versions ? list : current).map((r) => (
-                  <tr key={r.id} className="click" onClick={() => open({ type: 'snapshot', id: r.id })}>
-                    <td className="date">
-                      <button className="textBtn">{r.on}</button>
-                    </td>
-                    <td>
-                      <Tag kind={r.current ? 'ok' : ''}>
-                        {r.kind === 'month' ? '月报' : '时点'} v{r.version}
-                      </Tag>
-                      {r.review && <Tag kind="warn">早期有更新</Tag>}
-                    </td>
-                    <td className="num">
-                      <b>{cash(r.net)}</b>
-                    </td>
-                    <td className="num">{r.count}</td>
-                    <td>{r.reason || r.note || '—'}</td>
-                    <td>
-                      <ChevronRight size={15} />
-                    </td>
+      {delta && (
+        <Module id="sources" pair="changes" label="变化来源">
+          <ChangeSources delta={delta} />
+        </Module>
+      )}
+      {delta && (
+        <Module id="accounts" pair="changes" label="账户贡献">
+          <AccountContributions delta={delta} />
+        </Module>
+      )}
+      <Module id="reports" label="已确认报表">
+        <Panel
+          title="已确认报表"
+          action={
+            <label className="check">
+              <input type="checkbox" checked={versions} onChange={(e) => show(e.target.checked)} />
+              包含旧版本
+            </label>
+          }
+        >
+          {!!list.length ? (
+            <div className="tableScroll historyTable">
+              <table>
+                <thead>
+                  <tr>
+                    <th className="date">日期</th>
+                    <th>类型</th>
+                    <th className="num">净资产</th>
+                    <th className="num">账户数</th>
+                    <th>说明</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="muted">暂无月报</p>
-        )}
-      </Panel>
-    </div>
+                </thead>
+                <tbody>
+                  {(versions ? list : current).map((r) => (
+                    <tr key={r.id} className="click" onClick={() => open({ type: 'snapshot', id: r.id })}>
+                      <td className="date">
+                        <button className="textBtn">{r.on}</button>
+                      </td>
+                      <td>
+                        <Tag kind={r.current ? 'ok' : ''}>
+                          {r.kind === 'month' ? '月报' : '时点'} v{r.version}
+                        </Tag>
+                        {r.review && <Tag kind="warn">早期有更新</Tag>}
+                      </td>
+                      <td className="num">
+                        <b>{cash(r.net)}</b>
+                      </td>
+                      <td className="num">{r.count}</td>
+                      <td>{r.reason || r.note || '—'}</td>
+                      <td>
+                        <ChevronRight size={15} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="muted">暂无月报</p>
+          )}
+        </Panel>
+      </Module>
+    </PageLayout>
   )
 }
-// Print a paginated document separately. A masked PDF never contains hidden originals.
+// A separate print document keeps the masked version free of hidden originals.
+function HoldingsTable({ lines, mode }: { lines: Snapshot['lines']; mode: 'screen' | 'masked' | 'full' }) {
+  const screen = mode === 'screen'
+  const masked = mode === 'masked'
+  const width = (percent: number) => (screen ? undefined : { width: percent + '%' })
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th style={width(21)}>账户</th>
+          <th>分类</th>
+          <th className="num" style={width(20)}>
+            原值 / 数量
+          </th>
+          <th className="num" style={width(17)}>
+            折合人民币
+          </th>
+          <th className="date" style={width(14)}>
+            核对日
+          </th>
+          <th>来源或依据</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((p, i) => (
+          <tr key={p.id}>
+            <td>{masked ? '账户 ' + (i + 1) : p.name}</td>
+            <td>{masked ? p.category : p.categoryLabel || p.category}</td>
+            <td className="num">
+              {screen ? (
+                <UnitAmount value={p.value} unit={p.unit} />
+              ) : (
+                (masked ? '••••' : qty(p.value)) + ' ' + p.unit
+              )}
+            </td>
+            <td className="num">{masked ? '••••' : signedCash(p)}</td>
+            <td className={screen ? undefined : 'date'}>
+              <time>{p.checked}</time>
+            </td>
+            <td>{masked ? '••••' : (screen ? p.source || p.basis : p.basis || p.source) || '手填'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
 function PrintReport({ report: r, masked }: { report: Snapshot; masked: boolean }) {
   const protect = (s: string) => (masked ? '••••' : s)
   const symbols = [...new Set(r.lines.flatMap((p) => p.required))]
@@ -288,34 +353,7 @@ function PrintReport({ report: r, masked }: { report: Snapshot; masked: boolean 
       {!masked && r.note && <p>本期说明　{r.note}</p>}
       {!masked && r.reason && <p>修订原因　{r.reason}</p>}
       <h2>持仓与负债 · {r.count} 项</h2>
-      <table>
-        <thead>
-          <tr>
-            <th style={{ width: '21%' }}>账户</th>
-            <th>分类</th>
-            <th style={{ width: '20%' }}>原值 / 数量</th>
-            <th style={{ width: '17%' }}>折合人民币</th>
-            <th style={{ width: '14%' }}>核对日</th>
-            <th>来源或依据</th>
-          </tr>
-        </thead>
-        <tbody>
-          {r.lines.map((p, i) => (
-            <tr key={p.id}>
-              <td>{masked ? '账户 ' + (i + 1) : p.name}</td>
-              <td>{masked ? p.category : p.categoryLabel || p.category}</td>
-              <td>
-                {protect(qty(p.value))} {p.unit}
-              </td>
-              <td>{protect(cash((p.sign === -1 ? '-' : '') + p.cny))}</td>
-              <td className="date">
-                <time>{p.checked}</time>
-              </td>
-              <td>{protect(p.basis || p.source || '手填')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <HoldingsTable lines={r.lines} mode={masked ? 'masked' : 'full'} />
       {symbols.length > 0 && (
         <>
           <h2>折算依据</h2>
@@ -361,6 +399,7 @@ export function SnapshotDialog({ id }: { id: string }) {
   const { data: snap, error: err } = useResource<Snapshot>('snapshot/' + id)
   const [tab, select] = useState('lines')
   const [masked, mask] = useState(true)
+  const names = tab === 'changes' && snap ? new Map(snap.lines.map((p) => [p.id, p.name])) : undefined
   return (
     <Dialog
       large
@@ -376,8 +415,8 @@ export function SnapshotDialog({ id }: { id: string }) {
           {createPortal(<PrintReport report={snap} masked={masked} />, document.body)}
           <div className="valueBox">
             <small>已确认净资产</small>
-            <h2 className="sensitive">{cash(snap.net)}</h2>
-            <p className="sensitive">
+            <h2>{cash(snap.net)}</h2>
+            <p>
               资产 {cash(snap.assets)}　负债 {cash(snap.debts)}　自由现金 {cash(snap.cash)}
             </p>
           </div>
@@ -387,53 +426,30 @@ export function SnapshotDialog({ id }: { id: string }) {
               <EvidenceList items={snap.evidence} />
             </details>
           )}
-          {snap.note && <div className="sensitive">本期说明 · {snap.note}</div>}
-          {snap.reason && <div className="sensitive">修订原因 · {snap.reason}</div>}
-          <div className="noPrint">
+          {snap.note && <div>本期说明 · {snap.note}</div>}
+          {snap.reason && <div>修订原因 · {snap.reason}</div>}
+          <div>
             <Tabs
               value={tab}
               onChange={select}
               items={{ lines: '持仓明细', quotes: '行情证据', changes: '核对差异' }}
             />
           </div>
-          <div className={'tableScroll snapshotTable ' + (tab === 'lines' ? '' : 'printOnly')}>
-            <table>
-              <thead>
-                <tr>
-                  <th>账户</th>
-                  <th>分类</th>
-                  <th className="num">原值 / 数量</th>
-                  <th className="num">折合人民币</th>
-                  <th className="date">核对日</th>
-                  <th>来源或依据</th>
-                </tr>
-              </thead>
-              <tbody>
-                {snap.lines.map((p) => (
-                  <tr key={p.id}>
-                    <td className="sensitive">{p.name}</td>
-                    <td>{p.categoryLabel || p.category}</td>
-                    <td className="sensitive num">
-                      <UnitAmount value={p.value} unit={p.unit} />
-                    </td>
-                    <td className="sensitive num">{cash(p.sign * Number(p.cny))}</td>
-                    <td>{p.checked}</td>
-                    <td className="sensitive">{p.source || p.basis || '手填'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {tab === 'lines' && (
+            <div className="tableScroll snapshotTable">
+              <HoldingsTable lines={snap.lines} mode="screen" />
+            </div>
+          )}
           {tab === 'quotes' && (
             <div>
               {Object.values(snap.prices).map((q) => (
                 <div key={q.symbol} className="pair">
                   <div>
                     {q.symbol}/{q.unit} · {q.source}
-                    <small className="sensitive">{q.path}</small>
+                    <small>{q.path}</small>
                   </div>
                   <div className="num">
-                    <b className="sensitive">{q.price}</b>
+                    <b>{q.price}</b>
                     <small>{quoted(q)}</small>
                   </div>
                 </div>
@@ -443,9 +459,9 @@ export function SnapshotDialog({ id }: { id: string }) {
           {tab === 'changes' && (
             <div>
               {snap.diff.map((r) => (
-                <div key={r.position} className="pair sensitive">
+                <div key={r.position} className="pair">
                   <div>
-                    {snap.lines.find((p) => p.id === r.position)?.name}
+                    {names?.get(r.position)}
                     <small>参考值 {r.expected}</small>
                   </div>
                   <b>{qty(r.delta)}</b>
@@ -453,7 +469,7 @@ export function SnapshotDialog({ id }: { id: string }) {
               ))}
             </div>
           )}
-          <div className="actions noPrint">
+          <div className="actions">
             <span className="grow" />
             <label className="check">
               <input type="checkbox" checked={masked} onChange={(e) => mask(e.target.checked)} />

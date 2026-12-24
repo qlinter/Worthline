@@ -118,7 +118,7 @@ export function CardBudget({
       ) : null}
       <div className="budgetTotals" title="总超支包含手动调整，净额已抵扣节余">
         {!hidden.includes('months') && (
-          <div className="budgetRule">
+          <div>
             <small>{labels.months}</small>
             <strong>{complete} 个月</strong>
             {pending > 0 && <small className="negative">{pending} 个月待补全</small>}

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Module, PageLayout } from './PageLayout'
 import { api, errorText } from './api'
 import { Edit3, Radio, History } from 'lucide-react'
 import {
@@ -50,7 +51,7 @@ const kinds: Record<string, string> = {
   import: '原表',
   crypto: '市场报价',
 }
-export function MarketLabel({ q }: { q?: Quote }) {
+function MarketLabel({ q }: { q?: Quote }) {
   if (!q) return <Tag kind="warn">缺价</Tag>
   if (q.cached) return <Tag kind="warn">沿用缓存</Tag>
   if (q.stale) return <Tag kind="warn">已延迟</Tag>
@@ -198,147 +199,157 @@ export function Markets() {
     )
   }
   return (
-    <div className="stack">
-      <div className="autoCard">
-        <div className="row">
-          <span className="metricIcon accentIcon">
-            <Radio size={21} />
-          </span>
-          <div>
-            <h3>自动更新行情</h3>
-            <small>
-              {m.offline
-                ? '离线模式'
-                : settings.auto
-                  ? '活跃时每 60 秒更新外汇，每 45 秒更新 crypto'
-                  : '已暂停，可手动刷新'}
-              {state.demo && ' · 初始报价为模拟数据'}
-            </small>
+    <PageLayout page="markets">
+      <Module id="auto" label="自动更新行情">
+        <div className="autoCard">
+          <div className="row">
+            <span className="metricIcon accentIcon">
+              <Radio size={21} />
+            </span>
+            <div>
+              <h3>自动更新行情</h3>
+              <small>
+                {m.offline
+                  ? '离线模式'
+                  : settings.auto
+                    ? '活跃时每 60 秒更新外汇，每 45 秒更新 crypto'
+                    : '已暂停，可手动刷新'}
+                {state.demo && ' · 初始报价为模拟数据'}
+              </small>
+            </div>
           </div>
-        </div>
-        <button
-          className={'switch ' + (settings.auto && !m.offline ? 'on' : '')}
-          disabled={task.pending || m.offline}
-          role="switch"
-          aria-label="自动更新行情"
-          aria-checked={settings.auto && !m.offline}
-          onClick={() =>
-            task.run(async () => {
-              await mutate(
-                'settings',
-                { auto: !settings.auto },
-                settings.auto ? '定时更新已关闭' : '定时更新已开启',
-              )
-              if (!settings.auto) await refresh()
-            })
-          }
-        >
-          <i />
-        </button>
-      </div>
-      {task.alert}
-      {(!!v.missing.length || !!v.stale.length) && (
-        <Note warn>
-          {v.missing.length ? '持仓缺价 ' + v.missing.join('、') + '。' : ''}
-          {v.stale.length ? '已延迟 ' + v.stale.join('、') + '。' : ''} 缺价项不计入估值。
-        </Note>
-      )}
-      <Panel title="外汇" action={<Tag>人民币 · CNY</Tag>}>
-        <Table symbols={fx} />
-        {status('fx')}
-      </Panel>
-      <Panel title="crypto" action={<Tag>美元 · USD</Tag>}>
-        <Table symbols={crypto} />
-        {status('coin')}
-      </Panel>
-      <details className="panel priceHistory" onToggle={(e) => setInspect(e.currentTarget.open)}>
-        <summary>历史行情与补录</summary>
-        <div className="row wrap">
-          <input
-            type="date"
-            aria-label="历史行情日期"
-            max={offset(state.today, -1)}
-            value={date}
-            onChange={(e) => d(e.target.value)}
-          />
-          <button className="btn" disabled={!date} onClick={() => open({ type: 'price', date })}>
-            <Edit3 size={15} />
-            按日期手填
-          </button>
-          <button className="btn" disabled={!date || m.offline || refreshing} onClick={() => refresh(date)}>
-            <History size={15} />
-            补取这一天
-          </button>
-          <span className="small muted">{m.busy.includes('history') ? '正在请求历史报价' : m.message}</span>
-        </div>
-
-        {inspect &&
-          date &&
-          (err ? (
-            <Note warn>{err}</Note>
-          ) : archive?.date !== date ? (
-            <Loading />
-          ) : (
-            <>
-              <h3 className="topSpace">
-                {date} 可用行情 · {Object.keys(archive.prices).length}/{marketSymbols.length}
-              </h3>
-              <Table symbols={marketSymbols} prices={archive.prices} on={date} />
-            </>
-          ))}
-      </details>
-      <details className="panel">
-        <summary>行情来源与隐私</summary>
-        <p>仅查询公开报价，账户与持仓留在本机。</p>
-        <p>
-          {m.minute && '优先使用已配置的 Twelve Data 分钟行情。'}中国银行取现汇买卖均价除以
-          100，备用来源为欧洲央行及 Frankfurter 的日参考价。
-        </p>
-        <p>
-          crypto 按项目标识取价，稳定币按市价折算。
-          <a href="https://www.straitsx.com/xusd" target="_blank" rel="noreferrer">
-            XUSD
-          </a>{' '}
-          和{' '}
-          <a href="https://www.straitsx.com/xsgd" target="_blank" rel="noreferrer">
-            XSGD
-          </a>{' '}
-          仅指 StraitsX 发行的代币。
-        </p>
-
-        <p>
-          外汇来源{' '}
-          <a href="https://www.boc.cn/sourcedb/whpj/" target="_blank" rel="noreferrer">
-            中国银行
-          </a>
-          、
-          <a
-            href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
-            target="_blank"
-            rel="noreferrer"
+          <button
+            className={'switch ' + (settings.auto && !m.offline ? 'on' : '')}
+            disabled={task.pending || m.offline}
+            role="switch"
+            aria-label="自动更新行情"
+            aria-checked={settings.auto && !m.offline}
+            onClick={() =>
+              task.run(async () => {
+                await mutate(
+                  'settings',
+                  { auto: !settings.auto },
+                  settings.auto ? '定时更新已关闭' : '定时更新已开启',
+                )
+                if (!settings.auto) await refresh()
+              })
+            }
           >
-            欧洲央行
-          </a>
-          、
-          <a href="https://frankfurter.dev/" target="_blank" rel="noreferrer">
-            Frankfurter
-          </a>
-          。可选配 Twelve Data。代币来源{' '}
-          <a href="https://defillama.com/" target="_blank" rel="noreferrer">
-            DefiLlama
-          </a>
-          、
-          <a href="https://www.coinlore.com/" target="_blank" rel="noreferrer">
-            CoinLore
-          </a>
-          、
-          <a href="https://www.coingecko.com/" target="_blank" rel="noreferrer">
-            CoinGecko
-          </a>
-          。
-        </p>
-      </details>
-    </div>
+            <i />
+          </button>
+        </div>
+        {task.alert}
+        {(!!v.missing.length || !!v.stale.length) && (
+          <Note warn>
+            {v.missing.length ? '持仓缺价 ' + v.missing.join('、') + '。' : ''}
+            {v.stale.length ? '已延迟 ' + v.stale.join('、') + '。' : ''} 缺价项不计入估值。
+          </Note>
+        )}
+      </Module>
+      <Module id="fx" label="外汇">
+        <Panel title="外汇" action={<Tag>人民币 · CNY</Tag>}>
+          <Table symbols={fx} />
+          {status('fx')}
+        </Panel>
+      </Module>
+      <Module id="crypto" label="crypto">
+        <Panel title="crypto" action={<Tag>美元 · USD</Tag>}>
+          <Table symbols={crypto} />
+          {status('coin')}
+        </Panel>
+      </Module>
+      <Module id="history" label="历史行情与补录">
+        <details className="panel priceHistory" onToggle={(e) => setInspect(e.currentTarget.open)}>
+          <summary>历史行情与补录</summary>
+          <div className="row wrap">
+            <input
+              type="date"
+              aria-label="历史行情日期"
+              max={offset(state.today, -1)}
+              value={date}
+              onChange={(e) => d(e.target.value)}
+            />
+            <button className="btn" disabled={!date} onClick={() => open({ type: 'price', date })}>
+              <Edit3 size={15} />
+              按日期手填
+            </button>
+            <button className="btn" disabled={!date || m.offline || refreshing} onClick={() => refresh(date)}>
+              <History size={15} />
+              补取这一天
+            </button>
+            <span className="small muted">{m.busy.includes('history') ? '正在请求历史报价' : m.message}</span>
+          </div>
+
+          {inspect &&
+            date &&
+            (err ? (
+              <Note warn>{err}</Note>
+            ) : archive?.date !== date ? (
+              <Loading />
+            ) : (
+              <>
+                <h3 className="topSpace">
+                  {date} 可用行情 · {Object.keys(archive.prices).length}/{marketSymbols.length}
+                </h3>
+                <Table symbols={marketSymbols} prices={archive.prices} on={date} />
+              </>
+            ))}
+        </details>
+      </Module>
+      <Module id="sources" label="行情来源与隐私">
+        <details className="panel">
+          <summary>行情来源与隐私</summary>
+          <p>仅查询公开报价，账户与持仓留在本机。</p>
+          <p>
+            {m.minute && '优先使用已配置的 Twelve Data 分钟行情。'}中国银行取现汇买卖均价除以
+            100，备用来源为欧洲央行及 Frankfurter 的日参考价。
+          </p>
+          <p>
+            crypto 按项目标识取价，稳定币按市价折算。
+            <a href="https://www.straitsx.com/xusd" target="_blank" rel="noreferrer">
+              XUSD
+            </a>{' '}
+            和{' '}
+            <a href="https://www.straitsx.com/xsgd" target="_blank" rel="noreferrer">
+              XSGD
+            </a>{' '}
+            仅指 StraitsX 发行的代币。
+          </p>
+
+          <p>
+            外汇来源{' '}
+            <a href="https://www.boc.cn/sourcedb/whpj/" target="_blank" rel="noreferrer">
+              中国银行
+            </a>
+            、
+            <a
+              href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
+              target="_blank"
+              rel="noreferrer"
+            >
+              欧洲央行
+            </a>
+            、
+            <a href="https://frankfurter.dev/" target="_blank" rel="noreferrer">
+              Frankfurter
+            </a>
+            。可选配 Twelve Data。代币来源{' '}
+            <a href="https://defillama.com/" target="_blank" rel="noreferrer">
+              DefiLlama
+            </a>
+            、
+            <a href="https://www.coinlore.com/" target="_blank" rel="noreferrer">
+              CoinLore
+            </a>
+            、
+            <a href="https://www.coingecko.com/" target="_blank" rel="noreferrer">
+              CoinGecko
+            </a>
+            。
+          </p>
+        </details>
+      </Module>
+    </PageLayout>
   )
 }
 export function Override({ symbol, date, quote }: { symbol?: string; date?: string; quote?: Quote }) {

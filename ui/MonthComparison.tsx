@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api, errorText } from './api'
-import { sumValues } from './AccountTree'
+import { sumValues } from './amounts'
 import type { ChangeDetail } from './types'
 import type { Account } from './MonthlyChecklist'
 import { cash, qty, Tag, useBook } from './shared'
