@@ -1,3 +1,4 @@
+import { storedPercent } from './amounts'
 import { RuleHint } from './Help'
 import { useId, useState, useEffect, useRef } from 'react'
 import { Plus } from 'lucide-react'
@@ -127,7 +128,7 @@ export function EditAccount({
     if (key === 'custody') return state.custodyOptions[item]?.name || '已删除'
     if (key === 'book') return state.bookNames[item] || '已删除'
     if (key === 'calcRule') return state.ruleNames.category[item]
-    if (key === 'share' || key === 'equity') return item + '%'
+    if (key === 'share' || key === 'equity') return Number.isFinite(+item) ? storedPercent(item) : item
     return item
   }
   const edited = (k: EditField) => value(form, k) !== value(original, k)
@@ -142,13 +143,14 @@ export function EditAccount({
   const balanceChanged =
     hasAmount &&
     (initialBalance?.last !== balance?.last ||
+      initialBalance?.historyRev !== balance?.historyRev ||
       initialBalance?.observation !== balance?.observation ||
       initialBalance?.base !== balance?.base)
   const conflict = incoming.length > 0 || balanceChanged
   const earlier = hasAmount && line && form.on < line.checked
   const patch = (v: Partial<typeof form>) => set((f) => ({ ...f, ...v }))
   const categoryId = categoryKey(form)
-  const linked = linkedSpecials(state, categoryId)
+  const linked = linkedSpecials(state, categoryId, { id, unit: form.unit })
   const debt = debts.includes(form.category),
     store = linked.some((s) => s.kind === 'returns'),
     cards = isCardDefault(categoryId)

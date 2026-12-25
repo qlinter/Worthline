@@ -1,8 +1,11 @@
+import { cash, percentText, hasSubcent, storedPercent } from './amounts'
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
-import { Actions, Dialog, Field, Note, Select, UnitAmount, fmt, useBook, useTask } from './shared'
+import { SpecialBalance } from './SpecialHeader'
+import { FlatAction } from './FlatAction'
+import { Plus, Pencil } from 'lucide-react'
+import { Actions, Dialog, Field, Note, Select, UnitAmount, useBook, useTask } from './shared'
 import type { Line } from './types'
-import type { Metrics } from './SpecialEditor'
+import type { Metrics } from './specials'
 
 const types = { cost: '追加投入', recovered: '回收' }
 type Entry = { id: string; field: keyof typeof types; on: string; amount: string; note: string }
@@ -19,74 +22,87 @@ export function ReturnEntries({
   row,
   section,
   metrics,
+  compact,
+  single,
   rev,
 }: {
   row: ReturnLine
   section: string
   metrics: Metrics
+  compact: boolean
+  single: boolean
   rev: number
 }) {
-  const { state, open } = useBook()
   const [editing, edit] = useState<{ entry?: Entry; rev: number }>()
   const { labels, hidden } = metrics
-  const amounts = ['cost', 'collected', 'remaining', 'value', 'returnAmount'] as const
-  const rates = { collected: 'recoveryRate', returnAmount: 'returnRate' } as const
+  const visible = (key: string) => !hidden.includes(key)
+  const amount = (value: string | null) =>
+    row.unit === 'CNY' && !hasSubcent(value) ? cash(value) : <UnitAmount value={value} unit={row.unit} />
+  const amounts = ['cost', 'collected', ...(!compact ? ['remaining' as const] : []), 'returnAmount'] as const
   return (
-    <div className="stageBox returnBox">
-      <div className="row wrap spaced">
-        <button
-          type="button"
-          className="textBtn"
-          onClick={() => open({ type: 'detail', id: row.id, holding: row })}
-        >
-          <b>{row.name}</b>
-        </button>
-        <button
-          className="btn smallBtn"
-          aria-label={'更新投入与回收 ' + row.name}
-          onClick={() => edit({ rev })}
-        >
-          <Plus />
-          更新投入与回收
-        </button>
-      </div>
-      <small>
-        {state.bookNames[row.book]} · {row.categoryLabel || row.category} · {row.unit}
-        {Number(row.equity) > 0 ? ' · 持股 ' + row.equity + '%' : ''}
-      </small>
-      <div className="insightStats">
-        {amounts.map((key) => {
-          const rate = key === 'collected' || key === 'returnAmount' ? rates[key] : undefined
-          const showRate = rate && !hidden.includes(rate)
-          if (hidden.includes(key) && !showRate) return null
-          const value =
-            showRate && (row[rate] === null ? '待补投入' : fmt(row[rate], 2, rate === 'returnRate') + '%')
-          return (
-            <div key={key}>
-              {hidden.includes(key) && showRate ? (
-                <>
-                  <small>{labels[rate]}</small>
-                  <strong>{value}</strong>
-                </>
-              ) : (
-                <>
-                  <small>{labels[key]}</small>
-                  <strong>
-                    <UnitAmount value={row[key]} unit={row.unit} />
-                  </strong>
+    <div className="returnBox">
+      <SpecialBalance
+        row={row}
+        single={single}
+        compact={compact}
+        detail={Number(row.equity) > 0 ? '持股 ' + storedPercent(row.equity) : ''}
+        label={labels.value}
+      >
+        {visible('value') ? amount(row.value) : null}
+      </SpecialBalance>
+      {(!compact || single) && (
+        <>
+          <div className="returnNumbers specialNumbers">
+            {amounts.map((key) => {
+              const rate = key === 'collected' ? 'recoveryRate' : key === 'returnAmount' ? 'returnRate' : null
+              const showRate = rate && visible(rate)
+              if (!visible(key) && !showRate) return null
+              const percent =
+                showRate && (row[rate] === null ? '待补投入' : percentText(row[rate], rate === 'returnRate'))
+              return (
+                <div key={key}>
+                  {visible(key) && (
+                    <>
+                      <small>{labels[key]}</small>
+                      <strong
+                        className={
+                          key === 'returnAmount'
+                            ? Number(row[key]) < 0
+                              ? 'negative'
+                              : Number(row[key]) > 0
+                                ? 'positive'
+                                : ''
+                            : ''
+                        }
+                      >
+                        {amount(row[key])}
+                      </strong>
+                    </>
+                  )}
                   {showRate && (
-                    <small>
-                      {labels[rate]} {value}
+                    <small className="returnRate">
+                      {labels[rate]} {percent}
                     </small>
                   )}
-                </>
-              )}
-            </div>
-          )
-        })}
-      </div>
-      {(row.basis || row.note) && <small>估值依据 · {row.basis || row.note}</small>}
-      {!!row.entries.length && (
+                </div>
+              )
+            })}
+          </div>
+          <div className="returnAction">
+            {!compact && (row.basis || row.note) && <small>{row.basis || row.note}</small>}
+            <button
+              type="button"
+              className="quietAction"
+              aria-label={'更新投入与回收 ' + row.name}
+              onClick={() => edit({ rev })}
+            >
+              <Plus aria-hidden size={15} />
+              投入 / 回收
+            </button>
+          </div>
+        </>
+      )}
+      {!compact && !!row.entries.length && (
         <details className="returnHistory">
           <summary>投入与回收明细 · {row.entries.length} 笔</summary>
           {row.entries.map((entry) => (
@@ -101,13 +117,11 @@ export function ReturnEntries({
               <b>
                 <UnitAmount value={entry.amount} unit={row.unit} />
               </b>
-              <button
-                className="link"
-                aria-label={'编辑明细 ' + entry.on + ' ' + types[entry.field]}
+              <FlatAction
+                icon={Pencil}
+                label={'编辑明细 ' + entry.on + ' ' + types[entry.field]}
                 onClick={() => edit({ entry, rev })}
-              >
-                编辑
-              </button>
+              />
             </div>
           ))}
         </details>

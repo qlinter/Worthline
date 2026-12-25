@@ -1,0 +1,671 @@
+/* Shared card header, ownership controls and editor for all special sections. */
+.specialWall {
+  container: specialBoard / inline-size;
+}
+.specialWall .moduleBox {
+  scroll-margin-block: 22px;
+}
+.specialWall:not(.layoutEditing) .moduleContent {
+  height: 100%;
+}
+@container specialBoard (min-width: 744px) {
+  .specialWall:not(.layoutEditing) > .moduleBox {
+    grid-column: span 1;
+  }
+  .specialWall:not(.layoutEditing) > .moduleBox:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+}
+.specialPanel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  container-type: inline-size;
+  gap: 17px;
+}
+.specialPanel > * {
+  min-width: 0;
+}
+.specialHeader,
+.specialIdentity,
+.specialTitle,
+.specialSummary,
+.specialLinks,
+.balanceOwner,
+.cardBalance,
+.budgetArchive,
+.budgetHead,
+.specialProgress,
+.returnAction,
+.balanceValue,
+.specialTypes button > span,
+.mapping h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.specialHeader,
+.specialSummary,
+.cardBalance,
+.budgetHead,
+.specialLinks,
+.returnAction {
+  justify-content: space-between;
+}
+.specialSummary,
+.specialLinks,
+.cardBalance,
+.returnAction,
+.specialTitle,
+.balanceValue {
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+.specialIdentity {
+  flex: 1;
+  gap: 12px;
+}
+.specialTitle h2 {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.4;
+  min-width: 0;
+}
+.specialTitle small {
+  font-size: var(--type-caption);
+  font-weight: 400;
+}
+.specialSee {
+  white-space: normal;
+  text-align: left;
+  line-height: inherit;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 5px;
+}
+.specialSee > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.specialSee .lucide {
+  transition: transform 0.18s;
+  color: var(--muted);
+  width: 16px;
+}
+.specialSee:is(:hover, :focus-visible) {
+  color: var(--accent);
+}
+.specialSee:is(:hover, :focus-visible) .lucide {
+  transform: translateX(2px);
+  color: currentColor;
+}
+.specialMark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  color: var(--accent-ink);
+  background: var(--soft);
+}
+.mark-crypto {
+  --mark: #976318;
+}
+.mark-goal {
+  --mark: #265fe1;
+}
+.mark-returns {
+  --mark: #087d70;
+}
+.mark-budget {
+  --mark: #8055bc;
+}
+.specialMark[class*='mark-']:not(.mark-summary) {
+  color: color-mix(in srgb, var(--mark) 74%, var(--ink));
+  background: color-mix(in srgb, var(--mark) 11%, var(--surface));
+}
+:root[data-theme='dark'] .specialMark[class*='mark-']:not(.mark-summary) {
+  color: color-mix(in srgb, var(--mark) 48%, var(--ink));
+  background: color-mix(in srgb, var(--mark) 24%, var(--surface));
+}
+
+.specialEdit svg {
+  width: 18px;
+  height: 18px;
+}
+.specialPanel .specialNote {
+  margin-top: -6px;
+  color: var(--sub);
+  white-space: pre-line;
+  font-size: 14px;
+}
+.specialLinks {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.specialLinks .categoryLinks {
+  margin: 0;
+}
+.specialLinks .categoryLink {
+  background: var(--panel-faint);
+  color: var(--sub);
+}
+.specialSummary strong {
+  display: block;
+  line-height: 1.3;
+  font-size: var(--amount-major);
+  max-width: 100%;
+}
+.balanceOwner {
+  gap: 4px;
+  max-width: 100%;
+}
+.balanceOwner .textBtn {
+  min-width: 0;
+  display: block;
+  color: var(--sub);
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.balanceOwner .textBtn:hover {
+  color: var(--accent);
+}
+.balanceOwner .textBtn small {
+  margin-top: 2px;
+  font-weight: 400;
+}
+.balanceOwner .flatAction svg {
+  width: 15px;
+  height: 15px;
+}
+.specialBalances,
+.storeReturns {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.specialBalances:empty,
+.storeReturns:empty,
+.specialNumbers:empty,
+.specialPanel .insightStats:empty,
+.specialPanel .cryptoOverview:empty {
+  display: none;
+}
+.specialBalances > .cardBalance + .cardBalance,
+.returnBox + .returnBox {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.cardBalance:not(.specialSummary) strong {
+  font-size: var(--amount-row);
+}
+.specialNumbers {
+  display: grid;
+  gap: 12px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.specialNumbers > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.specialNumbers strong,
+.specialNumbers small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.specialNumbers strong,
+.specialWall .cryptoMetrics strong {
+  font-size: var(--amount-stat);
+  margin: 3px 0 0;
+  line-height: 1.35;
+  text-align: left;
+}
+.specialNumbers small {
+  line-height: 1.55;
+}
+.sectionGoals {
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.sectionGoals .quietAction {
+  justify-self: end;
+  align-self: center;
+}
+.sectionGoals .stageBox,
+.sectionGoals .insightStats {
+  margin: 0;
+}
+.specialProgress {
+  gap: 14px;
+}
+.specialProgress .meter {
+  height: 6px;
+  min-width: 50px;
+  max-width: 100%;
+}
+.specialProgress small {
+  white-space: nowrap;
+}
+.specialPanel .cardBudget,
+.specialPanel .extraMetrics {
+  margin: 0;
+}
+.budgetHead,
+.budgetArchive {
+  margin-bottom: 12px;
+}
+.budgetHead h3,
+.budgetArchive h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.budgetUsage {
+  margin-top: 13px;
+}
+.budgetArchive {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 18px;
+  gap: 5px;
+}
+.budgetArchive h3 {
+  margin-right: auto;
+}
+.specialPanel .budgetHistory {
+  border-top-color: var(--line);
+}
+
+.specialPanel .emptySpecialAction {
+  margin-inline: 0;
+  align-self: flex-start;
+}
+.extraMetrics > div {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.returnNumbers {
+  margin-top: 17px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.returnRate {
+  margin-top: 5px;
+}
+.balanceValue {
+  justify-content: flex-end;
+  max-width: 100%;
+}
+.returnAction {
+  margin-top: 7px;
+  gap: 6px;
+}
+.returnAction button {
+  margin-left: auto;
+}
+.returnHistory .pair {
+  flex-wrap: wrap;
+}
+.returnBox .amountUnit {
+  max-width: 100%;
+}
+.specialDetail .returnBox + .returnBox {
+  padding-top: 18px;
+}
+.specialPanel .cryptoActions {
+  gap: 6px;
+}
+.specialWall .cryptoMetrics {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.specialWall .cryptoMetrics > div {
+  display: block;
+  min-width: 0;
+  background: transparent;
+  padding: 0;
+  border: none;
+}
+.cryptoStart {
+  color: var(--sub);
+  font-size: 14px;
+}
+.specialWall .cryptoStart {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 14px 0 0;
+}
+.cryptoJournal .cryptoWarn.quietAction {
+  align-self: flex-start;
+}
+.specialEmpty {
+  text-align: center;
+  padding-block: 48px;
+}
+.specialEmpty svg {
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+@container (max-width: 430px) {
+  .specialNumbers {
+    gap: 10px;
+  }
+  .specialNumbers strong,
+  .specialWall .cryptoMetrics strong {
+    font-size: var(--type-body);
+  }
+  .specialNumbers small,
+  .specialProgress small {
+    font-size: 12px;
+  }
+  .specialTitle h2 {
+    font-size: 17px;
+  }
+  .specialTitle {
+    row-gap: 0;
+  }
+  .specialTitle small {
+    font-size: 12px;
+  }
+  .specialIdentity {
+    gap: 8px;
+  }
+  .specialPanel .sectionGoals .stageBox .pair {
+    flex-wrap: wrap;
+  }
+  .specialPanel .sectionGoals .insightStats {
+    grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  }
+  .specialWall .cryptoMetrics,
+  .specialNumbers {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
+  }
+  .specialDetail .returnNumbers:has(> :nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 16px;
+  }
+
+  .balanceValue {
+    flex: 1 1 auto;
+  }
+}
+@container (max-width: 315px) {
+  .specialNumbers,
+  .specialDetail .returnNumbers:has(> :nth-child(4)),
+  .specialWall .cryptoMetrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+  .specialNumbers > div,
+  .specialWall .cryptoMetrics > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .specialNumbers strong,
+  .specialWall .cryptoMetrics strong {
+    margin: 0;
+  }
+  .specialNumbers .returnRate {
+    flex: 1 0 100%;
+    margin-top: 0;
+    text-align: right;
+  }
+  .specialPanel .cryptoActions {
+    gap: 2px;
+  }
+  .specialPanel .cryptoActions .seg button {
+    padding-inline: 6px;
+  }
+  .specialPanel .cryptoActions .quietAction {
+    padding-inline: 3px;
+  }
+}
+.dialogBody:has(> .specialEditor) {
+  background: var(--panel-faint);
+  scroll-padding-block: 14px 98px;
+}
+.specialEditor {
+  gap: 14px;
+  container-type: inline-size;
+}
+.specialBlock {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 18px 20px;
+  background: var(--surface);
+}
+.specialBlock.stack.compact {
+  gap: 10px;
+}
+.specialBlock h3,
+.specialBlock .columnSettings summary {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.specialBlock small {
+  line-height: 1.56;
+  font-size: 13px;
+}
+.specialBasics,
+.specialToken {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 13px;
+  align-items: end;
+}
+.specialTypes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+}
+.specialTypes button {
+  white-space: normal;
+  grid-template-columns: minmax(0, 1fr);
+  display: grid;
+  align-content: start;
+  justify-content: stretch;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 13px 12px;
+  color: var(--sub);
+  background: var(--surface);
+}
+.specialTypes button > span {
+  gap: 7px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.specialTypes button svg {
+  flex: none;
+}
+.specialTypes button > span svg:last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+.specialTypes button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--panel-faint);
+}
+.specialTypes button[aria-pressed='true'],
+.specialTypes button[aria-pressed='true']:hover {
+  color: var(--accent-ink);
+  background: var(--tint);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.specialEditor .categoryChoices {
+  grid-template-columns: repeat(auto-fill, minmax(min(152px, 100%), 1fr));
+  gap: 8px;
+}
+.specialEditor .categoryChoices .check {
+  padding: 8px 12px;
+  min-height: 39px;
+  line-height: 1.45;
+  font-size: 14px;
+  cursor: pointer;
+}
+.specialEditor .coinChoices {
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+}
+.coinChoices small,
+.specialToken small {
+  display: block;
+}
+.specialToken {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  align-items: center;
+}
+.specialToken .link {
+  font-size: 13px;
+}
+.specialEditor .columnSettings summary {
+  margin: 0;
+  cursor: pointer;
+}
+.specialEditor .columnSettings summary small {
+  margin-left: 12px;
+  font-weight: 400;
+}
+.specialEditor .columnSettings[open] summary,
+.columnSettings .row {
+  margin-bottom: 12px;
+}
+.specialEditor .columnSettings summary small {
+  display: inline-block;
+}
+.specialTypes button:disabled {
+  opacity: 0.72;
+}
+.specialCustom {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 4px;
+}
+.specialFooter {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow:
+    0 -4px 16px #1327470a,
+    0 24px 0 var(--panel-faint);
+}
+.specialFooter .actions {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.specialFooter .note {
+  margin-bottom: 10px;
+}
+@container (max-width:840px) {
+  .specialTypes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width:570px) {
+  .specialBlock {
+    padding: 14px;
+  }
+  .specialBasics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .specialToken {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  .specialToken > button {
+    justify-self: end;
+  }
+  .specialTypes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .specialTypes button {
+    padding: 10px;
+    gap: 4px;
+  }
+  .specialTypes button:last-child {
+    grid-column: 1/-1;
+  }
+  .specialEditor .categoryChoices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .specialEditor .categoryChoices .check {
+    padding: 7px;
+    gap: 6px;
+  }
+  .specialFooter {
+    padding: 10px;
+  }
+  .specialFooter .actions {
+    gap: 8px;
+  }
+  .specialFooter .actions button {
+    font-size: 13px;
+    padding-inline: 9px;
+  }
+  .specialFooter .actions .link {
+    padding: 0;
+  }
+  .specialFooter .actions .link svg {
+    display: none;
+  }
+}
+@container (max-width:365px) {
+  .specialTypes button > span {
+    gap: 4px;
+    font-size: 13px;
+  }
+  .specialTypes button > span svg:last-child:not(:first-child) {
+    display: none;
+  }
+  .specialTypes button {
+    padding: 9px 7px;
+  }
+  .specialEditor .categoryChoices .check {
+    font-size: 13px;
+  }
+  .specialEditor .coinChoices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .specialEditor .columnSettings summary small {
+    font-size: 12px;
+  }
+  .specialFooter .actions {
+    gap: 5px;
+  }
+}
+@media (max-height: 450px) {
+  .specialFooter {
+    position: static;
+  }
+}

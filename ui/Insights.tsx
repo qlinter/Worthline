@@ -1,3 +1,5 @@
+import { cash, percentText, storedPercent, qty } from './amounts'
+import { FlatAction } from './FlatAction'
 import { useState } from 'react'
 import { IssueActions, ReportLookup } from './ReportLookup'
 import { missingField, fieldActions, hasAssetValue } from './reportSources'
@@ -13,8 +15,6 @@ import {
   Select,
   Tag,
   UnitAmount,
-  cash,
-  fmt,
   fx,
   useBook,
   useTask,
@@ -69,7 +69,7 @@ export function CashSummary() {
           {metric(
             '非流动资产占比',
             '非流动资产',
-            v.lines.some((p) => p.sign > 0 && Number(p.cny) > 0) ? fmt(ratio || 0, 1) + '%' : '—',
+            v.lines.some((p) => p.sign > 0 && Number(p.cny) > 0) ? percentText(ratio || 0) : '—',
             Number(ratio) > 0,
           )}
         </div>
@@ -143,10 +143,7 @@ function Valuation({ settings }: { settings: () => void }) {
       title="净资产估值"
       action={
         <div className="row wrap valuationModes" data-source={snap ? 'report' : mode}>
-          <button className="link" onClick={settings}>
-            <SlidersHorizontal size={16} />
-            汇率与提醒设置
-          </button>
+          <FlatAction icon={SlidersHorizontal} label="汇率与提醒设置" onClick={settings} />
           <Select
             name="估值方式"
             values={{
@@ -198,7 +195,7 @@ function Valuation({ settings }: { settings: () => void }) {
             </div>
             <div>
               <small>固定减实时</small>
-              <strong>{cash(configured ? fixed.diff : null, 2, true)}</strong>
+              <strong>{cash(configured ? fixed.diff : null, true)}</strong>
             </div>
           </>
         )}
@@ -213,7 +210,7 @@ function Valuation({ settings }: { settings: () => void }) {
           {configured
             ? '固定汇率 · ' +
               Object.entries(prefs.fx)
-                .map(([k, v]) => k + ' ' + v)
+                .map(([k, v]) => k + ' ' + qty(v, 2))
                 .join(' · ') +
               (fixed.missing.length ? ' · 缺价 ' + fixed.missing.join('、') : '')
             : '请先设置对照汇率'}
@@ -246,23 +243,17 @@ function Distribution({ digital = false }: { digital?: boolean }) {
         <div className="insightStats">
           <div>
             <small>最大机构 · {top[0].name}</small>
-            <strong>{fmt(top[0].percent, 1)}%</strong>
+            <strong>{percentText(top[0].percent)}</strong>
           </div>
           <div>
             <small>前 {top.length} 家已填机构合计</small>
-            <strong>
-              {fmt(
-                top.reduce((n, r) => n + Number(r.percent), 0),
-                1,
-              )}
-              %
-            </strong>
+            <strong>{percentText(top.reduce((n, r) => n + Number(r.percent), 0))}</strong>
           </div>
         </div>
       )}
       {dim === '机构' && flagged.length > 0 && (
         <Note warn>
-          {flagged.map((x) => x.name).join('、')} 达到 {prefs.limit}% 的集中度提醒线。
+          {flagged.map((x) => x.name).join('、')} 达到 {storedPercent(prefs.limit)} 的集中度提醒线。
         </Note>
       )}
 
@@ -285,7 +276,7 @@ function Distribution({ digital = false }: { digital?: boolean }) {
                   {r.missing === r.ids.length ? '待补行情' : cash(r.amount)}{' '}
                   {!!r.missing && ' · ' + r.missing + ' 项缺价'}
                 </span>
-                <b>{r.missing === r.ids.length ? '—' : fmt(r.percent, 1) + '%'}</b>
+                <b>{r.missing === r.ids.length ? '—' : percentText(r.percent)}</b>
               </div>
               <div className="progressBar">
                 <i style={{ width: r.percent + '%' }} />
@@ -341,7 +332,7 @@ function Checks({ source }: { source?: string }) {
       {!rows.length && <p className="positive">未发现异常</p>}
       {rows
         .filter((x) => selected === '全部' || x.kind === selected)
-        .slice(0, selected === '全部' && !all ? 5 : undefined)
+        .slice(0, selected === '全部' && !all ? 3 : undefined)
         .map((r, i) => (
           <div key={i} className="row wrap auditRow">
             <Tag kind="warn">{r.kind}</Tag>
@@ -352,7 +343,7 @@ function Checks({ source }: { source?: string }) {
             <IssueActions id={r.id} quotes={r.quotes} focus={r.focus} />
           </div>
         ))}
-      {selected === '全部' && rows.length > 5 && (
+      {selected === '全部' && rows.length > 3 && (
         <button className="link" onClick={() => expand(!all)}>
           {all ? '收起检查结果' : '查看全部 ' + rows.length + ' 项'}
         </button>

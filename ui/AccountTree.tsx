@@ -1,9 +1,9 @@
+import { cash, sumValues } from './amounts'
 import { useState } from 'react'
 import { ChevronRight, ChevronDown, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
 import type { AccountFocus, ChangeDetail, Line } from './types'
-import { MoveButtons, cash, previousMonthEnd, monthEnd, UnitAmount, useBook, tone, Note } from './shared'
+import { MoveButtons, previousMonthEnd, monthEnd, UnitAmount, useBook, tone, Note } from './shared'
 import { useResource } from './useResource'
-import { sumValues } from './amounts'
 
 type Year = { on: string; rows: Record<string, ChangeDetail> }
 
@@ -32,7 +32,7 @@ function Reference({
               ? '无记录'
               : item.delta === null
                 ? '缺价'
-                : '变化 ' + cash(item.delta, 2, true)}
+                : '变化 ' + cash(item.delta, true)}
         {known && item.delayed && <em> · 延迟</em>}
       </small>
     </div>

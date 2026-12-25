@@ -1,12 +1,4 @@
 /* Consistent rhythm across native controls, tables and account editors. */
-input,
-select,
-textarea,
-button,
-time,
-.num {
-  font-variant-numeric: tabular-nums lining-nums;
-}
 .formGrid > .field {
   min-width: 0;
   align-self: start;
@@ -27,8 +19,10 @@ time,
   overflow-wrap: anywhere;
   text-align: left;
 }
-.accountTable :is(th, td).status {
-  text-align: center;
+.accountTable td.date .tag {
+  margin: 4px auto 0;
+  display: flex;
+  width: fit-content;
 }
 .correction {
   background: var(--warning-bg);
@@ -66,7 +60,7 @@ time,
   color: var(--muted);
 }
 .accountEditor .currentBalance b {
-  font-size: 16px;
+  font-size: var(--amount-row);
 }
 .accountEditor > .actions {
   position: sticky;
@@ -113,9 +107,6 @@ time,
   }
   .accountTable td:nth-child(2) {
     width: 12%;
-  }
-  .accountTable .status {
-    width: 96px;
   }
   .accountTable .date {
     width: 114px;

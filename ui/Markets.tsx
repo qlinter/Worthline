@@ -1,3 +1,5 @@
+import { qty, unitPrice } from './amounts'
+import { FlatAction } from './FlatAction'
 import { useState, useEffect } from 'react'
 import { SourceItem } from './ReportLookup'
 import { Module, PageLayout } from './PageLayout'
@@ -10,8 +12,6 @@ import {
   Dialog,
   Actions,
   useBook,
-  qty,
-  fmt,
   quoted,
   time,
   Tag,
@@ -97,7 +97,7 @@ function Table({ symbols, prices, on }: { symbols: string[]; prices?: Record<str
                 </td>
                 <td className="num">
                   <span className="amountUnit" title={q?.price}>
-                    <b>{q ? (+q.price < 0.000001 ? qty(q.price) : fmt(q.price, 6)) : '—'}</b>
+                    <b>{unitPrice(q?.price)}</b>
                     <span className="unitCode">{coin ? 'USD' : 'CNY'}</span>
                   </span>
                 </td>
@@ -116,15 +116,15 @@ function Table({ symbols, prices, on }: { symbols: string[]; prices?: Record<str
                   <MarketLabel q={q} />
                 </td>
                 <td className="actionCell">
-                  <button
-                    className="link"
+                  <FlatAction
+                    icon={Edit3}
+                    label={q?.kind === 'manual' ? '管理' : '手填'}
+                    title={(q?.kind === 'manual' ? '管理' : '手填') + ' ' + s + ' 报价'}
                     onClick={(e) => {
                       e.stopPropagation()
                       open({ type: 'price', symbol: s, date: on, quote: q })
                     }}
-                  >
-                    {q?.kind === 'manual' ? '管理' : '手填'}
-                  </button>
+                  />
                 </td>
               </tr>
               {expand === s && (
@@ -134,15 +134,15 @@ function Table({ symbols, prices, on }: { symbols: string[]; prices?: Record<str
                       {q ? (
                         <>
                           <span>
-                            {!coin && qty(q.price) + ' CNY · '}
+                            {!coin && qty(q.price, 2) + ' CNY · '}
                             {q.path}
                           </span>
                           <span>接收于 {time(q.received)}</span>
                           {q.until && <span>有效至 {q.until}</span>}
                           {coin && (
                             <span>
-                              {qty(q.price)} USD × {src.USD?.price || '缺汇率'}{' '}
-                              {src.USD ? '≈ ' + qty(+(+q.price * +src.USD.price).toFixed(8)) + ' CNY' : ''}
+                              {qty(q.price, 2)} USD × {src.USD ? qty(src.USD.price, 2) : '缺汇率'}{' '}
+                              {src.USD ? '≈ ' + qty(+(+q.price * +src.USD.price).toFixed(8), 2) + ' CNY' : ''}
                             </span>
                           )}
                         </>

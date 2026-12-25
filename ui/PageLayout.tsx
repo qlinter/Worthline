@@ -213,8 +213,7 @@ export function PageLayout({
               )
             }}
           >
-            <PanelsTopLeft size={16} />
-            <span>布局</span>
+            <PanelsTopLeft size={17} aria-hidden />
           </button>,
           anchor,
         )}

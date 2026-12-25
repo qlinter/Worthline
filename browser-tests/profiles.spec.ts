@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { btn, click, openPage, request } from './navigation'
+import { clickSetting, openSettings, btn, click, openPage, request } from './navigation'
 
 test.use({ baseURL: 'http://127.0.0.1:18766' })
 
@@ -42,6 +42,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await click(page, '保存布局')
   await expect(page.locator('.moduleBox').first()).toHaveAttribute('data-module', 'accounts')
   const picker = page.getByRole('combobox', { name: '配色', exact: true })
+  await openSettings(page)
   await picker.selectOption('dark')
   await request(page, 'mutate/position', {
     rev: 0,
@@ -55,7 +56,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(page.locator('.bigNet')).toContainText('1,234.56')
   await openPage(page, '数据管理')
   const storage = page.locator('.storagePanel')
-  await click(page, '管理账本')
+  await clickSetting(page, '管理账本')
   await click(page, '新增账本')
   await page.getByLabel('账本名称').fill('甲的专项储蓄')
   await click(page, '保存账本')
@@ -167,7 +168,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(page.locator('.importRows tbody tr')).toHaveCount(1)
   await expect(page.locator('.importRows thead')).not.toContainText(/划拨|教育基金/)
   await click(page, '关闭')
-  await click(page, '管理账本')
+  await clickSetting(page, '管理账本')
   await page.getByRole('dialog').screenshot({ path: 'tmp/screens/book-new.png', animations: 'disabled' })
   await click(page, '新增账本')
   await page.getByLabel('启用教育基金划拨').check()
@@ -177,6 +178,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await click(page, '关闭')
   await openPage(page, '总览')
   await expect(page.locator('.profileSwitch')).toHaveAttribute('title', second + ' · 切换用户')
+  await openSettings(page)
   await expect(picker).toHaveValue('system')
   await expect(page.getByLabel('切换账本')).not.toContainText('甲的专项储蓄')
   for (const width of [981, 1100, 1440]) {
@@ -185,16 +187,16 @@ test('separate logins, shared browser tabs, private exports and restore as a new
       const size = (selector: string) => parseFloat(getComputedStyle(el.querySelector(selector)!).fontSize)
       return {
         nav: size('nav button span'),
-        tools: ['.sideHelp span', '.themePicker span', '.profileSwitch span', '.sessionControl span'].map(
-          size,
-        ),
+        tools: ['.settingsList button span', '.themePicker span'].map(size),
+        session: ['.profileSwitch span', '.sessionControl span'].map(size),
         version: size('.sideVersion'),
       }
     })
     expect(new Set(sizes.tools).size).toBe(1)
     expect(sizes.tools[0]).toBeLessThan(sizes.nav)
-    expect(sizes.version).toBeLessThan(sizes.tools[0])
-    await expect(page.locator('.bookDock').getByRole('button', { name: '管理账本' })).toBeVisible()
+    expect(new Set(sizes.session).size).toBe(1)
+    expect(sizes.version).toBeLessThan(sizes.session[0])
+    await expect(page.locator('.settingsList').getByRole('button', { name: '管理账本' })).toBeVisible()
     expect(await page.locator('.side').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
   }
   await page.locator('.side').screenshot({ path: 'tmp/screens/side-user.png' })
@@ -254,6 +256,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(page.locator('.bigNet')).toContainText('1,234.56')
   await click(page, '切换用户')
   await login(page, first)
+  await openSettings(page)
   await expect(picker).toHaveValue('dark')
   await openPage(page, '数据管理')
   await expect(storage).toContainText(firstTag)

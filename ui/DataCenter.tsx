@@ -1,3 +1,4 @@
+import { cash } from './amounts'
 import { useState } from 'react'
 import { Download, ChevronRight } from 'lucide-react'
 import { BackupReminder } from './BackupReminder'
@@ -12,7 +13,6 @@ import {
   LoginName,
   Select,
   time,
-  cash,
   reportBookName,
   useTask,
 } from './shared'
@@ -39,14 +39,14 @@ export function DataCenter() {
           <ChevronRight />
         </button>
       </Module>
-      <Module id="storage" label="数据存储与安全">
-        <StoragePanel />
-      </Module>
       {!state.demo && (
-        <Module id="backup" label="备份提醒">
+        <Module id="backup" label="备份与恢复">
           <BackupReminder />
         </Module>
       )}
+      <Module id="storage" label="数据存储与安全">
+        <StoragePanel />
+      </Module>
       <Module id="evidence" label="历史凭证">
         <EvidenceArchive />
       </Module>
@@ -131,10 +131,48 @@ export function Backup() {
               await download('backup', { password: passwordForCopy })
             }
             open(null)
-            msg(mode !== 'download' ? '备份已保存，请验证文件' : '已生成加密备份，请确认下载完成后验证该文件')
+            msg(
+              mode === 'download'
+                ? '请确认下载完成，再验证下载的文件'
+                : '备份已保存，可在「验证或恢复备份」检查文件',
+            )
             await reload()
           })}
         >
+          <Field label="保存位置">
+            <Select
+              disabled={task.pending}
+              values={{ folder: '备份文件夹（默认）', local: '另选文件夹（仅本次）', download: '浏览器下载' }}
+              value={mode}
+              onChange={selectMode}
+            />
+          </Field>
+          {mode === 'folder' && <small className="storagePath">{folder}</small>}
+          {local && (
+            <div className="stack compact">
+              <input
+                aria-label="备份目标文件夹"
+                placeholder="已有文件夹的完整路径"
+                required
+                value={destination}
+                disabled={task.pending}
+                onChange={(e) => saveTo(e.target.value)}
+              />
+              <div className="spaced wrap">
+                <button type="button" className="link" disabled={task.pending} onClick={() => browse(true)}>
+                  选择文件夹
+                </button>
+                <button
+                  type="button"
+                  className="link"
+                  disabled={task.pending || destination === folder}
+                  onClick={() => saveTo(folder)}
+                >
+                  恢复默认路径
+                </button>
+              </div>
+            </div>
+          )}
           <label className="check">
             <input
               type="checkbox"
@@ -172,41 +210,7 @@ export function Backup() {
               </Field>
             </>
           ) : (
-            <Note>此副本使用当前登录密码。</Note>
-          )}
-          <Field label="保存位置">
-            <Select
-              disabled={task.pending}
-              values={{ folder: '备份文件夹', download: '浏览器下载', local: '指定文件夹' }}
-              value={mode}
-              onChange={selectMode}
-            />
-          </Field>
-          {mode === 'folder' && <small className="storagePath">{folder}</small>}
-          {local && (
-            <div className="stack compact">
-              <input
-                aria-label="备份目标文件夹"
-                placeholder="已有文件夹的完整路径"
-                required
-                value={destination}
-                disabled={task.pending}
-                onChange={(e) => saveTo(e.target.value)}
-              />
-              <div className="spaced wrap">
-                <button type="button" className="link" disabled={task.pending} onClick={() => browse(true)}>
-                  选择文件夹
-                </button>
-                <button
-                  type="button"
-                  className="link"
-                  disabled={task.pending || destination === folder}
-                  onClick={() => saveTo(folder)}
-                >
-                  使用自动备份位置
-                </button>
-              </div>
-            </div>
+            <small>默认使用当前登录密码。验证或恢复时请用备份时的密码。</small>
           )}
           {task.alert}
           <Actions
@@ -273,7 +277,11 @@ export function Restore({
   return (
     <Dialog
       title={create ? '从备份恢复' : '验证或恢复备份'}
-      desc={create ? '恢复到新用户，保留已有用户的数据。' : '只能恢复当前用户的备份。仅验证不会替换主数据。'}
+      desc={
+        create
+          ? '验证后可恢复到新用户，已有用户不受影响。'
+          : '先验证文件，当前账本不会改变。验证通过后可选择恢复。'
+      }
       close={() => {
         if (!task.pending) close()
       }}
@@ -306,48 +314,60 @@ export function Restore({
           }
         })}
       >
-        <Field label="加密备份文件">
-          <input
-            type="file"
-            required
-            accept=".wlb,.wlv"
-            disabled={task.pending}
-            onChange={(e) => {
-              f(e.target.files?.[0])
-              setUsername(current || '')
-              p('')
-              reset()
-            }}
-          />
-        </Field>
-        <LoginName
-          backup
-          label="备份用户名"
-          value={username}
-          onChange={(value) => {
-            setUsername(value)
-            reset()
-          }}
-          disabled={task.pending || !create}
-        />
-        <Field label="备份密码">
-          <input
-            required
-            disabled={task.pending}
-            type="password"
-            value={password}
-            autoComplete="off"
-            onChange={(e) => {
-              p(e.target.value)
-              reset()
-            }}
-          />
-        </Field>
+        {result ? (
+          <div className="checkSummary">
+            <b>{file?.name}</b>
+            <br />
+            <small className="storagePath">{username || '旧版备份'}</small>
+          </div>
+        ) : (
+          <>
+            <Field label="加密备份文件">
+              <input
+                type="file"
+                required
+                accept=".wlb,.wlv"
+                disabled={task.pending}
+                onChange={(e) => {
+                  f(e.target.files?.[0])
+                  setUsername(current || '')
+                  p('')
+                  reset()
+                }}
+              />
+            </Field>
+            <LoginName
+              backup
+              label="备份用户名"
+              value={username}
+              onChange={(value) => {
+                setUsername(value)
+                reset()
+              }}
+              disabled={task.pending || !create}
+            />
+            <Field label="备份密码">
+              <input
+                required
+                disabled={task.pending}
+                type="password"
+                value={password}
+                autoComplete="off"
+                onChange={(e) => {
+                  p(e.target.value)
+                  reset()
+                }}
+              />
+            </Field>
+            <small>使用创建副本时的登录密码。若单独设置了备份密码，请输入该密码。</small>
+          </>
+        )}
         {result && (
           <>
             <Note>
               校验通过，含 {result.counts.position || 0} 个账户，{result.counts.change || 0} 笔重大资产变动，
               {result.counts.card_budget || 0} 条专项预算记录，
+              {!!result.counts.crypto_trade && `${result.counts.crypto_trade} 笔 Crypto 投资记录，`}
               {!!result.counts.event && `${result.counts.event} 笔旧版流水，`}
               {result.counts.snapshot || 0} 份报表，
               {!!result.counts.ai_report && `${result.counts.ai_report} 份 AI 分析报告，`}
@@ -362,14 +382,19 @@ export function Restore({
                     : '文件可读，未匹配当前账本的手动备份记录。'}
               </p>
             )}
-            {result.reports.map((r) => (
-              <div className="pair" key={r.id}>
-                <span>
-                  {r.on} · {reportBookName(r)} v{r.version}
-                </span>
-                <b>{cash(r.net)}</b>
-              </div>
-            ))}
+            {!!result.reports.length && (
+              <details>
+                <summary>查看备份中的报表摘要</summary>
+                {result.reports.map((r) => (
+                  <div className="pair" key={r.id}>
+                    <span>
+                      {r.on} · {reportBookName(r)} v{r.version}
+                    </span>
+                    <b>{cash(r.net)}</b>
+                  </div>
+                ))}
+              </details>
+            )}
             {restoring && (
               <>
                 {create ? (

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Archive, Clock3, Database, FolderOpen, LockKeyhole, UserRound } from 'lucide-react'
 import { api, errorText } from './api'
 import { Actions, Dialog, Field, Panel, Select, Tag, useBook, useTask } from './shared'
-import { backupLabel } from './BackupReminder'
 import type { State } from './types'
 
 type Storage = NonNullable<State['storage']>
@@ -231,22 +230,98 @@ function DirectoryDialog({
   )
 }
 
+function StorageLocation({ kind, storage, hint }: { kind: Target; storage: Storage; hint: string }) {
+  const [editing, edit] = useState(false)
+  const task = useTask()
+  const Icon = kind === 'backup' ? Archive : Database
+  return (
+    <>
+      <div className="storageRow">
+        <b>
+          <Icon size={17} />
+          {names[kind]}
+        </b>
+        <div className="storagePath">
+          {storage[kind]}
+          <small>{hint}</small>
+        </div>
+        <div className="row wrap">
+          {storage.canOpen && (
+            <button
+              className="link"
+              disabled={task.pending}
+              aria-label={'打开' + names[kind]}
+              onClick={() => task.run(() => api('storage/folder', { target: kind, action: 'open' }))}
+            >
+              打开
+            </button>
+          )}
+          <button
+            className="link"
+            disabled={task.pending}
+            aria-label={'更改' + names[kind]}
+            onClick={() => edit(true)}
+          >
+            更改
+          </button>
+        </div>
+      </div>
+      {task.alert}
+      {editing && <DirectoryDialog target={kind} storage={storage} close={() => edit(false)} />}
+    </>
+  )
+}
+
+export function BackupSettings({ storage, recent }: { storage: Storage; recent: string }) {
+  const { reload, msg } = useBook()
+  const task = useTask()
+  async function schedule(frequency: string) {
+    const { warning } = await api<{ warning: string }>('storage', { target: 'frequency', frequency })
+    await reload()
+    msg(warning || '自动备份频率已更新', !!warning)
+  }
+  return (
+    <div className="storageRows backupSettings">
+      <div className="storageRow frequencyRow">
+        <b>
+          <Clock3 size={17} />
+          自动备份
+        </b>
+        <div className="frequencyChoice">
+          <Select
+            name="自动备份频率"
+            disabled={task.pending}
+            value={storage.backupFrequency}
+            values={frequencies}
+            onChange={(value) => task.run(() => schedule(value))}
+          />
+          <small>
+            {storage.backupFrequency === 'off'
+              ? '仍保留重要操作备份'
+              : storage.backupFrequency === 'rolling'
+                ? '保存时更新当天副本 · 保留 30 份'
+                : storage.backupFrequency === 'save'
+                  ? '每次另存一份 · 保留 30 份'
+                  : '登录期间生效 · 保留 30 份'}
+          </small>
+        </div>
+      </div>
+      <StorageLocation kind="backup" storage={storage} hint={recent} />
+      {task.alert}
+    </div>
+  )
+}
+
 export function StoragePanel() {
   const { state, open, msg, reload, lockUser } = useBook()
-  const [edit, target] = useState<Target>()
   const task = useTask()
-  const { storage, backups } = state
+  const { storage } = state
   if (!storage)
     return (
       <Panel title="数据存储与安全" action={<Tag>内存演示</Tag>}>
         <small>演示模式下不保存数据或设置。</small>
       </Panel>
     )
-  async function schedule(frequency: string) {
-    const { warning } = await api<{ warning: string }>('storage', { target: 'frequency', frequency })
-    await reload()
-    msg(warning || '自动备份频率已更新', !!warning)
-  }
   async function idle(minutes: string) {
     await api('storage', { target: 'idle', minutes: Number(minutes) })
     await reload()
@@ -274,71 +349,7 @@ export function StoragePanel() {
             切换用户
           </button>
         </div>
-        {(['ledger', 'backup'] as const).map((kind) => {
-          const Icon = kind === 'backup' ? Archive : Database
-          return (
-            <div className="storageRow" key={kind}>
-              <b>
-                <Icon size={17} />
-                {names[kind]}
-              </b>
-              <div className="storagePath">
-                {storage[kind]}
-                <small>
-                  {kind === 'backup'
-                    ? backups.length
-                      ? '最近备份 · ' + backupLabel(backups[0])
-                      : '暂无本机备份'
-                    : '已加密 · ' + storage.filename}
-                </small>
-              </div>
-              <div className="row wrap">
-                {storage.canOpen && (
-                  <button
-                    className="link"
-                    disabled={task.pending}
-                    aria-label={'打开' + names[kind]}
-                    onClick={() => task.run(() => api('storage/folder', { target: kind, action: 'open' }))}
-                  >
-                    打开
-                  </button>
-                )}
-                <button
-                  className="link"
-                  disabled={task.pending}
-                  aria-label={'更改' + names[kind]}
-                  onClick={() => target(kind)}
-                >
-                  更改
-                </button>
-              </div>
-            </div>
-          )
-        })}
-        <div className="storageRow frequencyRow">
-          <b>
-            <Clock3 size={17} />
-            自动备份
-          </b>
-          <div className="frequencyChoice">
-            <Select
-              name="自动备份频率"
-              disabled={task.pending}
-              value={storage.backupFrequency}
-              values={frequencies}
-              onChange={(value) => task.run(() => schedule(value))}
-            />
-            <small>
-              {storage.backupFrequency === 'off'
-                ? '仍保留重要操作备份'
-                : storage.backupFrequency === 'rolling'
-                  ? '保存时更新当天副本 · 保留 30 份'
-                  : storage.backupFrequency === 'save'
-                    ? '每次另存一份 · 保留 30 份'
-                    : '登录期间生效 · 保留 30 份'}
-            </small>
-          </div>
-        </div>
+        <StorageLocation kind="ledger" storage={storage} hint={'已加密 · ' + storage.filename} />
         <div className="storageRow">
           <b>
             <LockKeyhole size={17} />
@@ -359,7 +370,6 @@ export function StoragePanel() {
         </div>
       </div>
       {task.alert}
-      {edit && <DirectoryDialog target={edit} storage={storage} close={() => target(undefined)} />}
     </Panel>
   )
 }

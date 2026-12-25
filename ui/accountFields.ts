@@ -1,4 +1,5 @@
 import type { OptionMap, Position, State } from './types'
+import { isCoin } from './shared'
 
 // Stored purpose IDs stay stable when a user renames either a book or an option.
 export const allocationPurpose = '教育基金'
@@ -11,8 +12,14 @@ export function categoryKey(row: Pick<Position, 'category' | 'categoryKey'>) {
   return row.categoryKey || row.category
 }
 
-export function linkedSpecials(state: State, key: string) {
-  return state.specialLinks.filter((section) => section.categories.includes(key))
+export function linkedSpecials(state: State, key: string, holding?: { id?: string; unit: string }) {
+  return state.specialLinks.filter((section) =>
+    section.kind === 'crypto'
+      ? holding &&
+        isCoin(holding.unit) &&
+        (section.reconcile === 'all' || section.accounts?.includes(holding.id || ''))
+      : section.categories.includes(key),
+  )
 }
 
 export function optionLabels(options: OptionMap, allow?: (base: string) => boolean) {

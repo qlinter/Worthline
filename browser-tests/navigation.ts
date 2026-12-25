@@ -54,20 +54,41 @@ export async function openDemo(page: Page) {
   await expect(page.locator('.bigNet')).toBeVisible()
 }
 
+async function revealSidebar(page: Page) {
+  await expect(page.locator('.shell')).toBeVisible()
+  const drawer = btn(page, '展开导航')
+  if ((await drawer.isVisible()) && (await drawer.getAttribute('aria-expanded')) === 'false')
+    await drawer.click()
+}
+
+export async function openSettings(page: Page) {
+  await revealSidebar(page)
+  const toggle = btn(page, '设置')
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  await expect(page.locator('#settingsList')).toBeVisible()
+}
+
+export async function clickSetting(page: Page, label: string) {
+  await openSettings(page)
+  await page.locator('#settingsList').getByRole('button', { name: label, exact: true }).click()
+}
+
 export async function openPage(page: Page, label: string) {
   const parent = sections.find((s) => s.tabs?.some((key) => pageTitles[key] === label))
   const heading = parent?.label ?? label
-  const drawer = page.getByRole('button', { name: '展开导航', exact: true })
   const tabs = page.getByRole('navigation', { name: heading, exact: true })
   if (!parent || !(await tabs.isVisible()) || (await page.locator('.shell.expanded').count())) {
-    if ((await drawer.isVisible()) && !(await page.locator('.shell.expanded').count())) await drawer.click()
-    await page
-      .getByRole('navigation', { name: '主导航' })
-      .getByRole('button', { name: heading, exact: true })
-      .click()
+    if (parent?.page === 'data') await clickSetting(page, heading)
+    else {
+      await revealSidebar(page)
+      await page
+        .getByRole('navigation', { name: '主导航' })
+        .getByRole('button', { name: heading, exact: true })
+        .click()
+    }
   }
   await expect(page.locator('.pageTitle h1')).toHaveText(heading)
-  await expect(page.locator('.side nav [aria-current]')).toHaveAttribute('aria-label', heading)
+  await expect(page.locator('.side nav [aria-current=page]')).toHaveAttribute('aria-label', heading)
   if (parent?.tabs) {
     await expect(tabs.getByRole('button')).toHaveText(parent.tabs.map((key) => pageTitles[key]))
     const button = tabs.getByRole('button', { name: label, exact: true })

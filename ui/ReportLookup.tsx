@@ -1,7 +1,9 @@
+import { cash, percentText } from './amounts'
+import { FlatAction } from './FlatAction'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AccountFocus } from './types'
-import { ChevronDown, ListFilter, X } from 'lucide-react'
-import { cash, fmt, signedCash, useBook, usePagination } from './shared'
+import { ChevronDown, ListFilter, X, Pencil } from 'lucide-react'
+import { signedCash, useBook, usePagination } from './shared'
 import { fieldActions, matchesSource, reportSources, type Source, type SourceRow } from './reportSources'
 
 export function IssueActions({
@@ -21,11 +23,14 @@ export function IssueActions({
       {transit ? (
         <small>在途</small>
       ) : (
-        (!quotes?.length || focus) && (
+        (!quotes?.length || focus) &&
+        (focus ? (
           <button className="link" onClick={() => open({ type: 'position', id, focus })}>
-            {focus ? fieldActions[focus] : '核对账户'}
+            {fieldActions[focus]}
           </button>
-        )
+        ) : (
+          <FlatAction icon={Pencil} label="核对账户" onClick={() => open({ type: 'position', id })} />
+        ))
       )}
       {quotes?.map((symbol) => (
         <button
@@ -69,7 +74,7 @@ export function SourceItem({ row, showAmount }: { row: SourceRow; showAmount: bo
   } else if ('income' in item) {
     name = item.name
     context = state.bookNames[item.book || 'main'] + ' · ' + (item.income ? '收入计划' : '支出计划')
-    amount = cash(row.amount ?? (item.income ? '' : '-') + item.amount, 2, true)
+    amount = cash(row.amount ?? (item.income ? '' : '-') + item.amount, true)
     action = (
       <button className="link" onClick={() => open({ type: 'payment', plan: item })}>
         编辑计划
@@ -180,7 +185,7 @@ export function ReportLookup({
                 aria-expanded={g.label === selected}
                 onClick={() => select(g.label === selected ? '' : g.label)}
               >
-                {g.label} · {g.rows.length} 项{g.percent && ' · ' + fmt(g.percent) + '%'}
+                {g.label} · {g.rows.length} 项{g.percent && ' · ' + percentText(g.percent)}
                 <ChevronDown size={14} aria-hidden />
               </button>
             ))}
@@ -218,7 +223,9 @@ export function ReportLookup({
                     !!active?.rows.length &&
                     active.total !== undefined &&
                     ' · 合计 ' + cash(active.total)}
-                  {active?.percent && !shortcuts.includes(active) && ' · 占资产 ' + fmt(active.percent) + '%'}
+                  {active?.percent &&
+                    !shortcuts.includes(active) &&
+                    ' · 占资产 ' + percentText(active.percent)}
                 </span>
                 <button className="icon" aria-label="收起明细" onClick={() => select('')}>
                   <X size={15} />

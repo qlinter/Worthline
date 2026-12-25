@@ -4,23 +4,17 @@ import { watchLauncher } from './launcher'
 import {
   PanelLeftClose,
   PanelLeftOpen,
-  BookOpen,
   Check,
   CalendarDays,
-  ChevronsUpDown,
-  SlidersHorizontal,
   CircleAlert,
   Eye,
   EyeOff,
-  LockKeyhole,
   Menu,
   RefreshCw,
-  ShieldCheck,
-  UserRound,
 } from 'lucide-react'
 import { api, ApiError, remember, sessionToken, errorText } from './api'
 import type { Status, Auth, State, Scope, Modal, Ctx, Market } from './types'
-import { Brand, Context, Select, marketSymbols, Loading, monthEnd } from './shared'
+import { Brand, Context, marketSymbols, Loading, monthEnd } from './shared'
 import { analysisPages, type Page } from './pages'
 import { nav, PageHeader } from './Navigation'
 import { AppDialogs } from './AppDialogs'
@@ -32,8 +26,8 @@ import { Special } from './SpecialAssets'
 import { ActivityPage } from './Activity'
 import { AIAnalysis } from './AIAnalysis'
 import { History } from './Review'
-import { ThemePicker, useProfileTheme } from './Theme'
-import { Help } from './Help'
+import { SidePanel } from './SidePanel'
+import { useProfileTheme } from './Theme'
 import { MonthlyChecklist } from './MonthlyChecklist'
 import { Markets } from './Markets'
 import { DataCenter } from './DataCenter'
@@ -314,7 +308,21 @@ function App() {
     } catch (e) {
       // A write can race the next poll. Refresh the open editor without
       // retrying the rejected request or discarding any user input.
-      if (e instanceof ApiError && e.status === 409 && ['position', 'balance', 'plan'].includes(cmd)) {
+      if (
+        e instanceof ApiError &&
+        e.status === 409 &&
+        [
+          'position',
+          'balance',
+          'correct_balance',
+          'delete_balance',
+          'plan',
+          'special',
+          'crypto_trade',
+          'crypto_delete',
+          'crypto_import',
+        ].includes(cmd)
+      ) {
         await reload()
       }
       throw e
@@ -363,9 +371,6 @@ function App() {
   const section = nav.find((entry) => entry.page === page || entry.tabs?.includes(page))!
   const { scopes, specialLinks } = state
   const selectedSpecial = specialLinks.some((s) => s.id === specialId) ? specialId : ''
-  const needsMonthEnd =
-    state.today === monthEnd(state.today) &&
-    !state.reports.some((r) => r.kind === 'month' && r.on === state.today)
   function navigate(target: Page) {
     if (page === target) {
       if (target === 'special') filterSpecial('')
@@ -379,87 +384,19 @@ function App() {
     (q) => !q.stale && q.kind !== 'import' && q.kind !== 'manual',
   ).length
   const preview = state.demo && Object.values(view.prices).some((q) => q.kind === 'demo')
-  const lockLabel = status?.launcher ? '锁定或退出程序' : state.demo ? '退出演示' : '锁定账本'
   return (
     <Context.Provider value={ctx}>
       <div className={'shell' + (navOpen ? ' expanded' : '') + (collapsed ? ' collapsed' : '')}>
-        {navOpen && <button className="shade" aria-label="关闭导航" onClick={closeDrawer} />}
+        {navOpen && <div className="shade" aria-hidden="true" onClick={closeDrawer} />}
         <aside className="side" ref={sidebar} id="navigation">
-          <Brand />
-          <div className="bookDock">
-            <div className="switcher" title={'切换账本 · ' + scopes[scope]}>
-              <span className="bookIcon">
-                <BookOpen size={17} />
-              </span>
-              <div>
-                <small>{state.demo ? '演示账本' : scope === 'family' ? '合并视图' : '当前账本'}</small>
-                <strong>{scopes[scope]}</strong>
-              </div>
-              <ChevronsUpDown size={16} />
-              <Select value={scope} values={scopes} onChange={changeScope} name="切换账本" />
-            </div>
-            <button
-              className="manageBooks"
-              title="管理账本"
-              aria-label="管理账本"
-              onClick={() => open({ type: 'books' })}
-            >
-              <SlidersHorizontal size={17} />
-              <span>管理账本</span>
-            </button>
-          </div>
-          <nav aria-label="主导航">
-            {nav.map((entry) => (
-              <button
-                key={entry.page}
-                title={entry.label}
-                aria-label={entry.label}
-                aria-current={entry === section ? 'page' : undefined}
-                className={entry === section ? 'active' : ''}
-                onClick={() =>
-                  navigate(entry.page === 'checklist' && !needsMonthEnd ? 'insights' : entry.page)
-                }
-              >
-                <entry.icon size={19} />
-                <span>{entry.label}</span>
-              </button>
-            ))}
-          </nav>
-          <div className="sideAppearance">
-            <Help page={page} sidebar />
-            <ThemePicker />
-          </div>
-          <div className="sideBottom">
-            {state.storage ? (
-              <button
-                className="profileSwitch"
-                aria-label="切换用户"
-                title={state.storage.username + ' · 切换用户'}
-                onClick={lockUser}
-                disabled={busy}
-              >
-                <UserRound size={16} />
-                <span>{state.storage.username}</span>
-                <ChevronsUpDown size={13} />
-              </button>
-            ) : (
-              <span className="demoProfile">演示账本</span>
-            )}
-            <button
-              className="icon sessionControl"
-              title={lockLabel}
-              aria-label={lockLabel}
-              onClick={() => open({ type: 'lock' })}
-            >
-              <LockKeyhole size={15} />
-              <span>{status?.launcher || state.demo ? '退出' : '锁定'}</span>
-            </button>
-          </div>
-          <small className="sideVersion">
-            <ShieldCheck size={12} />
-            {state.demo ? '退出即清空' : '本地加密'} ·{' '}
-            {status?.build ? '构建 ' + status.build : 'v' + state.version}
-          </small>
+          <SidePanel
+            page={page}
+            active={section.page}
+            navigate={navigate}
+            close={closeDrawer}
+            build={status?.build}
+            launcher={status?.launcher}
+          />
         </aside>
         <main className="main" inert={navOpen} data-page={page}>
           <header className="topline">
@@ -490,9 +427,9 @@ function App() {
                 <time dateTime={state.today}>{state.today}</time>
               </span>
               {state.demo && (
-                <button className="demoTag" onClick={() => open({ type: 'lock' })}>
-                  演示 · 退出
-                </button>
+                <span className="demoTag" title="退出即清空">
+                  演示
+                </span>
               )}
             </div>
             <div className="tools">
@@ -523,7 +460,6 @@ function App() {
                 </button>
               )}
               <span className="toolRule" aria-hidden />
-              <Help page={page} />
               <button
                 className="icon"
                 aria-label="隐藏财务信息"

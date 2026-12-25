@@ -14,8 +14,10 @@ export type BookNames = Record<string, string>
 export type SpecialLink = {
   id: string
   name: string
-  kind: 'summary' | 'goal' | 'budget' | 'returns'
+  kind: 'summary' | 'goal' | 'budget' | 'returns' | 'crypto'
   categories: string[]
+  reconcile?: 'all' | 'selected' | 'none'
+  accounts?: string[]
 }
 export type OptionMap = Record<string, { name: string; base: string }>
 export type AccountFocus =
@@ -340,7 +342,10 @@ export type State = {
   demo: boolean
   current: View
   positions: Position[]
-  positionBalances: Record<string, Pick<Line, 'base' | 'checked' | 'observation'> & { last: string }>
+  positionBalances: Record<
+    string,
+    Pick<Line, 'base' | 'checked' | 'observation'> & { last: string; historyRev: number }
+  >
   legacyEvents: Entry[]
   market: Market
   settings: { auto: boolean; goal: string }

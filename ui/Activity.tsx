@@ -1,6 +1,8 @@
+import { cash } from './amounts'
+import { FlatAction } from './FlatAction'
 import { useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
-import { ArrowDownRight, ArrowUpRight, ArrowLeftRight, Sigma } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, ArrowLeftRight, Sigma, Pencil, Ban } from 'lucide-react'
 import { useResource } from './useResource'
 import { defaultOwner } from './accountFields'
 import {
@@ -14,7 +16,6 @@ import {
   Select,
   Tabs,
   Tag,
-  cash,
   tone,
   useBook,
   useTask,
@@ -143,7 +144,7 @@ function Summary({ data }: { data: ChangeSummary }) {
             <Icon size={16} aria-hidden />
             {name}
           </div>
-          <b className={color}>{cash(value, 2, name === '增减差额')}</b>
+          <b className={color}>{cash(value, name === '增减差额')}</b>
         </div>
       ))}
     </div>
@@ -232,12 +233,18 @@ function ChangeList({ data }: { data: ChangeSummary }) {
                       <Tag>已作废</Tag>
                     ) : (
                       <div className="row">
-                        <button className="link" onClick={() => open({ type: 'event', entry: row })}>
-                          编辑
-                        </button>
-                        <button className="link dim" onClick={() => setVoiding(row)}>
-                          作废
-                        </button>
+                        <FlatAction
+                          icon={Pencil}
+                          label="编辑"
+                          title="编辑变动"
+                          onClick={() => open({ type: 'event', entry: row })}
+                        />
+                        <FlatAction
+                          icon={Ban}
+                          label="作废"
+                          title="作废变动"
+                          onClick={() => setVoiding(row)}
+                        />
                       </div>
                     )}
                   </td>

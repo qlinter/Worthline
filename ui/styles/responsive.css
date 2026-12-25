@@ -90,17 +90,39 @@
     gap: 5px;
   }
   .tableScroll.accountTable tbody tr {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) auto;
+    grid-template-areas: 'name category category' 'native converted converted' 'date date edit';
+    gap: 6px 8px;
+    padding-block: 12px;
   }
-  .accountTable tbody td:is(:nth-child(2), :nth-child(4)) {
-    grid-column: 2 / -1;
+  .tableScroll.accountTable tbody tr[data-same-amount] {
+    grid-template-areas: 'name category category' 'date converted edit';
+  }
+  .accountTable tbody tr td:first-child {
+    grid-area: name;
+  }
+  .accountTable tbody tr td:nth-child(2) {
+    grid-area: category;
+  }
+  .accountTable tbody tr td:nth-child(3) {
+    grid-area: native;
+  }
+  .tableScroll.accountTable tbody tr[data-same-amount] td:nth-child(3) {
+    display: none;
+  }
+  .accountTable tbody tr td:nth-child(4) {
+    grid-area: converted;
+  }
+  .accountTable tbody tr td.date {
+    grid-area: date;
   }
   .tableScroll.accountTable tbody tr td:last-child {
+    grid-area: edit;
     text-align: right;
   }
-  .accountTable tbody tr .link {
-    min-height: 32px;
-    padding-left: 4px;
+  .tableScroll.accountTable td.date .tag {
+    display: inline-flex;
+    margin: 0 0 0 6px;
   }
   .historyTable tbody tr td:last-child {
     display: none;
@@ -112,15 +134,9 @@
   .accountTable .tag + .tag {
     margin-top: 4px;
   }
-  .accountTable tbody td:nth-child(3),
-  .accountTable tbody td:nth-child(4) {
-    align-self: start;
-  }
-  .accountTable tbody td:nth-child(3)::before,
   .snapshotTable tbody td:nth-child(3)::before {
     content: '原币余额 / 数量';
   }
-  .accountTable tbody td:nth-child(4)::before,
   .snapshotTable tbody td:nth-child(4)::before {
     content: '折合人民币';
   }
@@ -155,7 +171,40 @@
     border-top: 1px solid var(--border);
   }
   .tableScroll .marketTable tr.click {
-    row-gap: 6px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(40px, auto);
+    grid-template-areas: 'symbol price action' 'source time status';
+    gap: 5px 8px;
+  }
+  .marketTable tr.click td:first-child {
+    grid-area: symbol;
+  }
+  .marketTable tr.click td.num {
+    grid-area: price;
+  }
+  .marketTable tr.click td:nth-child(3) {
+    grid-area: source;
+  }
+  .marketTable tr.click td.date {
+    grid-area: time;
+  }
+  .tableScroll .marketTable tr.click td.status {
+    grid-area: status;
+    text-align: right;
+  }
+  .marketTable tr.click td.actionCell {
+    grid-area: action;
+  }
+  .marketTable .row > div {
+    min-width: 0;
+  }
+  .marketTable .tag {
+    white-space: normal;
+    text-align: center;
+  }
+  @container (max-width:360px) {
+    .marketTable .symbol {
+      display: none;
+    }
   }
   .marketTable td:nth-child(3),
   .marketTable td:nth-child(4) {
@@ -203,7 +252,7 @@
     content: '复算';
   }
 }
-@container (max-width:875px) {
+@container totals (max-width:875px) {
   .metric {
     padding: 17px 13px;
     gap: 7px;
@@ -213,9 +262,6 @@
   }
   .cashMode svg {
     display: none;
-  }
-  .metric b {
-    font-size: 2.35cqw;
   }
   .metricLabel > svg,
   .metric .fullLabel,
@@ -227,6 +273,10 @@
   }
 }
 @media (max-width: 1199px) {
+  :root {
+    --amount-major: 20px;
+    --amount-stat: 16px;
+  }
   .shell {
     --rail: 196px;
     --gutter: 20px;
@@ -259,12 +309,6 @@
   }
   .quickPrices > div {
     padding-inline: 12px;
-  }
-  .quickPrices strong {
-    font-size: 17px;
-  }
-  .cashStrip strong {
-    font-size: 16px;
   }
 }
 @media (max-width: 980px) {
@@ -316,10 +360,6 @@
   .metricRow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .metric b,
-  .metricRow[data-length='long'] b {
-    font-size: clamp(17px, 4.7cqw, 24px);
-  }
   .metric:nth-child(odd):before {
     display: none;
   }
@@ -368,9 +408,6 @@
   }
   .periodGrid button {
     padding: 13px 12px;
-  }
-  .periodGrid strong {
-    font-size: 17px;
   }
   .periodGrid {
     gap: 8px;
@@ -471,9 +508,6 @@
     padding: 3px 5px;
     font-size: 11px;
   }
-  .metricRow[data-length='long'] b {
-    font-size: clamp(14px, 4.1cqw, 22px);
-  }
   .periodGrid {
     grid-template-columns: 1fr;
   }
@@ -525,9 +559,6 @@
   .changeHead span:last-child {
     padding-right: 5px;
   }
-  .quickPrices strong {
-    font-size: 16px;
-  }
   .quickPrices > div {
     padding-inline: 8px;
   }
@@ -572,7 +603,6 @@
   }
   .threeStats b {
     margin: 0;
-    font-size: 16px;
   }
   .dialogBody,
   .dialogHeader {
@@ -669,15 +699,6 @@
   }
   .topline .bookTitle {
     font-size: 12px;
-  }
-  .topline .tools .toolRule {
-    display: none;
-  }
-  .metric b {
-    font-size: 15px;
-  }
-  .metricRow[data-length='long'] b {
-    font-size: 13px;
   }
   .legend {
     font-size: 12px;

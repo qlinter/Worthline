@@ -1,3 +1,6 @@
+import { cash, qty, hasSubcent } from './amounts'
+import { Pencil, Ban, ArrowUpRight } from 'lucide-react'
+import { FlatAction } from './FlatAction'
 import { useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
 import { SourceItem } from './ReportLookup'
@@ -14,19 +17,14 @@ import {
   Panel,
   Empty,
   Note,
-  cash,
-  qty,
   useTask,
   tone,
+  balance,
 } from './shared'
 
 function planFields(plan: Plan) {
   const { name, amount, income, due, book = 'main' } = plan
   return { name, amount, income, due, book }
-}
-
-function legacyAmount(amount: string) {
-  return (amount.split('.')[1]?.length || 0) > 2
 }
 
 export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: boolean }) {
@@ -123,7 +121,7 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
                 {state.bookNames[form.book]} · {original.due}
               </small>
             </div>
-            <strong>{cash((original.income ? '' : '-') + original.amount, 2, true)}</strong>
+            <strong>{cash((original.income ? '' : '-') + original.amount, true)}</strong>
           </div>
           <Note>取消后将移出余额预测，实际余额不会变化。可在「其他收支计划」中恢复。</Note>
           {actions}
@@ -182,7 +180,7 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
             预计收入（不勾选为支出）
           </label>
         </div>
-        {original && legacyAmount(original.amount) && (
+        {original && hasSubcent(original.amount) && (
           <Note warn>原计划金额超过两位小数，预测沿用逐笔四舍五入。请核实并改为精确到分的金额。</Note>
         )}
         {(original?.done || original?.cancelled) && (
@@ -216,14 +214,13 @@ export function Plans() {
     const { id, done, cancelled } = plan
     return (
       <div className="planActions">
-        <button
-          className="link"
-          aria-label={'编辑计划 ' + plan.name}
+        <FlatAction
+          icon={Pencil}
+          label={'编辑计划 ' + plan.name}
+          title="编辑计划"
           disabled={task.pending}
           onClick={() => open({ type: 'payment', plan })}
-        >
-          编辑
-        </button>
+        />
         <button
           className="link"
           disabled={task.pending}
@@ -238,14 +235,13 @@ export function Plans() {
           {cancelled ? '恢复计划' : done ? '重新安排' : '标为完成'}
         </button>
         {!done && !cancelled && (
-          <button
-            className="link dangerText"
-            aria-label={'取消计划 ' + plan.name}
+          <FlatAction
+            icon={Ban}
+            label={'取消计划 ' + plan.name}
+            title="取消计划"
             disabled={task.pending}
             onClick={() => open({ type: 'payment', plan, cancel: true })}
-          >
-            取消
-          </button>
+          />
         )}
       </div>
     )
@@ -309,13 +305,13 @@ export function Plans() {
                       </small>
                     </div>
                     <div>
-                      <strong className={tone(r.cny)}>{cash(r.cny, 2, true)}</strong>
+                      <strong className={tone(r.cny)}>{cash(r.cny, true)}</strong>
                       {r.unit !== 'CNY' && (
                         <small>
-                          {qty(r.value)} {r.unit}
+                          {balance(r.value, r.unit)} {r.unit}
                         </small>
                       )}
-                      {r.planId && legacyAmount(r.value) && (
+                      {r.planId && hasSubcent(r.value) && (
                         <small>原填 {qty(r.value)} 元，预测四舍五入到分</small>
                       )}
                     </div>
@@ -331,12 +327,11 @@ export function Plans() {
                       {r.planId
                         ? planAction(plans.get(r.planId)!)
                         : r.position && (
-                            <button
-                              className="link"
+                            <FlatAction
+                              icon={ArrowUpRight}
+                              label="查看账户"
                               onClick={() => open({ type: 'detail', id: r.position! })}
-                            >
-                              查看账户
-                            </button>
+                            />
                           )}
                     </div>
                   </div>
@@ -365,7 +360,7 @@ export function Plans() {
                           {state.bookNames[r.book]} · {r.due} · {r.reasons.join(' · ')}
                         </small>
                       </div>
-                      <strong>{cash(plan.amount, 2, true)}</strong>
+                      <strong>{cash(plan.amount, true)}</strong>
                       {planAction(plan)}
                     </div>
                   )
@@ -393,8 +388,8 @@ export function Plans() {
                     </small>
                   </div>
                   <div>
-                    <strong>{cash((p.income ? '' : '-') + p.amount, 2, true)}</strong>
-                    {legacyAmount(p.amount) && <small>原填 {qty(p.amount)} 元</small>}
+                    <strong>{cash((p.income ? '' : '-') + p.amount, true)}</strong>
+                    {hasSubcent(p.amount) && <small>原填 {qty(p.amount)} 元</small>}
                   </div>
                   {planAction(p)}
                 </div>

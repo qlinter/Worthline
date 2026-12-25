@@ -1,3 +1,4 @@
+import { cash, qty } from './amounts'
 import { createContext, useContext, useEffect, useRef, useState, ReactNode, FormEvent } from 'react'
 import {
   ArrowRight,
@@ -59,42 +60,14 @@ export function monthEnd(month: string, monthsAgo = 0) {
   return new Date(Date.UTC(year, number - monthsAgo, 0)).toISOString().slice(0, 10)
 }
 export const previousMonthEnd = (day: string) => monthEnd(day, 1)
-const printers = new Map<number, Intl.NumberFormat>()
-export function fmt(n: string | number | undefined | null, digits = 2, sign = false) {
-  if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return '—'
-  let printer = printers.get(digits)
-  if (!printer) {
-    printer = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-    printers.set(digits, printer)
-  }
-  // Intl accepts decimal strings directly in the supported browsers. Keep cents beyond 2^53.
-  return (sign && Number(n) > 0 ? '+' : '') + printer.format(n as number)
-}
-export const cash = (n: number | string | null | undefined, digits = 2, sign = false) =>
-  n == null
-    ? '—'
-    : (Number(n) < 0 ? '−' : sign && Number(n) > 0 ? '+' : '') +
-      '¥' +
-      fmt(String(n).replace(/^[+-]/, ''), digits)
 // Apply the liability sign to the decimal string, including values beyond Number.MAX_SAFE_INTEGER.
 export function signedCash({ cny, sign }: Pick<Line, 'cny' | 'sign'>) {
   return cash(cny === null || sign > 0 ? cny : '-' + cny)
 }
 export const tone = (n: number | string) => (+n === 0 ? 'muted' : +n > 0 ? 'positive' : 'negative')
-export function qty(n: number | string | null | undefined) {
-  if (n == null) return '—'
-  const s = String(n),
-    [a, b] = s.split('.')
-  return a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (b ? '.' + b : '')
-}
 /** Preserve the full units entered while reserving a column for the currency code. */
-function balance(value: string | null | undefined, unit: string) {
-  const raw = qty(value)
-  return value == null || !unit || isCoin(unit)
-    ? raw
-    : raw.includes('.')
-      ? raw.padEnd(raw.indexOf('.') + 3, '0')
-      : raw + '.00'
+export function balance(value: string | null | undefined, unit: string) {
+  return qty(value, !unit || isCoin(unit) ? 0 : 2)
 }
 export function UnitAmount({ value, unit }: { value: string | null | undefined; unit: string }) {
   const display = balance(value, unit)
@@ -467,11 +440,18 @@ function Pages({
   return (
     <div className="pages">
       <span>共 {n} 项</span>
-      <button className="icon" disabled={!index} onClick={() => change(index - 1)} aria-label="上一页">
+      <button
+        type="button"
+        className="icon"
+        disabled={!index}
+        onClick={() => change(index - 1)}
+        aria-label="上一页"
+      >
         <ChevronLeft />
       </button>
       {index + 1} / {Math.ceil(n / size)}
       <button
+        type="button"
         className="icon"
         disabled={index + 1 >= Math.ceil(n / size)}
         onClick={() => change(index + 1)}

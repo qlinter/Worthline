@@ -1,3 +1,4 @@
+import { FlatAction } from './FlatAction'
 import { useEffect, useRef, useState } from 'react'
 import { Clock3, History, LoaderCircle, PieChart, Settings2, ShieldCheck, Sparkles } from 'lucide-react'
 import { api, ApiError } from './api'
@@ -132,12 +133,7 @@ function AnalysisForm({
       <Panel
         className="aiComposer"
         title="综合分析"
-        action={
-          <button className="btn" disabled={task.pending} onClick={configure}>
-            <Settings2 size={16} />
-            AI 设置
-          </button>
-        }
+        action={<FlatAction icon={Settings2} label="AI 设置" disabled={task.pending} onClick={configure} />}
       >
         <div className="aiCoverage">
           <div>

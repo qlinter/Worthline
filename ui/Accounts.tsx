@@ -1,3 +1,5 @@
+import { cash, qty, hasSubcent, storedPercent } from './amounts'
+import { FlatAction } from './FlatAction'
 import { accountSources, matchesSource } from './reportSources'
 import { useState, useEffect, useMemo } from 'react'
 import { Search, Edit3, ChevronRight } from 'lucide-react'
@@ -17,12 +19,11 @@ import {
   EventName,
   isCoin,
   debts,
-  cash,
   signedCash,
-  qty,
   UnitAmount,
   quoted,
   useTask,
+  balance,
 } from './shared'
 import type { Scope, Entry, Evidence, Line, Position } from './types'
 import { useResource } from './useResource'
@@ -31,6 +32,7 @@ import { Module, PageLayout } from './PageLayout'
 import { AccountTree } from './AccountTree'
 import { categoryKey, linkedSpecials, optionLabels } from './accountFields'
 import { AccountEvidence } from './Evidence'
+import { BalanceHistory, type BalanceRecords } from './BalanceHistory'
 
 function inScope(p: Position, scope: Scope, members: string[]) {
   return scope === 'family' ? members.includes(p.book) : p.book === scope || (scope === 'edu' && +p.share > 0)
@@ -70,7 +72,7 @@ export function Accounts() {
                 p.useLabel || p.use,
                 p.note,
                 state.bookNames[p.book],
-                ...linkedSpecials(state, categoryKey(p)).map((s) => s.name),
+                ...linkedSpecials(state, categoryKey(p), p).map((s) => s.name),
                 p.categoryLabel || p.category,
                 p.area,
                 p.custodyLabel || p.custody,
@@ -162,7 +164,6 @@ export function Accounts() {
                     <th className="num">原币余额 / 数量</th>
                     <th className="num">折合人民币</th>
                     <th className="date">核对日</th>
-                    <th className="status">状态</th>
                     <th className="num">操作</th>
                   </tr>
                 </thead>
@@ -171,6 +172,9 @@ export function Accounts() {
                     <tr
                       className="click"
                       key={p.id}
+                      data-same-amount={
+                        (p.unit === 'CNY' && p.cny !== null && !hasSubcent(p.value)) || undefined
+                      }
                       onClick={() => !p.transit && open({ type: 'detail', id: p.id })}
                     >
                       <td>
@@ -204,7 +208,7 @@ export function Accounts() {
                         )}
                         {+p.share > 0 && (
                           <small>
-                            {state.bookNames.edu} {p.share}%
+                            {state.bookNames.edu} {storedPercent(p.share)}
                           </small>
                         )}
                       </td>
@@ -216,8 +220,6 @@ export function Accounts() {
                       </td>
                       <td className="date">
                         <time>{p.checked}</time>
-                      </td>
-                      <td className="status">
                         {p.transit ? (
                           <Tag>在途</Tag>
                         ) : p.missing.length ? (
@@ -226,23 +228,19 @@ export function Accounts() {
                           <Tag kind="warn">报价延迟</Tag>
                         ) : p.base !== p.actual ? (
                           <Tag>推算</Tag>
-                        ) : (
-                          <Tag kind="ok">已记录</Tag>
-                        )}
+                        ) : null}
                       </td>
                       <td className="num">
                         {!p.transit && (
-                          <button
-                            type="button"
-                            className="link"
-                            aria-label={'编辑 ' + p.name}
+                          <FlatAction
+                            icon={Edit3}
+                            title="编辑账户"
+                            label={'编辑 ' + p.name}
                             onClick={(e) => {
                               e.stopPropagation()
                               open({ type: 'position', id: p.id, focus: matches?.get(p.id) })
                             }}
-                          >
-                            编辑
-                          </button>
+                          />
                         )}
                       </td>
                     </tr>
@@ -251,16 +249,7 @@ export function Accounts() {
               </table>
             </div>
           ) : (
-            <Empty
-              title={v.count ? '没有匹配的记录' : '这里将显示你的账户'}
-              action={
-                !v.count && (
-                  <button className="btn" onClick={() => open({ type: 'position' })}>
-                    录入第一项
-                  </button>
-                )
-              }
-            />
+            <Empty title={v.count ? '没有匹配的记录' : '暂无账户'} />
           )}
           {layout === 'list' && controls}
           {!!closed.length && (
@@ -315,29 +304,24 @@ function ClosedAccount({ account }: { account: Position }) {
     </div>
   )
 }
-type RecordRow = {
-  id: string
-  value: string
-  mode: string
-  on: string
-  recorded: string
-  source: string
-  note: string
-}
 export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
-  const { state, open, mutate, go } = useBook()
+  const { state, open, mutate, go, setScope, scope } = useBook()
   const p = state.positions.find((r) => r.id === id)!
   const category = categoryKey(p)
-  const linked = linkedSpecials(state, category)
-  // Special sections show the full holding, even outside the selected book or after a partial allocation.
-  const line = holding ?? state.current.lines.find((l) => l.id === id)
+  const linked = linkedSpecials(state, category, p)
   const rule = p.calcRule || state.categoryRules[p.category]
   const [confirm, ask] = useState(false)
   const task = useTask()
-  const { data, error } = useResource<{ history: RecordRow[]; evidence: Evidence[] }>(
-    'position/' + id,
-    state.rev,
+  const { data, error } = useResource<BalanceRecords & { evidence: Evidence[]; holding?: Line }>(
+    'position/' + id + (holding ? '?full=true' : ''),
+    holding ? [state.rev, state.market.revision, state.today].join(':') : state.rev,
   )
+  // Cross-book special assets use the full holding, including after a correction.
+  const line = p.closed
+    ? undefined
+    : holding
+      ? (data?.holding ?? holding)
+      : state.current.lines.find((l) => l.id === id)
   return (
     <Dialog title={p.name} desc={[p.institution, p.region, p.unit].filter(Boolean).join(' · ')}>
       <div className="stack compact">
@@ -347,8 +331,12 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
               <small>折合人民币</small>
               <h2>{cash(line.cny)}</h2>
               <p>
-                {qty(line.value)} {p.unit}
-                {line.required.map((s) => ' × ' + (state.current.prices[s]?.price || '缺价')).join('')}
+                {balance(line.value, p.unit)} {p.unit}
+                {line.required
+                  .map(
+                    (s) => ' × ' + (state.current.prices[s] ? qty(state.current.prices[s].price, 2) : '缺价'),
+                  )
+                  .join('')}
               </p>
             </div>
             {line.required.map((s) => {
@@ -364,7 +352,7 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
             })}
             {line.base !== line.value && (
               <Note>
-                划拨份额 · 账户全额 {qty(line.base)} {line.unit}
+                划拨份额 · 账户全额 {balance(line.base, line.unit)} {line.unit}
               </Note>
             )}
           </>
@@ -405,14 +393,22 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
                     key={s.id}
                     className="link"
                     aria-label={'查看专项 ' + s.name}
-                    onClick={() => go('special', s.id)}
+                    onClick={() => {
+                      if (
+                        s.kind === 'crypto' &&
+                        scope !== p.book &&
+                        !(scope === 'family' && state.members.includes(p.book))
+                      )
+                        setScope(p.book)
+                      go('special', s.id)
+                    }}
                   >
                     {s.name}
                     <ChevronRight />
                   </button>
                 ))}
                 {!linked.length &&
-                  (state.specialLinks.length ? (
+                  (state.specialLinks.some((s) => s.kind !== 'crypto') ? (
                     <button className="link" onClick={() => open({ type: 'categories', selected: category })}>
                       设置关联
                       <ChevronRight />
@@ -485,7 +481,7 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
           {+p.share > 0 && (
             <>
               <span>{state.bookNames.edu}占用</span>
-              <b>{p.share}%</b>
+              <b>{storedPercent(p.share)}</b>
             </>
           )}
         </div>
@@ -496,19 +492,7 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
         ) : !data ? (
           <Loading />
         ) : (
-          <div className="entryList">
-            {data.history.map((o) => (
-              <div key={o.id}>
-                <div className="grow">
-                  <b>{o.on}</b>
-                  <small>{[o.mode, o.source, o.note].filter(Boolean).join(' · ')}</small>
-                </div>
-                <strong>
-                  {qty(o.value)} {p.unit}
-                </strong>
-              </div>
-            ))}
-          </div>
+          <BalanceHistory key={id} account={p} records={data} />
         )}
         {task.alert}
         {confirm && <Note warn>余额归零后可关闭账户，历史记录保留。</Note>}
@@ -620,7 +604,7 @@ function LegacyEvents() {
                           到账 <UnitAmount value={e.received} unit={e.targetUnit} />
                         </small>
                       )}
-                      {+e.fee > 0 && <small>手续费 {qty(e.fee)}</small>}
+                      {+e.fee > 0 && <small>手续费 {balance(e.fee, e.unit)}</small>}
                     </td>
                     <td>
                       {e.note || '—'}
@@ -663,8 +647,8 @@ function LegacyEvents() {
             })}
           >
             <p>
-              <EventName item={action} positions={state.positions} /> · {qty(action.received)}{' '}
-              {action.targetUnit}
+              <EventName item={action} positions={state.positions} /> ·{' '}
+              {balance(action.received, action.targetUnit)} {action.targetUnit}
             </p>
             <Note warn>
               确认后将移除在途金额，并按到账日计入收款账户。若当日实数已含此款，请勾选下方选项避免重复计算。

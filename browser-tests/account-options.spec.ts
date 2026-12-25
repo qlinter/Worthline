@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { btn, click, openDemo, openPage } from './navigation'
+import { clickSetting, btn, click, openDemo, openPage } from './navigation'
 
 test('account actions, default names and management tabs fit the viewport', async ({ page }) => {
   await openDemo(page)
@@ -291,8 +291,7 @@ test('update full balances, maintain custody and purpose without losing unsaved 
 test('rename shared rules without changing option names or drafts', async ({ page }) => {
   await openDemo(page)
   await openPage(page, '账户与资产')
-  await expect(page.locator('.sideHelp')).toBeVisible()
-  await click(page, '使用说明')
+  await clickSetting(page, '使用说明')
   await page.getByLabel('搜索使用说明').fill('计算规则名称')
   await expect(page.getByRole('dialog')).toContainText('改名')
   await click(page, '关闭')

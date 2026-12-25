@@ -7,18 +7,12 @@
 }
 .layoutToggle {
   color: var(--muted);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  font-size: var(--type-caption);
-  font-weight: 500;
+  width: var(--page-action-height);
   border-radius: 9px;
-  gap: 6px;
-  padding-inline: 12px;
 }
 .layoutToggle:hover,
 .layoutToggle[aria-pressed='true'] {
   color: var(--accent-ink);
-  border-color: var(--accent);
   background: var(--soft);
 }
 .moduleGrid {
@@ -256,10 +250,6 @@
   }
 }
 @media (max-width: 680px) {
-  .layoutToggle {
-    padding-inline: 9px;
-    gap: 4px;
-  }
   .moduleControls .icon {
     width: 36px;
     height: 36px;

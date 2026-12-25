@@ -1,7 +1,7 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
 
-const modes = { system: '随系统配色', light: '浅色', dark: '深色' }
+const modes = { system: '跟随系统', light: '浅色', dark: '深色' }
 type Mode = keyof typeof modes
 const baseKey = 'worthline.theme'
 let key = ''
@@ -51,7 +51,8 @@ export function ThemePicker() {
   return (
     <label className="themePicker" title={'配色 · ' + modes[value]}>
       <Icon size={17} aria-hidden="true" />
-      <span>{modes[value]}</span>
+      <span>配色</span>
+      <span className="themeValue">{modes[value]}</span>
       <select
         aria-label="配色"
         value={value}

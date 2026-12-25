@@ -36,6 +36,14 @@ export const pageIcons = {
 }
 export const nav = sections.map((entry) => ({ ...entry, icon: pageIcons[entry.page] }))
 
+const compactTitles: Partial<Record<Page, string>> = {
+  checklist: '对账',
+  insights: '资产',
+  history: '历史',
+  activity: '变动',
+  ai: 'AI',
+}
+
 type HeaderProps = {
   section: Section
   page: Page
@@ -135,10 +143,12 @@ export function PageHeader({ section, page, navigate, selectedSpecial, filterSpe
           {section.tabs.map((target) => (
             <button
               key={target}
+              aria-label={pageTitles[target]}
+              data-compact={compactTitles[target]}
               aria-current={page === target ? 'page' : undefined}
               onClick={() => navigate(target)}
             >
-              {pageTitles[target]}
+              <span>{pageTitles[target]}</span>
             </button>
           ))}
         </nav>

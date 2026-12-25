@@ -1,4 +1,5 @@
 import { ShieldCheck, RotateCcw } from 'lucide-react'
+import { BackupSettings } from './StoragePanel'
 import { download } from './api'
 import { Panel, Tag, time, useBook, useTask } from './shared'
 
@@ -10,6 +11,8 @@ export function backupLabel(name: string) {
     'before-move': '迁移前',
     'before-account': '绑定用户前',
     'before-delete': '删除账户前',
+    'before-history': '删除核对记录前',
+    'before-crypto': '删除投资记录前',
     folder: '更改位置',
     manual: '手动备份',
     export: '手动备份',
@@ -38,7 +41,10 @@ function BackupFiles() {
   const task = useTask()
   return (
     <details className="backupFiles">
-      <summary>文件夹内的备份 · {state.backups.length}</summary>
+      <summary>
+        备份文件夹中的副本 · {state.backups.length}
+        {state.backups.length === 60 ? '（最近 60 份）' : ''}
+      </summary>
       <div className="scrollList">
         {state.backups.map((name) => (
           <div className="pair" key={name}>
@@ -75,36 +81,59 @@ export function BackupReminder() {
         : b.verifyDue
           ? '建议重新验证'
           : '最新副本已验证'
-  const badge = <Tag kind={b.exportDue || b.verifyDue ? 'warn' : 'ok'}>{status}</Tag>
+  const verify = b.verifyDue && !b.exportDue
+  const hint = !b.exported
+    ? '手动副本可另存到其他设备，自动备份设置见下方。'
+    : b.exportDue
+      ? '手动副本已满 ' + b.interval + ' 天，建议另存一份新副本。'
+      : verify
+        ? '请验证这份文件能否打开。仅验证不会替换账本。'
+        : '验证通过。请将副本与主数据分开保管。'
   return (
-    <Panel className="backupReminder" title="备份与恢复" action={badge}>
-      <div className="backupDates">
-        <div>
-          <small>上次手动备份</small>
-          <strong>{age(b.exportDays)}</strong>
-          <small>{time(b.exported)}</small>
+    <Panel className="backupReminder" title="备份与恢复">
+      <div className="manualCopy">
+        <div className="backupDates">
+          <div className="row wrap">
+            <b>手动备份</b>
+            <Tag kind={b.exportDue || b.verifyDue ? 'warn' : 'ok'}>{status}</Tag>
+          </div>
+          {b.exported && (
+            <small>
+              {age(b.exportDays)}生成 · {time(b.exported)}
+              {b.verified && !b.verifiedEarlier && ' · 验证于 ' + time(b.verified)}
+            </small>
+          )}
+          <p>{hint}</p>
+          {b.filename && (
+            <small className="storagePath">
+              {b.destination === 'download'
+                ? '浏览器下载'
+                : state.backups.includes(b.filename)
+                  ? '备份文件夹'
+                  : '文件名'}{' '}
+              · {b.filename}
+            </small>
+          )}
         </div>
-        <div>
-          <small>上次验证{b.verifiedEarlier ? ' · 较早副本' : ''}</small>
-          <strong>{age(b.verifyDays)}</strong>
-          <small>{time(b.verified)}</small>
+        <div className="backupActions">
+          <button className={verify ? 'btn' : 'btn primary'} onClick={() => open({ type: 'backup' })}>
+            <ShieldCheck size={15} />
+            创建备份
+          </button>
+          <button className={verify ? 'btn primary' : 'btn'} onClick={() => open({ type: 'restore' })}>
+            <RotateCcw size={15} />
+            验证或恢复备份
+          </button>
         </div>
       </div>
-      {b.filename && (
-        <small className="storagePath topSpace">
-          {b.destination === 'download' ? '浏览器下载' : '文件夹'} · {b.filename}
-        </small>
+      {state.storage && (
+        <BackupSettings
+          storage={state.storage}
+          recent={
+            state.backups.length ? '文件夹最新副本 · ' + backupLabel(state.backups[0]) : '当前文件夹暂无备份'
+          }
+        />
       )}
-      <div className="row wrap topSpace">
-        <button className="btn primary" onClick={() => open({ type: 'backup' })}>
-          <ShieldCheck size={15} />
-          创建备份
-        </button>
-        <button className="btn" onClick={() => open({ type: 'restore' })}>
-          <RotateCcw size={15} />
-          验证或恢复备份
-        </button>
-      </div>
       <BackupFiles />
     </Panel>
   )

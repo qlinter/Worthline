@@ -151,13 +151,11 @@ export function Welcome({
           <div className="accessInner">
             <header className="accessTitle">
               <h1 id="welcome-title">{upgrade ? '设置用户名' : exists ? '欢迎回来' : '新建用户'}</h1>
-              {!status.storageError && (upgrade || !exists || !status.canAddAccount) && (
+              {!status.storageError && (upgrade || (exists && !status.canAddAccount)) && (
                 <p>
                   {upgrade
                     ? '首次升级会自动备份，原密码不变。'
-                    : !exists
-                      ? '每位用户的账本和备份相互独立。'
-                      : '首次使用多用户功能，请先用原用户名和密码登录。'}
+                    : '首次使用多用户功能，请先用原用户名和密码登录。'}
                 </p>
               )}
             </header>

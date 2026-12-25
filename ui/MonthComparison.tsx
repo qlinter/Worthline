@@ -1,9 +1,9 @@
+import { cash, sumValues } from './amounts'
 import { useState, useEffect } from 'react'
 import { api, errorText } from './api'
-import { sumValues } from './amounts'
 import type { ChangeDetail } from './types'
 import type { Account } from './MonthlyChecklist'
-import { cash, qty, Tag, useBook } from './shared'
+import { Tag, useBook, balance } from './shared'
 
 type Comparison = { previous: string; threshold: string; rows: Record<string, ChangeDetail> }
 export function MonthComparison({
@@ -56,9 +56,7 @@ export function MonthComparison({
     .filter((p) => !p.debt && result.rows[p.id].delta !== null)
     .sort((a, b) => Number(result.rows[b.id].delta) - Number(result.rows[a.id].delta))
   const top = (p: Account | undefined, dir: number) =>
-    p && Number(result.rows[p.id].delta) * dir > 0
-      ? p.name + ' ' + cash(result.rows[p.id].delta, 2, true)
-      : '—'
+    p && Number(result.rows[p.id].delta) * dir > 0 ? p.name + ' ' + cash(result.rows[p.id].delta, true) : '—'
   return (
     <div className="insightBox monthlyCompare">
       <div className="row spaced wrap">
@@ -98,11 +96,12 @@ export function MonthComparison({
               <small>
                 {c.before === null
                   ? '无上月记录'
-                  : '上月 ' + qty(c.before) + '（核对于 ' + c.previousChecked + '）'}{' '}
-                → 本月 {qty(items[p.id] && items[p.id] !== 'keep' ? items[p.id] : p.base)} {p.unit}
+                  : '上月 ' + balance(c.before, p.unit) + '（核对于 ' + c.previousChecked + '）'}{' '}
+                → 本月 {balance(items[p.id] && items[p.id] !== 'keep' ? items[p.id] : p.base, p.unit)}{' '}
+                {p.unit}
               </small>
               <small>
-                原币或数量变化 {qty(c.amount)} · 人民币变化 {cash(c.delta, 2, true)}{' '}
+                原币或数量变化 {balance(c.amount, p.unit)} · 人民币变化 {cash(c.delta, true)}{' '}
                 {c.delayed ? ' · 报价延迟' : ''}
               </small>
             </div>

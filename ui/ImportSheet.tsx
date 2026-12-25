@@ -1,3 +1,4 @@
+import { cash } from './amounts'
 import { useState } from 'react'
 import { Download, FileSpreadsheet, ChevronRight } from 'lucide-react'
 import {
@@ -10,9 +11,8 @@ import {
   Field,
   Select,
   time,
-  cash,
-  qty,
   useTask,
+  balance,
 } from './shared'
 import { categoryKey, optionLabels, purposeFields } from './accountFields'
 import { api, download } from './api'
@@ -309,10 +309,10 @@ export function ImportDialog() {
                   </span>
                   <span>
                     <small>
-                      原余额 {qty(r.prior)} {r.unit}
+                      原余额 {balance(r.prior, r.unit)} {r.unit}
                     </small>
                     <b className={r.value === '0' ? 'negative' : ''}>
-                      {qty(r.value)} {r.unit}
+                      {balance(r.value, r.unit)} {r.unit}
                       {r.value === '0' ? ' · 清零' : ''}
                     </b>
                   </span>
@@ -422,7 +422,7 @@ export function ImportDialog() {
                         </label>
                       )}
                     </td>
-                    <td className="num">{qty(r.value)}</td>
+                    <td className="num">{balance(r.value, r.unit)}</td>
                     <td>
                       <Select values={state.units} value={r.unit} onChange={(u) => patch(i, { unit: u })} />
                     </td>
@@ -564,7 +564,7 @@ export function BatchDetail({ id }: { id: string }) {
                     {state.bookNames[s]} · 旧表 {cash(c.legacy)}
                   </span>
                   <b>
-                    导入后 {cash(c.net)} · {c.diff === null ? '缺价' : cash(c.diff, 2, true)}
+                    导入后 {cash(c.net)} · {c.diff === null ? '缺价' : cash(c.diff, true)}
                   </b>
                 </div>
               ))}
@@ -582,7 +582,7 @@ export function BatchDetail({ id }: { id: string }) {
                       {r.source} · {r.name}
                     </span>
                     <b>
-                      {qty(r.value)} {r.unit}
+                      {balance(r.value, r.unit)} {r.unit}
                     </b>
                   </div>
                 ))}

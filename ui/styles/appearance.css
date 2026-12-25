@@ -32,7 +32,7 @@
     --primary-hover: #285bd5;
   }
   :root[data-theme='dark'] .side {
-    background: linear-gradient(165deg, #0e192f, #060b16 80%);
+    background: #0c1627;
     border-right: 1px solid var(--border);
   }
   :root[data-theme='dark'] .switch:not(.on) {
@@ -49,13 +49,12 @@
   position: relative;
   flex-shrink: 0;
 }
-.themePicker:hover,
-.themePicker:focus-within {
-  background: var(--panel-active);
-  color: var(--ink);
+.side .settingsList .themePicker:is(:hover, :focus-within) {
+  background: #ffffff11;
+  color: white;
 }
 .themePicker:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--rail-accent);
 }
 .themePicker select {
   position: absolute;
@@ -97,8 +96,7 @@
 .statementGrid strong {
   display: block;
   margin: 3px 0;
-  font-size: 21px;
-  letter-spacing: -0.3px;
+  font-size: var(--amount-stat);
 }
 .settlement .monthPreview {
   max-height: 30dvh;
@@ -128,28 +126,9 @@
 .legacyDrafts details {
   margin-top: 10px;
 }
-.sideAppearance .themePicker::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  margin: -3px 7px 0 auto;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-}
-.sideAppearance .themePicker:is(:hover, :focus-within) {
-  color: white;
-  background: #ffffff12;
-  outline-color: var(--rail-accent);
-}
-@media (min-width: 981px) {
-  .collapsed .sideAppearance .themePicker > span,
-  .collapsed .sideAppearance .themePicker::after {
-    display: none;
-  }
-}
 @media (max-width: 455px) {
-  .topline .marketChip {
+  .topline .marketChip,
+  .topline .toolRule {
     display: none;
   }
 }

@@ -14,6 +14,70 @@ async function refresh(page: Page) {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 }
 
+test('correct and delete individual dated checks with a live balance and stale edit protection', async ({
+  page,
+}) => {
+  await openDemo(page)
+  const { id } = await write(page, 'position', {
+    name: '历史测试',
+    category: '活期',
+    unit: 'CNY',
+    on: '2024-01-01',
+    value: '10',
+  })
+  await write(page, 'balance', { id, on: '2024-02-01', value: '50' })
+  await write(page, 'balance', { id, on: '2024-01-10', value: '25' })
+  await page.reload()
+  await openPage(page, '账户与资产')
+  await page.getByLabel('查找账户').fill('历史测试')
+  await click(page, '历史测试')
+  const rows = page.locator('.balanceCheck')
+  const edit = page.getByRole('dialog', { name: '修改核对记录' })
+  const del = page.getByRole('dialog', { name: '删除核对记录' })
+  const modify = (i: number) => rows.nth(i).getByRole('button', { name: /修改核对记录/ })
+  const remove = (i: number) => rows.nth(i).getByRole('button', { name: /删除核对记录/ })
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first()).toContainText('2024-02-01')
+  await modify(0).click()
+  await edit.getByLabel('核对日期').fill('2024-01-10')
+  await expect(btn(page, '保存修改')).toBeDisabled()
+  await edit.getByLabel('核对日期').fill('2024-02-02')
+  await edit.getByLabel('余额或数量').fill('60.09')
+  await edit.getByLabel('备注').fill('历史更正')
+  await click(page, '保存修改')
+  await expect(rows.first()).toContainText('历史更正')
+  await expect(rows.first()).toContainText('2024-02-02')
+  await expect(page.locator('.valueBox')).toContainText('60.09')
+  await page.setViewportSize({ width: 360, height: 740 })
+  await remove(0).click()
+  await expect(del).toContainText('2024-01-10 的 25.00 CNY')
+  await del.getByRole('button', { name: '取消' }).click()
+  await expect(rows).toHaveCount(3)
+  await remove(0).click()
+  await click(page, '确认删除')
+  await expect(rows).toHaveCount(2)
+  await expect(page.locator('.valueBox')).toContainText('25.00')
+  await remove(1).click()
+  await click(page, '确认删除')
+  await expect(rows).toHaveCount(1)
+  await expect(remove(0)).toBeDisabled()
+  await modify(0).click()
+  await edit.getByLabel('余额或数量').fill('42')
+  await write(page, 'balance', { id, on: '2024-03-02', value: '88' })
+  await refresh(page)
+  await expect(edit).toContainText('账本已有更新')
+  await expect(btn(page, '保存修改')).toBeDisabled()
+  await edit.getByRole('button', { name: '取消' }).click()
+  await expect(page.locator('.valueBox')).toContainText('88.00')
+  await expect(rows.last()).toContainText('25.00 CNY')
+  expect(
+    await page
+      .locator('.dialogBody')
+      .first()
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true)
+})
+
 test('two tabs can merge a rename without reverting saved cash rules or institution', async ({ page }) => {
   await openDemo(page)
   const popup = page.waitForEvent('popup')
@@ -196,7 +260,7 @@ test('backfill explains closed accounts and excludes missing prices outside all 
   await expect(history).toContainText('已结清账本（账本已删除）')
   await expect(history.locator('.pair').filter({ hasText: '失效美元账户' })).toContainText('未计入本次月报')
   await expect(history.locator('.pair').filter({ hasText: '历史储蓄' })).toContainText(
-    '个人、教育基金 25%、合并',
+    '个人、教育基金 25.00%、合并',
   )
   await page.setViewportSize({ width: 320, height: 740 })
   expect(await history.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)

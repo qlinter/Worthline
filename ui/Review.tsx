@@ -1,3 +1,4 @@
+import { cash, qty, percentText } from './amounts'
 import { createPortal } from 'react-dom'
 import { Module, PageLayout } from './PageLayout'
 import { useState } from 'react'
@@ -13,15 +14,14 @@ import {
   Empty,
   Tabs,
   useBook,
-  qty,
   UnitAmount,
-  cash,
   signedCash,
   time,
   tone,
   quoted,
   monthEnd,
   reportBookName,
+  balance,
 } from './shared'
 import type { Delta, Report, Snapshot } from './types'
 import { pointsOf } from './Overview'
@@ -44,7 +44,7 @@ const captions: Record<string, string> = {
 function ChangeSources({ delta }: { delta: Delta }) {
   const max = Math.max(1, ...Object.values(delta.parts).map((v) => Math.abs(+v)))
   return (
-    <Panel title="变化来源" action={<b className={tone(delta.total)}>{cash(delta.total, 2, true)}</b>}>
+    <Panel title="变化来源" action={<b className={tone(delta.total)}>{cash(delta.total, true)}</b>}>
       <div className="moves attribution">
         {Object.entries(delta.parts).map(([k, v]) => (
           <div key={k}>
@@ -52,7 +52,7 @@ function ChangeSources({ delta }: { delta: Delta }) {
             <span className="meter">
               <i className={+v < 0 ? 'down' : ''} style={{ width: (100 * Math.abs(+v)) / max + '%' }} />
             </span>
-            <b className={tone(v)}>{cash(v, 2, true)}</b>
+            <b className={tone(v)}>{cash(v, true)}</b>
           </div>
         ))}
       </div>
@@ -100,7 +100,7 @@ function AccountContributions({ delta }: { delta: Delta }) {
                 {cash(p.from)} → {cash(p.to)}
               </small>
             </div>
-            <b className={tone(p.delta)}>{cash(p.delta, 2, true)}</b>
+            <b className={tone(p.delta)}>{cash(p.delta, true)}</b>
           </div>
         ))}
       </div>
@@ -175,10 +175,9 @@ export function History() {
                     <span>{label}</span>
                     {prev ? (
                       <>
-                        <strong className={tone(change)}>{cash(change, 2, true)}</strong>
+                        <strong className={tone(change)}>{cash(change, true)}</strong>
                         <small>
-                          较 {period}{' '}
-                          {+prev.net > 0 ? ' · ' + ((100 * change) / +prev.net).toFixed(2) + '%' : ''}
+                          较 {period} {+prev.net > 0 ? ' · ' + percentText((100 * change) / +prev.net) : ''}
                         </small>
                       </>
                     ) : (
@@ -304,7 +303,7 @@ function HoldingsTable({ lines, mode }: { lines: Snapshot['lines']; mode: 'scree
               {screen ? (
                 <UnitAmount value={p.value} unit={p.unit} />
               ) : (
-                (masked ? '••••' : qty(p.value)) + ' ' + p.unit
+                (masked ? '••••' : balance(p.value, p.unit)) + ' ' + p.unit
               )}
             </td>
             <td className="num">{masked ? '••••' : signedCash(p)}</td>
@@ -376,7 +375,7 @@ function PrintReport({ report: r, masked }: { report: Snapshot; masked: boolean 
                       <td>
                         {s}/{q.unit}
                       </td>
-                      <td>{protect(q.price)}</td>
+                      <td>{protect(qty(q.price, 2))}</td>
                       <td>{q.source}</td>
                       <td>{quoted(q)}</td>
                       <td>{q.stale ? '已接受延迟报价' : q.historical ? '历史参考' : '确认时采用'}</td>
@@ -399,7 +398,7 @@ export function SnapshotDialog({ id }: { id: string }) {
   const { data: snap, error: err } = useResource<Snapshot>('snapshot/' + id)
   const [tab, select] = useState('lines')
   const [masked, mask] = useState(true)
-  const names = tab === 'changes' && snap ? new Map(snap.lines.map((p) => [p.id, p.name])) : undefined
+  const holdings = tab === 'changes' && snap ? new Map(snap.lines.map((p) => [p.id, p])) : undefined
   return (
     <Dialog
       large
@@ -449,7 +448,7 @@ export function SnapshotDialog({ id }: { id: string }) {
                     <small>{q.path}</small>
                   </div>
                   <div className="num">
-                    <b>{q.price}</b>
+                    <b>{qty(q.price, 2)}</b>
                     <small>{quoted(q)}</small>
                   </div>
                 </div>
@@ -458,15 +457,23 @@ export function SnapshotDialog({ id }: { id: string }) {
           )}
           {tab === 'changes' && (
             <div>
-              {snap.diff.map((r) => (
-                <div key={r.position} className="pair">
-                  <div>
-                    {names?.get(r.position)}
-                    <small>参考值 {r.expected}</small>
+              {snap.diff.map((r) => {
+                const line = holdings?.get(r.position)
+                const unit = line?.unit ?? ''
+                return (
+                  <div key={r.position} className="pair">
+                    <div>
+                      {line?.name}
+                      <small>
+                        参考值 {balance(r.expected, unit)} {unit}
+                      </small>
+                    </div>
+                    <b>
+                      <UnitAmount value={r.delta} unit={unit} />
+                    </b>
                   </div>
-                  <b>{qty(r.delta)}</b>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
           <div className="actions">

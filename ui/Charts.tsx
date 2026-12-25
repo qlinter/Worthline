@@ -1,9 +1,10 @@
+import { cash, axisAmount } from './amounts'
 import { useEffect, useRef } from 'react'
 import * as echarts from 'echarts/core'
 import { LineChart, PieChart } from 'echarts/charts'
 import { TooltipComponent, GridComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
-import { cash, shortDate } from './shared'
+import { shortDate } from './shared'
 import { useDark } from './Theme'
 echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
 const palette = ['#255ddd', '#65b4ed', '#e9ac54', '#637eb7', '#9a84ef', '#d88185', '#47b7ab', '#879bb4']
@@ -12,7 +13,7 @@ export function sliceColor(index: number) {
 }
 type Slice = { name: string; value: number }
 export type Point = { date: string; value: number; current?: boolean; id?: string; estimated?: boolean }
-function Draw({
+export function Draw({
   option,
   label,
   select,
@@ -54,7 +55,7 @@ function Draw({
           ...(option.tooltip as object),
           backgroundColor: dark ? '#182641' : '#fff',
           borderColor: dark ? '#3c5070' : '#dee6f2',
-          textStyle: { color: dark ? '#e7efff' : '#142746' },
+          textStyle: { fontFamily: style.fontFamily, color: dark ? '#e7efff' : '#142746' },
         },
       },
       true,
@@ -158,7 +159,7 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
       axisLabel: {
         color: fg,
         fontSize: 12,
-        formatter: (v: number) => (Math.abs(v) >= 10000 ? +(v / 10000).toFixed(2) + '万' : v),
+        formatter: axisAmount,
       },
     },
     series: [

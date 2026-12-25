@@ -162,7 +162,6 @@
   flex: 1 1 300px;
   min-width: 0;
   max-width: 100%;
-  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
 }
 .aiResultMeta {
@@ -425,20 +424,5 @@
   .aiChooser button {
     font-size: 12px;
     gap: 2px;
-  }
-  .aiComposer .panelHead .btn {
-    padding-inline: 10px;
-    font-size: 13px;
-  }
-}
-@media (max-width: 620px) {
-  .sectionTabs:has(button:nth-child(5)) {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .sectionTabs:has(button:nth-child(5)) button {
-    grid-column: span 2;
-  }
-  .sectionTabs:has(button:nth-child(5)) button:nth-child(n + 4) {
-    grid-column: span 3;
   }
 }

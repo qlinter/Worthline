@@ -95,7 +95,8 @@ function OptionEditor({
 
   const affected = key ? state.positions.filter((p) => selectedKey(p, kind) === key) : []
   const count = affected.length
-  const canLink = kind === 'category' && !adding && !debts.includes(base) && !!state.specialLinks.length
+  const availableSections = state.specialLinks.filter((s) => s.kind !== 'crypto')
+  const canLink = kind === 'category' && !adding && !debts.includes(base) && !!availableSections.length
   const linked = linkedSpecials(state, key)
   const [selection, setSelection] = useState<string[]>()
   const selectedIds = selection ?? linked.map((r) => r.id)
@@ -345,7 +346,7 @@ function OptionEditor({
                   <small>按分类跨账本汇总</small>
                 </div>
                 <div className="categoryChoices">
-                  {state.specialLinks.map((row) => (
+                  {availableSections.map((row) => (
                     <label key={row.id} className="check">
                       <input
                         type="checkbox"

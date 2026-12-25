@@ -21,7 +21,7 @@ const concepts = [
   { name: '账本', role: '归属与合并', icon: BookOpen, action: '管理账本', modal: 'books' },
   { name: '账户', role: '余额与数量', icon: WalletCards, action: '查看账户', page: 'accounts' },
   { name: '分类', role: '分组与规则', icon: Tags, action: '管理分类', modal: 'categories' },
-  { name: '专项', role: '按分类汇总', icon: FolderHeart, action: '查看专项', page: 'special' },
+  { name: '专项', role: '分组与跟踪', icon: FolderHeart, action: '查看专项', page: 'special' },
 ] as const
 const topics = (Object.keys(titles) as (keyof typeof titles)[]).map((key) => ({
   key,
@@ -30,18 +30,13 @@ const topics = (Object.keys(titles) as (keyof typeof titles)[]).map((key) => ({
   Icon: pageIcons[key],
 }))
 
-export function Help({ page, sidebar = false }: { page: Page; sidebar?: boolean }) {
+export function Help({ page }: { page: Page }) {
   const [visible, show] = useState(false)
   return (
     <>
-      <button
-        className={sidebar ? 'sideHelp' : 'icon mobile helpButton'}
-        title="使用说明"
-        aria-label="使用说明"
-        onClick={() => show(true)}
-      >
-        <CircleHelp size={17} />
-        {sidebar && <span>使用说明</span>}
+      <button type="button" title="使用说明" aria-label="使用说明" onClick={() => show(true)}>
+        <CircleHelp aria-hidden />
+        <span>使用说明</span>
       </button>
       {visible && createPortal(<Guide page={page} close={() => show(false)} />, document.body)}
     </>

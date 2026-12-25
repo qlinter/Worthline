@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { btn, click, openDemo, openPage, pagesWithChecklistLast } from './navigation'
+import { clickSetting, btn, click, openDemo, openPage, pagesWithChecklistLast } from './navigation'
 
 const modules = (page: Page) => page.locator('.moduleGrid > .moduleBox')
 const ids = (page: Page) =>
@@ -28,7 +28,7 @@ test('consolidation map explains direct ownership and supports exclusions and th
   const amount = page.locator('.bigNet')
   await expect(page.locator('.switcher strong')).toHaveText('合并')
   const initial = await amount.innerText()
-  await click(page, '管理账本')
+  await clickSetting(page, '管理账本')
   const root = page.locator('.bookRoot')
   const included = page.locator('.bookBranches .bookRow')
   const switchFor = (name: string) => page.getByRole('switch', { name: name + '参与合并' })
@@ -237,8 +237,12 @@ test('special filter stays aligned with its button for short and long names', as
     }
   }
   await expect(modules(page)).toHaveCount(1)
+  await filter.selectOption({ label: 'Crypto' })
+  await expect(modules(page)).toHaveCount(1)
+  await expect(page.locator('.cryptoJournal')).toBeVisible()
   await filter.selectOption('')
-  await expect(modules(page)).toHaveCount(3)
+  await expect(modules(page)).toHaveCount(4)
+  await expect(page.locator('.specialPanel')).toHaveCount(4)
 })
 
 test('layout stays at the right of each title, clear of page actions', async ({ page }) => {
@@ -247,6 +251,8 @@ test('layout stays at the right of each title, clear of page actions', async ({ 
     await openPage(page, name)
     if (name === '月度对账') await click(page, '上月')
     await expect(btn(page, '自定义布局')).toBeVisible()
+    await expect(btn(page, '自定义布局')).toHaveAttribute('title', '自定义布局')
+    await expect(btn(page, '自定义布局')).toHaveText('')
     for (const width of [320, 390, 440, 441, 680, 681, 981, 1440]) {
       await page.setViewportSize({ width, height: 850 })
       const header = await page.locator('.pageHead').evaluate((head) => {
@@ -257,7 +263,7 @@ test('layout stays at the right of each title, clear of page actions', async ({ 
         return {
           right: head.getBoundingClientRect().right - box.right,
           offset: title.y + title.height / 2 - box.y - box.height / 2,
-          label: toggle.querySelector('span')!.getBoundingClientRect().width,
+          icon: toggle.querySelector('svg')!.getBoundingClientRect().width,
           clear:
             box.left > title.right &&
             (!actions.width ||
@@ -268,7 +274,7 @@ test('layout stays at the right of each title, clear of page actions', async ({ 
       const context = name + ' ' + width
       expect(Math.abs(header.right), context).toBeLessThan(1)
       expect(Math.abs(header.offset), context).toBeLessThan(1)
-      expect(header.label, context).toBeGreaterThan(0)
+      expect(header.icon, context).toBeGreaterThanOrEqual(16)
       expect(header.clear, context).toBe(true)
     }
   }

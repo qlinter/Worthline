@@ -1,3 +1,4 @@
+import { cash, storedPercent } from './amounts'
 import { useEffect, useState, type ClipboardEvent } from 'react'
 import { Module, PageLayout } from './PageLayout'
 import { useResource } from './useResource'
@@ -5,7 +6,6 @@ import { MonthComparison } from './MonthComparison'
 import { Check, ClipboardCheck, Save } from 'lucide-react'
 import { api, errorText } from './api'
 import {
-  cash,
   Dialog,
   Empty,
   Loading,
@@ -16,11 +16,11 @@ import {
   monthEnd,
   previousMonthEnd,
   reportBookName,
-  qty,
   time,
   useBook,
   useTask,
   useWindowGuard,
+  balance,
 } from './shared'
 
 export type Account = {
@@ -55,7 +55,7 @@ function accountLabel(r: Account, scopes: Record<string, string>) {
     r.categoryLabel || r.category,
     r.institution,
     r.network,
-    +r.share > 0 ? '划拨 ' + r.share + '%' : '',
+    +r.share > 0 ? '划拨 ' + storedPercent(r.share) : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -292,7 +292,7 @@ export function MonthlyChecklist({ on, date }: { on: string; date: (next: string
                       以下账户已变化。请核对后重新暂存或清除草稿。
                       {packet.conflicts.map((r, i) => (
                         <div key={i}>
-                          {r.name} · {r.value} {r.unit}
+                          {r.name} · {balance(r.value, r.unit)} {r.unit}
                         </div>
                       ))}
                     </div>
@@ -632,7 +632,7 @@ function MonthlyConfirmation({
                               {r.reports.map((v, i) => (
                                 <span key={v.scope}>
                                   {state.bookNames[v.scope]}
-                                  {v.percent !== '100' && ' ' + v.percent + '%'}
+                                  {v.percent !== '100' && ' ' + storedPercent(v.percent)}
                                   {i < r.reports.length - 1 && '、'}
                                 </span>
                               ))}
@@ -692,7 +692,7 @@ function MonthlyConfirmation({
                     <small className={items[r.id] !== 'keep' && Number(items[r.id]) === 0 ? 'negative' : ''}>
                       {items[r.id] === 'keep'
                         ? '确认未变'
-                        : (Number(items[r.id]) === 0 ? '清零 · ' : '') + '原值 ' + qty(r.base)}
+                        : (Number(items[r.id]) === 0 ? '清零 · ' : '') + '原值 ' + balance(r.base, r.unit)}
                     </small>
                   </div>
                 </div>
@@ -764,7 +764,7 @@ function OldWorksheet({ on }: { on: string }) {
               <div key={r.id} className="pair">
                 <span>{r.name}</span>
                 <b>
-                  {data.items[r.id] === 'keep' ? r.base : data.items[r.id]} {r.unit}
+                  {balance(data.items[r.id] === 'keep' ? r.base : data.items[r.id], r.unit)} {r.unit}
                 </b>
               </div>
             ))}
@@ -772,7 +772,7 @@ function OldWorksheet({ on }: { on: string }) {
             <div className="pair" key={i}>
               <span>{r.name}</span>
               <b>
-                {r.value} {r.unit}
+                {balance(r.value, r.unit)} {r.unit}
               </b>
             </div>
           ))}
@@ -820,7 +820,7 @@ function LegacyDrafts() {
                   <b>
                     {v.mode === 'keep'
                       ? '当时标记未变'
-                      : (v.mode === 'zero' ? '0' : v.value) + ' ' + (p?.unit || '')}
+                      : balance(v.mode === 'zero' ? '0' : v.value, p?.unit || '') + ' ' + (p?.unit || '')}
                   </b>
                 </div>
               )

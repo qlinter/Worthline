@@ -1,4 +1,4 @@
-import { click, openPage, openDemo, lastMonth } from './navigation'
+import { clickSetting, click, openPage, openDemo, lastMonth } from './navigation'
 import { test, expect, Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 
@@ -59,7 +59,7 @@ test('multi-page statement emits only the chosen data in PDF, masked by default'
   await search.fill('WLP')
   await expect(rows.first()).toContainText('WLP0000')
 
-  await click(page, '管理账本')
+  await clickSetting(page, '管理账本')
   await click(page, '编辑账本 个人')
   await page.getByLabel('账本名称').fill('WL-book-private')
   await click(page, '保存账本')

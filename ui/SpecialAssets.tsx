@@ -1,13 +1,16 @@
-import { useState } from 'react'
+import { cash, percentText } from './amounts'
+import { useEffect, useRef, useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
+import { CryptoInvestment } from './CryptoInvestment'
+import { presetId } from './crypto'
 import { useResource } from './useResource'
-import { Field, Actions, Dialog, Loading, cash, fmt, useTask, useBook, Panel, Empty } from './shared'
+import { Field, Actions, Dialog, Loading, useTask, useBook } from './shared'
 import type { Line } from './types'
-import { Plus, Settings2 } from 'lucide-react'
+import { Plus, Layers3, Target, Settings2 } from 'lucide-react'
 import { CardBudget, type CardBudgetSummary } from './CardBudget'
-
 import { ReturnEntries, type ReturnLine } from './ReturnEntries'
-import { kinds, type Metrics, type SpecialCatalog, type Section } from './SpecialEditor'
+import { fieldMetrics, type Metrics, type SpecialCatalog, type Section } from './specials'
+import { SpecialBalance, SpecialHeader, SpecialExtras } from './SpecialHeader'
 
 type Stage = { name: string; year: string; amount: string; funded?: string | null }
 type Plan = {
@@ -40,7 +43,7 @@ function GoalForm({
   const task = useTask()
   return (
     <form
-      className="stack"
+      className="stack specialGoalEditor"
       onSubmit={task.submit(async () => {
         await mutate('settings', { goal, education: plan, section: section.id, rev }, '目标已保存')
         close()
@@ -142,7 +145,7 @@ function GoalProgress({ plan, metrics }: { plan: Plan; metrics: Metrics }) {
             .map((k) => (
               <div key={k}>
                 <small>{metrics.labels[k]}</small>
-                <strong>{cash(plan[k], 2, k === 'growth')}</strong>
+                <strong>{cash(plan[k], k === 'growth')}</strong>
               </div>
             ))}
         </div>
@@ -167,46 +170,55 @@ function GoalProgress({ plan, metrics }: { plan: Plan; metrics: Metrics }) {
   )
 }
 
-function Goals({ row, metrics, rev }: { row: SpecialRow; metrics: Metrics; rev: number }) {
+function Goals({
+  row,
+  metrics,
+  rev,
+  compact,
+}: {
+  row: SpecialRow
+  metrics: Metrics
+  rev: number
+  compact: boolean
+}) {
   const plan = row.plan!
   const [current, edit] = useState<{ plan: Plan; rev: number }>()
   const goal = plan.goal
   const percent = +goal > 0 && row.total !== null ? (Number(row.total) / Number(goal)) * 100 : null
+  const label = '设置' + row.name + '目标'
   return (
     <div className="sectionGoals">
-      <div className="row wrap spaced">
-        {metrics.hidden.includes('target') ? (
-          <span />
-        ) : (
-          <b>
-            {metrics.labels.target} · {goal ? cash(goal) : '未设置'}
-            {plan.year ? ' · ' + plan.year + ' 年' : ''}
-          </b>
+      <div className="specialNumbers">
+        {!metrics.hidden.includes('target') && (
+          <div>
+            <small>
+              {metrics.labels.target}
+              {plan.year ? ' · ' + plan.year + ' 年' : ''}
+            </small>
+            <strong>{goal ? cash(goal) : '未设置'}</strong>
+          </div>
         )}
-        <button className="link" aria-label={'设置' + row.name + '目标'} onClick={() => edit({ plan, rev })}>
-          设置目标
+        {percent !== null && !metrics.hidden.includes('gap') && (
+          <div>
+            <small>{metrics.labels.gap}</small>
+            <strong>{cash(plan.gap)}</strong>
+          </div>
+        )}
+        <button type="button" className="quietAction" aria-label={label} onClick={() => edit({ plan, rev })}>
+          <Target aria-hidden size={15} /> {goal ? '调整目标' : '设置目标'}
         </button>
       </div>
       {percent !== null && (
-        <div className="goalProgress">
-          <div className="row wrap spaced">
-            {metrics.hidden.includes('gap') ? (
-              <span />
-            ) : (
-              <span>
-                {metrics.labels.gap} {cash(plan.gap)}
-              </span>
-            )}
-            <b>{fmt(percent, 1)}%</b>
-          </div>
-          <div className="progressBar">
+        <div className="specialProgress">
+          <div className="meter grow">
             <i style={{ width: Math.max(0, Math.min(100, percent)) + '%' }} />
           </div>
+          <small>{percentText(percent)}</small>
         </div>
       )}
-      <GoalProgress plan={plan} metrics={metrics} />
+      {!compact && <GoalProgress plan={plan} metrics={metrics} />}
       {current && (
-        <Dialog large title={'设置' + row.name + '目标'} desc="单位 · 人民币" close={() => edit(undefined)}>
+        <Dialog large title={label} desc="人民币" close={() => edit(undefined)}>
           <GoalForm initial={current.plan} section={row} rev={current.rev} close={() => edit(undefined)} />
         </Dialog>
       )}
@@ -218,30 +230,108 @@ function SpecialPanel({
   row,
   defaults,
   rev,
+  compact,
 }: {
   row: SpecialRow
   defaults: Record<string, string>
   rev: number
+  compact: boolean
 }) {
   const { state, open } = useBook()
-  const metrics = { labels: { ...defaults, ...row.labels }, hidden: row.hidden }
+  const metrics = fieldMetrics(
+    row,
+    compact && row.kind === 'returns' ? { ...defaults, returnRate: '回报率' } : defaults,
+  )
   const categories = row.categories.filter((key) => state.categoryOptions[key])
-  const configure = () => open({ type: 'special', id: row.id })
+  const summary = row.kind === 'summary'
+  const returns = row.kind === 'returns'
+  const count = row.lines.length
+  const single = count === 1
+  const showTotal =
+    !!categories.length && !single && (summary ? !metrics.hidden.includes('total') : count > 0)
+  const totalLabel = summary && single && !metrics.hidden.includes('total') ? metrics.labels.total : undefined
+  const lines = compact ? row.lines.slice(0, 3) : row.lines
+  const details = !compact || !count
+  const addAccount = () => open({ type: 'position', category: categories[0] })
   return (
-    <Panel
-      className={'specialPanel ' + row.kind + 'Panel'}
-      title={row.name}
-      action={
-        <button className="link" aria-label={'编辑专项 ' + row.name} onClick={configure}>
-          <Settings2 size={15} />
-          编辑专项
+    <section className={'panel specialPanel ' + row.kind + 'Panel'} aria-label={row.name}>
+      <SpecialHeader
+        row={row}
+        compact={compact}
+        subtitle={
+          summary
+            ? metrics.hidden.includes('count')
+              ? ''
+              : metrics.labels.count + ' ' + count
+            : count > 1
+              ? count + ' 个账户'
+              : ''
+        }
+      />
+      {showTotal && (
+        <div className="specialSummary">
+          <small>{summary ? metrics.labels.total : '账户合计'}</small>
+          <strong>{row.total === null ? '待补报价' : cash(row.total)}</strong>
+        </div>
+      )}
+      {!categories.length ? (
+        <button
+          type="button"
+          className="quietAction emptySpecialAction"
+          onClick={() => open({ type: 'special', id: row.id })}
+        >
+          <Settings2 size={16} />
+          选择账户分类
         </button>
-      }
-    >
-      <div className="specialSummary">
-        <div className="grow">
+      ) : !count ? (
+        <button
+          className="quietAction emptySpecialAction"
+          aria-label={'为' + row.name + '添加账户'}
+          onClick={addAccount}
+        >
+          <Plus size={15} />
+          添加账户
+        </button>
+      ) : null}
+      {returns ? (
+        <div className="storeReturns">
+          {lines.map((line) => (
+            <ReturnEntries
+              key={line.id}
+              row={line as ReturnLine}
+              section={row.id}
+              metrics={metrics}
+              rev={rev}
+              compact={compact}
+              single={single}
+            />
+          ))}
+        </div>
+      ) : (
+        (single || !compact || summary) &&
+        !!count && (
+          <div className="specialBalances">
+            {lines.map((p) => (
+              <SpecialBalance
+                key={p.id}
+                row={p}
+                single={single}
+                compact={compact}
+                label={totalLabel}
+                detail={p.checked}
+              >
+                {p.cny === null ? '待补报价' : cash(p.cny)}
+              </SpecialBalance>
+            ))}
+          </div>
+        )
+      )}
+      {!!row.plan && <Goals row={row} metrics={metrics} rev={rev} compact={compact} />}
+      {row.budget && <CardBudget data={row.budget} section={row} metrics={metrics} compact={compact} />}
+      <SpecialExtras row={row} />
+      {details && !!categories.length && (
+        <div className="specialLinks">
           <div className="categoryLinks">
-            {row.kind !== 'budget' && <small>{kinds[row.kind]}</small>}
             {categories.map((key) => (
               <button
                 key={key}
@@ -253,75 +343,16 @@ function SpecialPanel({
                 {state.categoryOptions[key].name}
               </button>
             ))}
-            {!categories.length && <small>未关联分类</small>}
           </div>
-          {categories.length > 0 ? (
-            <strong>{row.total === null ? '待补报价' : cash(row.total)}</strong>
-          ) : (
-            <button className="link" onClick={configure}>
-              选择账户分类
+          {!!count && (
+            <button className="quietAction" aria-label={'为' + row.name + '添加账户'} onClick={addAccount}>
+              <Plus size={15} />
+              添加账户
             </button>
           )}
         </div>
-        {!!categories.length && (
-          <button
-            className="btn smallBtn"
-            aria-label={'为' + row.name + '添加账户'}
-            onClick={() => open({ type: 'position', category: categories[0] })}
-          >
-            <Plus size={14} />
-            添加账户
-          </button>
-        )}
-      </div>
-      {row.plan && <Goals row={row} metrics={metrics} rev={rev} />}
-      {row.kind === 'returns' ? (
-        <div className="stack storeReturns">
-          {row.lines.map((line) => (
-            <ReturnEntries
-              key={line.id}
-              row={line as ReturnLine}
-              section={row.id}
-              metrics={metrics}
-              rev={rev}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="entryList">
-          {row.lines.map((p) => (
-            <div key={p.id} className="cardBalance">
-              <button className="grow textBtn" onClick={() => open({ type: 'detail', id: p.id, holding: p })}>
-                {p.name}
-                <small>
-                  {state.bookNames[p.book]} · {p.categoryLabel || p.category} · {p.checked}
-                </small>
-              </button>
-              <strong>{p.cny === null ? '缺价' : cash(p.cny)}</strong>
-              <button
-                className="link"
-                aria-label={'编辑 ' + p.name}
-                onClick={() => open({ type: 'position', id: p.id, line: p })}
-              >
-                编辑
-              </button>
-            </div>
-          ))}
-        </div>
       )}
-      {!!categories.length && !row.lines.length && <small className="emptySmall">暂无关联账户</small>}
-      {row.budget && <CardBudget data={row.budget} section={row} metrics={metrics} />}
-      {!!row.extras.length && (
-        <div className="extraMetrics">
-          {row.extras.map((extra) => (
-            <div key={extra.label}>
-              <small>{extra.label}</small>
-              <b>{extra.value || '—'}</b>
-            </div>
-          ))}
-        </div>
-      )}
-    </Panel>
+    </section>
   )
 }
 
@@ -331,6 +362,19 @@ export function Special({ selected }: { selected: string }) {
     'special',
     [state.rev, state.market.revision, state.today].join(':'),
   )
+  const previous = useRef<string[] | undefined>(undefined)
+  useEffect(() => {
+    if (!data) return
+    const ids = data.sections.map((r) => r.id)
+    if (!selected && previous.current) {
+      const added = ids.find((id) => !previous.current!.includes(id))
+      if (added)
+        document
+          .querySelector('[data-module="' + CSS.escape(added) + '"]')
+          ?.scrollIntoView({ block: 'nearest' })
+    }
+    previous.current = ids
+  }, [data, selected])
   if (error)
     return (
       <p role="alert" className="error">
@@ -338,16 +382,32 @@ export function Special({ selected }: { selected: string }) {
       </p>
     )
   if (!data) return <Loading />
-  if (!data.sections.length) return <Empty title="暂无专项" desc="新增专项后，选择需要统计的账户分类。" />
+  if (!data.sections.length)
+    return (
+      <div className="panel specialEmpty">
+        <Layers3 size={32} />
+        <h2>创建第一个专项</h2>
+      </div>
+    )
+  const visible = data.sections
+    .filter((row) => !selected || row.id === selected)
+    .sort((a, b) => Number(b.id === presetId) - Number(a.id === presetId))
   return (
-    <PageLayout page="special">
-      {data.sections
-        .filter((row) => !selected || row.id === selected)
-        .map((row) => (
-          <Module key={row.id} id={row.id} label={row.name}>
-            <SpecialPanel row={row} defaults={data.fields[row.kind]} rev={data.rev} />
-          </Module>
-        ))}
+    <PageLayout page="special" className={selected ? 'specialDetail' : 'specialWall'}>
+      {visible.map((row) => (
+        <Module key={row.id} id={row.id} label={row.name}>
+          {row.kind === 'crypto' ? (
+            <CryptoInvestment
+              key={row.currency}
+              section={row}
+              defaults={data.fields.crypto}
+              compact={!selected}
+            />
+          ) : (
+            <SpecialPanel row={row} defaults={data.fields[row.kind]} rev={data.rev} compact={!selected} />
+          )}
+        </Module>
+      ))}
     </PageLayout>
   )
 }

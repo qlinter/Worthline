@@ -1,3 +1,4 @@
+import { cash, unitPrice, sumValues, percentText } from './amounts'
 import { useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
 import {
@@ -17,8 +18,6 @@ import {
   More,
   Secret,
   useBook,
-  cash,
-  fmt,
   tone,
   quoted,
   Empty,
@@ -28,7 +27,6 @@ import {
 } from './shared'
 import { Trend, Donut, sliceColor, Point } from './Charts'
 import { categoryKey } from './accountFields'
-import { sumValues } from './amounts'
 import { CashSummary } from './Insights'
 import type { View, State } from './types'
 
@@ -117,7 +115,7 @@ function MarketPreview() {
               <span>
                 {k} / {['USD', 'HKD', 'SGD'].includes(k) ? 'CNY' : 'USD'}
               </span>
-              <strong>{q ? fmt(q.price, +q.price < 10 ? 4 : 2) : '—'}</strong>
+              <strong title={q?.price}>{unitPrice(q?.price)}</strong>
               <small className={q?.stale ? 'negative' : ''} title={q ? q.source + ' · ' + quoted(q) : ''}>
                 {q
                   ? q.stale
@@ -156,8 +154,8 @@ function Net() {
           <>
             <span className={tone(delta.total)}>
               {+delta.total < 0 ? <ArrowDownRight /> : +delta.total > 0 ? <ArrowUpRight /> : null}
-              <Secret>{cash(delta.total, 2, true)}</Secret>
-              {+base.net > 0 && <Secret>{fmt((+delta.total / +base.net) * 100, 2, true) + '%'}</Secret>}
+              <Secret>{cash(delta.total, true)}</Secret>
+              {+base.net > 0 && <Secret>{percentText((+delta.total / +base.net) * 100, true)}</Secret>}
             </span>
             <span>较 {shortDate(base.on)} 确认</span>
           </>
@@ -236,7 +234,7 @@ function Allocation({ view }: { view: View }) {
                   {r.name}
                 </span>
                 <strong>{cash(r.exact)}</strong>
-                <span>{fmt((r.value / total) * 100, 1)}%</span>
+                <span>{percentText((r.value / total) * 100)}</span>
               </div>
             ))}
           </div>
@@ -281,7 +279,7 @@ function Contributions() {
                   style={{ width: (Math.abs(+r.delta) * 100) / mx + '%' }}
                 />
               </span>
-              <strong className={tone(r.delta)}>{cash(r.delta, 2, true)}</strong>
+              <strong className={tone(r.delta)}>{cash(r.delta, true)}</strong>
             </button>
           ))}
         </div>

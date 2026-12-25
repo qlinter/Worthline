@@ -1,7 +1,15 @@
 import { test, expect, Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { pageTitles } from '../ui/pages'
-import { click, openDemo, openPage as checkPage, lastMonth, pagesWithChecklistLast } from './navigation'
+import {
+  clickSetting,
+  openSettings,
+  click,
+  openDemo,
+  openPage as checkPage,
+  lastMonth,
+  pagesWithChecklistLast,
+} from './navigation'
 import { demoGallery } from './gallery'
 const gallery = demoGallery()
 const screenshot = async (page: Page, label: string) => {
@@ -26,13 +34,13 @@ test('demo, pages and responsive layout', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 970 })
   }
   await openDemo(page)
-  await expect(page.locator('.side nav button span')).toHaveText([
+  await expect(page.locator('.side nav > button span')).toHaveText([
     '总览',
     '账户与资产',
     '专项资产',
     '资金安排',
     '盘点与分析',
-    '数据与行情',
+    '设置',
   ])
   await expect(page.locator('.bigNet')).toContainText('¥')
   await expect(page.locator('.trendWrap svg').first()).toBeVisible()
@@ -166,7 +174,8 @@ test('grouped navigation keeps the selected day and protects unsaved checklist e
   await expect(nav.getByRole('button')).toHaveCount(6)
   await click(page, '账户与资产')
   const accountRows = page.locator('.accountTable tbody tr')
-  await expect(accountRows.first()).toContainText('已记录')
+  await expect(accountRows.first().locator('time')).toHaveText(/^\d{4}-\d{2}-\d{2}$/)
+  await expect(accountRows.first()).not.toContainText('已记录')
   await expect(page.locator('.accountTable')).not.toContainText(/本月已核|本月待核/)
   const side = page.locator('.side')
   const original = (await side.boundingBox())!.width
@@ -175,7 +184,10 @@ test('grouped navigation keeps the selected day and protects unsaved checklist e
   expect((await side.boundingBox())!.width).toBeLessThan(original)
   await click(page, '专项资产')
   await expect(page.locator('.budgetPanel')).toContainText('Card Vault')
-  await expect(page.locator('.cardBudget')).toContainText('不计入资产或负债')
+  await expect(page.locator('.cardBudget')).not.toContainText('不计入资产或负债')
+  await click(page, '更新本月')
+  await expect(page.getByRole('dialog')).toContainText('不计入资产或负债')
+  await click(page, '取消')
   await click(page, '盘点与分析')
   const day = new Date((await page.locator('.stampDate').innerText()).trim() + 'T00:00:00Z')
   day.setUTCDate(day.getUTCDate() + 1)
@@ -216,7 +228,7 @@ test('grouped navigation keeps the selected day and protects unsaved checklist e
   await click(page, '月度对账')
   const today = (await page.locator('.stampDate').innerText()).trim()
   await expect(page.getByLabel('对账月份')).toHaveValue(today.slice(0, 7))
-  await click(page, '数据与行情')
+  await clickSetting(page, '数据与行情')
   await expect(page.locator('.sectionTabs [aria-current]')).toHaveText('数据管理')
   await expect(page.locator('.auditLog .scrollList')).toBeHidden()
   await page.locator('.auditLog summary').click()
@@ -233,7 +245,12 @@ test('grouped navigation keeps the selected day and protects unsaved checklist e
   await page.setViewportSize({ width: 320, height: 780 })
   await checkFit(page, '展开历史行情')
   await click(page, '展开导航')
-  await expect(nav.getByRole('button')).toHaveCount(6)
+  await expect(nav.locator(':scope > button')).toHaveCount(6)
+  await expect(nav.getByRole('button', { name: '设置', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
+  await expect(nav.getByRole('button', { name: '数据与行情' })).toBeFocused()
   await click(page, '盘点与分析')
   await click(page, '月度对账')
   await click(page, '上月')
@@ -297,7 +314,7 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
         const aligned = await page.locator('.accountTable tbody tr').evaluateAll((rows) =>
           rows.every((row) => {
             const centers = Array.from(row.querySelectorAll('td'))
-              .slice(-3)
+              .slice(-2)
               .map((cell) => {
                 const rect = cell.getBoundingClientRect()
                 return rect.top + rect.height / 2
@@ -305,7 +322,7 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
             return Math.max(...centers) - Math.min(...centers) < 1
           }),
         )
-        expect.soft(aligned, '账户日期、状态和操作 ' + width).toBe(true)
+        expect.soft(aligned, '账户核对日与操作 ' + width).toBe(true)
       }
       if (label === '行情中心' && width <= 768) {
         const group = page.locator('.marketTable tbody + tbody').first()
@@ -380,12 +397,22 @@ test('market default, fixed comparison, frozen version and drill down by currenc
   await click(page, '保存设置')
   await expect(dialog).toBeHidden()
   await mode.selectOption('fixed')
-  await expect(page.locator('.insightPage')).toContainText('固定汇率 · USD 5')
-  await expect(page.locator('.insightPage')).toContainText('达到 2%')
+  await expect(page.locator('.insightPage')).toContainText('固定汇率 · USD 5.00')
+  await expect(page.locator('.insightPage')).toContainText('达到 2.00%')
   await expect(page.locator('.insightPage')).toContainText('固定减实时')
   await mode.selectOption({ index: 2 })
   await click(page, '查看报表')
   await expect(dialog).toContainText('已确认净资产')
+  await click(page, '行情证据')
+  const btc = dialog.locator('.pair').filter({ hasText: 'BTC/USD' })
+  await expect(btc.locator('b')).toHaveText(/^\d{2},\d{3}\.00$/)
+  await click(page, '核对差异')
+  const bank = dialog.locator('.pair').filter({ hasText: '日常账户' })
+  await expect(bank.locator('small')).toHaveText(/^参考值 \d{3},\d{3}\.00 CNY$/)
+  await expect(bank.locator('.amountUnit .unitCode')).toHaveText('CNY')
+  const wallet = dialog.locator('.pair').filter({ hasText: '长期钱包' })
+  await expect(wallet.locator('small')).toHaveText('参考值 0.24 BTC')
+  await expect(wallet.locator('.unitCode')).toHaveText('BTC')
   await click(page, '关闭')
   await page.getByLabel('分布维度').selectOption('地区')
   await expect(page.locator('.insightPage')).toContainText('中国香港')
@@ -487,14 +514,16 @@ test('education goals and store distributions do not post cash', async ({ page }
   await dialog.getByLabel('目标金额').fill('350000')
   await widths(page)
   await click(page, '保存设置')
+  await click(page, '查看详情 教育基金')
   await expect(page.locator('.stageBox').first()).toContainText('阶段一')
   await expect(page.locator('main')).toContainText('累计净变化')
+  await click(page, '全部专项')
   await page.getByRole('button', { name: /更新投入与回收/ }).click()
   await dialog.getByLabel('本次回收').fill('22800')
   await click(page, '保存更新')
   await expect(page.locator('.returnBox')).toContainText('29,000')
-  await expect(page.locator('.stageBox').last()).toContainText('39,000')
-  await expect(page.locator('.stageBox').last()).toContainText('26.00%')
+  await expect(page.locator('.returnBox')).toContainText('39,000')
+  await expect(page.locator('.returnBox')).toContainText('26.00%')
   await widths(page)
   await click(page, '总览')
   await expect(page.locator('.bigNet')).toHaveText(net)
@@ -514,11 +543,12 @@ test('card spending replaces month totals without changing assets or confirmed d
   await click(page, '暂存草稿')
   await expect(page.locator('.draftList')).toContainText('对账草稿')
   await checkPage(page, '专项资产')
+  await click(page, '查看详情 球星卡')
   const stats = page.locator('.budgetStats')
   const totals = page.locator('.budgetTotals')
   const budget = dialog.getByLabel('月度预算（元）')
   const spent = dialog.getByLabel(/已消费总额（元）/)
-  await expect(stats).toContainText('本月剩余¥200.00')
+  await expect(stats).toContainText('剩余¥200.00')
   await expect(totals.locator('.budgetOver strong')).toHaveText('¥500.00')
   await expect(totals).toContainText('净超支 ¥300.00')
   await click(page, '更新本月')
@@ -532,7 +562,7 @@ test('card spending replaces month totals without changing assets or confirmed d
   await spent.fill('1050.01')
   await dialog.getByLabel('备注（选填）').fill('只更新消费总额')
   await click(page, '保存本月记录')
-  await expect(stats).toContainText('本月超支¥50.01')
+  await expect(stats).toContainText('超支¥50.01')
   await expect(totals.locator('.budgetOver strong')).toHaveText('¥550.01')
   await click(page, '补录往月')
   await expect(spent).toHaveValue('1500.00')
@@ -572,6 +602,7 @@ test('card spending replaces month totals without changing assets or confirmed d
   await click(page, '上月')
   await expect(page.locator('.chosenKeep')).toHaveCount(2)
   await checkPage(page, '专项资产')
+  await click(page, '查看详情 球星卡')
   await click(page, '编辑 Card Vault')
   await dialog.getByLabel(/收藏品估值/).fill('35200')
   await dialog.getByLabel('余额核对日').fill(await lastMonth(page))
@@ -692,6 +723,7 @@ test('Card Vault and debts are updated by full account balance in both views', a
   await dialog.getByLabel(/收藏品估值/).fill('39700.45')
   await click(page, '保存修改')
   await expect(cards.locator('.specialSummary')).toContainText('39,700.45')
+  await click(page, '查看详情 球星卡')
   await cards.getByRole('button', { name: '添加账户' }).click()
   await expect(dialog.getByLabel('账户名称')).toHaveValue('Card Vault')
   await expect(dialog.getByRole('combobox', { name: '分类', exact: true })).toHaveValue('球星卡')
@@ -713,7 +745,11 @@ test('Card Vault and debts are updated by full account balance in both views', a
   ).toContainText('39,700.45')
   await click(page, '负债')
   await expect(page.locator('.accountTable')).not.toContainText('Card Vault')
-  await page.getByRole('row').filter({ hasText: '长期借款' }).getByText('编辑').click()
+  await page
+    .getByRole('row')
+    .filter({ hasText: '长期借款' })
+    .getByRole('button', { name: '编辑 长期借款' })
+    .click()
   await dialog.getByLabel(/待还金额/).fill('80000')
   await click(page, '保存修改')
   await expect(page.locator('.metric.debt')).toContainText('88,200.00')
@@ -804,7 +840,7 @@ test('contextual help is searchable on every page and preserves unsaved balances
       await click(page, '上月')
       await page.getByLabel('日常账户 清单实数').fill('777.09')
     }
-    await click(page, '使用说明')
+    await clickSetting(page, '使用说明')
     const help = page.getByRole('dialog', { name: '使用说明' })
     await expect(help.locator('details[open]')).toHaveCount(0)
     await expect(help.locator('.concepts button[aria-expanded="true"]')).toHaveCount(0)
@@ -858,7 +894,7 @@ test('contextual help is searchable on every page and preserves unsaved balances
     await page.keyboard.press('Escape')
     await expect(help).toBeHidden()
     if (title === '专项资产') {
-      await click(page, '使用说明')
+      await clickSetting(page, '使用说明')
       await expect(help.locator('details[open]')).toHaveCount(0)
       await help.getByRole('button', { name: '关闭' }).click()
     }
@@ -874,7 +910,7 @@ test('concept shortcuts open the corresponding list or settings from help', asyn
     ['专项', '查看专项', '专项资产'],
     ['账户', '查看账户', '账户与资产'],
   ]) {
-    await click(page, '使用说明')
+    await clickSetting(page, '使用说明')
     await guide.locator('.concepts').getByText(concept, { exact: true }).click()
     const shortcut = guide.getByRole('button', { name: action, exact: true })
     await shortcut.click()
@@ -899,9 +935,11 @@ test('follows system theme, persists a manual choice and preserves work on switc
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await screenshot(page, 'dark-welcome')
   await openDemo(page)
+  await openSettings(page)
   await expect(picker).toHaveValue('system')
   await picker.selectOption('light')
   await page.reload()
+  await openSettings(page)
   await expect(picker).toHaveValue('light')
   await expect(root).toHaveAttribute('data-theme', 'light')
   await picker.selectOption('system')
