@@ -23,6 +23,9 @@ from . import (
     books,
     card_budget,
     checklist,
+    crypto_ledger,
+    crypto_sheet,
+    crypto_table,
     current_sheet,
     evidence,
     exports,
@@ -104,7 +107,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 else 6 * 1024 * 1024
                 if req.url.path == "/api/mutate/evidence"
                 else migration.LIMIT
-                if req.url.path == "/api/import"
+                if req.url.path in ("/api/import", "/api/crypto/preview")
                 else 1024 * 1024
             )
             size = req.headers.get("content-length", "")
@@ -256,7 +259,11 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "positions": [ledger.normalize_use(p) for p in inputs.positions],
                 "positionBalances": {
                     p["id"]: dict(
-                        checked=o["on"], base=dec(value), observation=o["id"], last=last_write[p["id"]]
+                        checked=o["on"],
+                        base=dec(value),
+                        observation=o["id"],
+                        last=last_write[p["id"]],
+                        historyRev=p.get("historyRev", 0),
                     )
                     for p, o, value in ledger.editable_balances(b, on, rows=balances)
                 },
@@ -397,6 +404,31 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     section["budget"] = card_budget.summary(b, on, section["id"])
             return {**data, "rev": b.rev}
 
+    @app.get("/api/crypto")
+    def crypto(request: Request, scope: str = "main", section: str = specials.CRYPTO):
+        with session(request) as (_, b):
+            return crypto_ledger.overview(b, scope, section)
+
+    @app.post("/api/crypto/preview")
+    async def crypto_preview(
+        request: Request, owner: str, section: str = specials.CRYPTO, fmt: str = "xlsx"
+    ):
+        with session(request):
+            pass
+        blob = await request.body()
+        tables = await run_in_threadpool(crypto_table.read, blob, fmt)
+        with session(request) as (_, b):
+            doc = crypto_sheet.mapped_preview(b, owner, section, tables)
+            runtime.crypto_preview = doc
+            return crypto_sheet.public(doc)
+
+    @app.post("/api/crypto/map")
+    def crypto_map(request: Request, data: dict):
+        with session(request) as (_, b):
+            doc = crypto_sheet.remap(b, runtime.crypto_preview, data)
+            runtime.crypto_preview = doc
+            return crypto_sheet.public(doc)
+
     @app.get("/api/changes")
     def changes(request: Request, scope: str, start: str = "", end: str = ""):
         with session(request) as (_, b):
@@ -408,11 +440,18 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             return pricing.latest(b, day(on))
 
     @app.get("/api/position/{pid}")
-    def position(request: Request, pid: str):
+    def position(request: Request, pid: str, full: bool = False):
         with session(request) as (_, b):
+            pos = b.require("position", pid)
             return {
-                "position": ledger.normalize_use(b.require("position", pid)),
-                "history": [o for o in reversed(b.all("observation")) if o["position"] == pid],
+                "rev": b.rev,
+                "position": ledger.normalize_use(pos),
+                "history": ledger.balance_history(b, pid),
+                "holding": next(
+                    (p for p in ledger.all_accounts(b, today())["lines"] if p["id"] == pid), None
+                )
+                if full
+                else None,
                 "evidence": [f for f in reversed(b.all("evidence")) if f["position"] == pid],
             }
 

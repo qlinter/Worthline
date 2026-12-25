@@ -6,6 +6,7 @@ import csv
 import hashlib
 import re
 import sys
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal as D
 from io import BytesIO, StringIO
@@ -435,6 +436,26 @@ def sheet_preview(kind, rows):
     }
 
 
+@contextmanager
+def spreadsheet(blob):
+    """Share size, active content and external-link checks across local .xlsx readers."""
+    check(0 < len(blob) <= LIMIT, "文件应非空，最大为 5 MB")
+    with ZipFile(BytesIO(blob)) as archive:
+        info = archive.infolist()
+        check(len(info) <= 300 and sum(i.file_size for i in info) < 24 * 1024 * 1024, "工作簿过大")
+        check(
+            not any(
+                "vbaproject" in n.lower() or "externallinks" in n.lower() for n in archive.namelist()
+            ),
+            "不接受宏或外部工作簿链接",
+        )
+        wb = openpyxl.load_workbook(BytesIO(blob), read_only=True, data_only=False, keep_links=False)
+        try:
+            yield wb, archive
+        finally:
+            wb.close()
+
+
 def parse_file(filename, blob, options=None, purposes=None, custodies=None, owners=None):
     check(0 < len(blob) <= LIMIT, "文件应非空，最大为 5 MB")
     try:
@@ -443,46 +464,30 @@ def parse_file(filename, blob, options=None, purposes=None, custodies=None, owne
                 iter(csv.reader(StringIO(blob.decode("utf-8-sig")))), options, purposes, custodies, owners
             )
         check(filename.lower().endswith(".xlsx"), "仅支持 .xlsx 或 UTF-8 CSV")
-        with ZipFile(BytesIO(blob)) as archive:
-            info = archive.infolist()
-            check(len(info) <= 300 and sum(i.file_size for i in info) < 24 * 1024 * 1024, "工作簿过大")
+        with spreadsheet(blob) as (wb, archive):
+            if set(wb.sheetnames) == {MAIN, EDU}:
+                return legacy(wb, archive)
+            current = CURRENT_SHEET in wb.sheetnames
             check(
-                not any(
-                    "vbaproject" in n.lower() or "externallinks" in n.lower() for n in archive.namelist()
-                ),
-                "不接受宏或外部工作簿链接",
+                current or "持仓" in wb.sheetnames or len(wb.sheetnames) == 1,
+                "无法识别双账本模板，请使用标准表",
             )
-            wb = openpyxl.load_workbook(BytesIO(blob), read_only=True, data_only=False, keep_links=False)
-            try:
-                if set(wb.sheetnames) == {MAIN, EDU}:
-                    return legacy(wb, archive)
-                current = CURRENT_SHEET in wb.sheetnames
-                check(
-                    current or "持仓" in wb.sheetnames or len(wb.sheetnames) == 1,
-                    "无法识别双账本模板，请使用标准表",
-                )
-                ws = (
-                    wb[CURRENT_SHEET] if current else wb["持仓"] if "持仓" in wb.sheetnames else wb.active
-                )
-                check(
-                    (ws.max_row or 0) <= (10001 if current else 2001) and (ws.max_column or 0) <= 32,
-                    "超出模板行列范围",
-                )
+            ws = wb[CURRENT_SHEET] if current else wb["持仓"] if "持仓" in wb.sheetnames else wb.active
+            check(
+                (ws.max_row or 0) <= (10001 if current else 2001) and (ws.max_column or 0) <= 32,
+                "超出模板行列范围",
+            )
 
-                def values():
-                    for row in ws.iter_rows(max_col=ws.max_column or 32):
-                        check(
-                            not any(c.data_type == "f" for c in row), "标准导入不接受公式，请先粘贴为数值"
-                        )
-                        yield [c.value for c in row]
+            def values():
+                for row in ws.iter_rows(max_col=ws.max_column or 32):
+                    check(not any(c.data_type == "f" for c in row), "标准导入不接受公式，请先粘贴为数值")
+                    yield [c.value for c in row]
 
-                return (
-                    current_sheet.parse(values())
-                    if current
-                    else standardized(values(), options, purposes, custodies, owners)
-                )
-            finally:
-                wb.close()
+            return (
+                current_sheet.parse(values())
+                if current
+                else standardized(values(), options, purposes, custodies, owners)
+            )
     except Issue:
         raise
     except Exception:
@@ -697,6 +702,10 @@ def undo(book, batch):
     check(not r.get("undone"), "已撤回")
     related = set(r["added"] + r["matched"])
     msg = "该批次已有后续记录，请用新盘点更正，已确认报表不会改变"
+    check(
+        not any(p["id"] in related and p.get("historyRev", 0) > r["rev"] for p in book.all("position")),
+        msg,
+    )
     check(
         not any(
             s["rev"] > r["rev"]

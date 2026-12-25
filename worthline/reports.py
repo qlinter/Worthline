@@ -31,7 +31,14 @@ def special_assets(book, on):
             entries.setdefault(row["position"], []).append(row)
     sections = []
     options = category_options(book)
-    for section in specials.catalog(book).values():
+    catalog = specials.catalog(book)
+    counts = {}
+    if any(row["kind"] == "crypto" for row in catalog.values()):
+        for trade in book.all("crypto_trade"):
+            key = specials.section_id(trade)
+            by_owner = counts.setdefault(key, {})
+            by_owner[trade["book"]] = by_owner.get(trade["book"], 0) + 1
+    for section in catalog.values():
         section["categories"] = [k for k in section["categories"] if k in options]
         sections.append(section)
         matches = [p for p in lines if category_key(p) in section["categories"]]
@@ -40,7 +47,10 @@ def special_assets(book, on):
             total = money(sum((D(p["cny"]) * p["sign"] for p in matches), ZERO))
         section["total"] = total
         section["lines"] = matches
-        if section["kind"] == "goal":
+        if section["kind"] == "crypto":
+            section["tradeBooks"] = counts.get(section["id"], {})
+            section["trades"] = sum(section["tradeBooks"].values())
+        elif section["kind"] == "goal":
             section["plan"] = targets.progress(book, total, section["id"])
         elif section["kind"] == "returns":
             section["lines"] = [targets.store(p, entries.get(p["id"], [])) for p in matches]

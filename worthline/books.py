@@ -92,6 +92,10 @@ def manage(book, data):
         check(not details["allocated"], "仍有账户划拨至此账本，请先调整划拨比例")
         check(not details["entries"], "请先调整重大资产变动的所属账本")
         check(not details["plans"], "请先处理未完成的收支计划")
+        check(
+            not any(t["book"] == key for t in book.all("crypto_trade")),
+            "请先在专项资产中转移或删除此账本的 Crypto 交易记录",
+        )
     name = sheet_label(old["name"] if removed else data.get("name", old.get("name")), "账本名称", 24)
     if data.get("education") is True:
         check(not key and rows["edu"].get("optional"), "划拨账本已设置，请刷新后重试", 409)

@@ -405,7 +405,8 @@ class Vault:
         pattern = re.compile(
             r"\d{4}-\d\d-\d\d-(?:\d{6}-[a-f0-9]{6}-)?"
             + tag
-            + r"(?:daily|hourly|once|weekly|monthly|save|folder|manual|independent|export|report|before-restore|before-move|before-account|before-delete|import|undo)\.wlb"
+            + r"(?:daily|hourly|once|weekly|monthly|save|folder|manual|independent|export|report|"
+            + r"before-restore|before-move|before-account|before-delete|before-history|before-crypto|import|undo)\.wlb"
         )
         try:
             if not folder.is_dir() or folder.resolve() != folder.absolute():
@@ -510,12 +511,14 @@ class Vault:
         book = self.ledger
         if rev is not None:
             check(rev == book.rev, "账本有新改动，请刷新后核对", 409)
-        if before:
-            self.backup(before)
         image = book.db.serialize()
         book.db.execute("BEGIN IMMEDIATE")
         try:
             yield book
+            # Invalid or cancelled edits should not clutter the backup folder.
+            # Protect the unmodified image before committing any validated change.
+            if before and self.root:
+                self.backup(before, blob=self.bytes(image=image))
             if action:
                 book.audit(action)
             if not background:

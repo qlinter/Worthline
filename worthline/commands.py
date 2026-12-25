@@ -8,6 +8,8 @@ from . import (
     books,
     card_budget,
     checklist,
+    crypto_ledger,
+    crypto_sheet,
     evidence,
     insights,
     ledger,
@@ -62,6 +64,14 @@ def save_balance(book, data):
     return result
 
 
+def revise_balance(book, data, *, remove):
+    affected = ledger.revise_balance(book, data, remove=remove)
+    # Moving a check can affect two disjoint intervals, each ending at the
+    # next dated check. Only recalculate existing estimates in those intervals.
+    for on in sorted(affected):
+        reports.refresh_estimates(book, on, position=data["id"])
+
+
 def update_returns(book, data):
     """Save a single update in the same transaction, including the optional valuation."""
     pid = targets.add_returns(book, data)
@@ -110,6 +120,15 @@ class BookCommands:
             ),
             "close": Action("关闭账户", lambda b, d: ledger.close_position(b, d["id"])),
             "balance": Action("更新账户余额", save_balance, reply=True, refresh=True),
+            "correct_balance": Action(
+                "修改核对记录", partial(revise_balance, remove=False), refresh=True
+            ),
+            "delete_balance": Action(
+                "删除核对记录",
+                partial(revise_balance, remove=True),
+                refresh=True,
+                before="before-history",
+            ),
             "reconcile": Action(
                 "月度对账并保存月报", self.reconcile, reply=True, refresh=True, after="report"
             ),
@@ -125,6 +144,11 @@ class BookCommands:
             ),
             "update_returns": Action("更新投入与回收", update_returns, refresh=True),
             "return_entry": Action("管理投入与回收明细", targets.record_return, reply=True),
+            "crypto_trade": Action("维护 Crypto 投资记录", crypto_ledger.save, reply=True),
+            "crypto_delete": Action("删除 Crypto 投资记录", crypto_ledger.delete, before="before-crypto"),
+            "crypto_import": Action(
+                "导入 Crypto 投资记录", self.import_crypto, reply=True, before="import"
+            ),
             "card_budget": Action("保存专项月度预算和消费", card_budget.save),
             "budget_base": Action("调节专项超支基数", card_budget.set_over_base),
             "card_budget_remove": Action("删除专项月度预算和消费", card_budget.remove),
@@ -158,6 +182,9 @@ class BookCommands:
         check(doc, "请重新预览文件")
         return migration.commit(book, doc, data)
 
+    def import_crypto(self, book, data):
+        return crypto_sheet.commit(book, self.runtime.crypto_preview, data)
+
     def execute(self, vault: Vault, command: str, data: dict):
         check(type(data.get("rev")) is int, "缺少账本版本")
         if command in ledger.OPTION_TITLES:
@@ -179,6 +206,8 @@ class BookCommands:
         # Clear previews and start background work only after durable persistence.
         if command == "commit":
             self.runtime.previews.clear()
+        if command == "crypto_import":
+            self.runtime.crypto_preview = None
         if action.refresh:
             self.runtime.queue_recent()
         return {"rev": vault.ledger.rev, "warning": vault.warning, **(result if action.reply else {})}

@@ -18,6 +18,70 @@ def account(book, **changes):
     )
 
 
+def test_edit_note_skips_valuation_and_moving_latest_revalues_only_once(book, monkeypatch):
+    pid = account(book, on="2024-04-01")["id"]
+    row = ledger.record_balance(book, dict(id=pid, on="2024-04-03", value=50))
+    data = dict(id=pid, observation=row["id"], on=row["on"], value="50", note="仅备注")
+    dates = []
+    monkeypatch.setattr(reports, "refresh_estimates", lambda _, on, **kw: dates.append(on))
+    commands.revise_balance(book, data, remove=False)
+    assert not dates and ledger.balance_history(book, pid)[0]["note"] == "仅备注"
+    commands.revise_balance(book, {**data, "on": "2024-04-02"}, remove=False)
+    assert dates == ["2024-04-02"]
+
+
+def test_move_check_between_dates_preserves_source_and_closed_accounts(book, vault):
+    api = commands.BookCommands(SimpleNamespace(queue_recent=lambda: None))
+    a, b, c, d, e = [f"2024-05-0{i}" for i in range(1, 6)]
+    pid = account(book, on=a, value=10)["id"]
+    row = ledger.observe(book, book.require("position", pid), b, 25, source="表格!2", batch="old")
+    ledger.record_balance(book, dict(id=pid, on=c, value=30))
+    for on in [a, b, c, d, e]:
+        reports.record_estimate(book, on)
+    book.put("import", dict(added=[], matched=[pid], rev=book.rev), key="old")
+    data = dict(id=pid, observation=row["id"], on=d, value=44)
+    api.execute(vault, "correct_balance", {**data, "rev": book.rev})
+    corrected = book.require("observation", row["id"])
+    assert corrected["source"] == "表格!2" and corrected["batch"] == "old"
+    with pytest.raises(Issue, match="后续记录"):
+        migration.undo(book, "old")
+    assert [book.require("estimate", "main:" + day)["net"] for day in [a, b, c, d, e]] == [
+        "10.00",
+        "10.00",
+        "30.00",
+        "44.00",
+        "44.00",
+    ]
+    with vault.change():
+        ledger.record_balance(book, dict(id=pid, on=today(), value=0))
+        ledger.close_position(book, pid)
+    closed = ledger.balance_history(book, pid)[0]
+    for cmd in ("correct_balance", "delete_balance"):
+        with pytest.raises(Issue, match="关闭记录"):
+            api.execute(
+                vault, cmd, {**data, "observation": closed["id"], "confirm": True, "rev": book.rev}
+            )
+    api.execute(vault, "correct_balance", {**data, "on": "2024-04-30", "rev": book.rev})
+    assert ledger.balance(book, pid, "2024-04-30") == 44
+    assert ledger.balance(book, pid, today()) is None
+    assert book.require("estimate", "main:" + d)["net"] == "30.00"
+
+
+def test_history_rejects_lost_legacy_coverage_and_negative_balances(book, vault):
+    api = commands.BookCommands(SimpleNamespace(queue_recent=lambda: None))
+    pid = account(book, on="2024-05-01", value=100)["id"]
+    row = ledger.balance_history(book, pid)[0]
+    ledger.record_balance(book, dict(id=pid, on="2024-05-03", value=200))
+    book.put("event", dict(src=pid, dst="", on="2024-05-02", amount="80", fee="0", seq=2))
+    data = dict(rev=book.rev, id=pid, observation=row["id"])
+    with pytest.raises(Issue, match="旧版流水"):
+        api.execute(vault, "delete_balance", {**data, "confirm": True})
+    with pytest.raises(Issue, match="负"):
+        api.execute(vault, "correct_balance", {**data, "on": row["on"], "value": 10})
+    assert book.require("observation", row["id"]) == row
+    assert ledger.balance(book, pid, "2024-05-02") == 20
+
+
 def test_only_closed_accounts_can_be_removed_and_history_survives(tmp_path):
     end = "2024-01-31"
     password = "synthetic-password"

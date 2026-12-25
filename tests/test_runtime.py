@@ -36,6 +36,97 @@ def put(http, on=None):
     return http.post("/api/mutate/position", json=data)
 
 
+def test_balance_history_changes_are_scoped_ordered_and_backed_up(http):
+    create(http)
+    vault = http.app.state.runtime.vault
+    book = vault.ledger
+
+    def change(command, status=200, **data):
+        result = http.post("/api/mutate/" + command, json={"rev": book.rev, **data})
+        assert result.status_code == status, result.json()
+        return result.json()
+
+    first, middle, end = "2024-01-31", "2024-02-01", "2024-02-02"
+    pid = change("position", name="甲", category="活期", unit="CNY", on=first, value=100)["id"]
+    path = "/api/position/" + pid + "?full=true"
+    original = http.get(path).json()["history"][0]
+    with vault.change():
+        snap = reports.freeze(
+            book, dict(scope="main", kind="month", on=first, items={pid: {"mode": "keep"}})
+        )
+        for date in (first, middle, end):
+            reports.record_estimate(book, date)
+    change("balance", id=pid, on=end, value=300)
+    change("balance", id=pid, on=end, value=400)
+    change("balance", id=pid, on=middle, value=200)
+    response = http.get(path).json()
+    newest, previous, backfill, initial = response["history"]
+    assert initial == original and previous["value"] == "300" and newest["value"] == "400"
+    other = change("position", name="乙", category="活期", unit="CNY", on=today(), value=1)["id"]
+    patch = dict(id=pid, observation=previous["id"], value="310.000000000000001", on=end, note="更正")
+    change("correct_balance", 409, **patch, rev=response["rev"])
+    for invalid in (
+        dict(id=other),
+        dict(on=first),
+        dict(value="-1"),
+        dict(on="2200-01-01"),
+        dict(note="a" * 501),
+    ):
+        change("correct_balance", 422, **(patch | invalid))
+    change("correct_balance", **patch)
+    assert http.get(path).json()["holding"]["base"] == "400"
+    change("correct_balance", id=pid, observation=original["id"], on=first, value=99)
+    assert book.require("estimate", "main:" + first)["net"] == "99.00"
+    assert book.require("estimate", "main:" + middle)["net"] == "200.00"
+    assert book.require("snapshot", snap["id"]) == snap
+    delete = dict(id=pid, observation=newest["id"])
+    change("delete_balance", 422, **delete)
+    assert not any(f.endswith("-before-history.wlb") for f in vault.backups())
+    assert len(http.get(path).json()["history"]) == 4
+    change("delete_balance", **delete, confirm=True)
+    detail = http.get(path).json()
+    assert detail["holding"]["base"] == patch["value"]
+    assert detail["history"][0]["note"] == "更正"
+    assert book.require("estimate", "family:" + end)["net"] == "310.00"
+    backup = next(f for f in vault.backups() if f.endswith("-before-history.wlb"))
+    old = store.Vault.load(None, vault.backup_bytes(backup), PW, USER)
+    try:
+        assert ledger.balance(old.ledger, pid, today()) == 400
+    finally:
+        old.close()
+    change("delete_balance", 404, **delete, confirm=True)
+    change("delete_balance", id=pid, observation=backfill["id"], confirm=True)
+    assert book.require("estimate", "main:" + middle)["net"] == "99.00"
+    change("delete_balance", id=pid, observation=initial["id"], confirm=True)
+    assert book.get("estimate", "main:" + first) is None
+    change("delete_balance", 422, id=pid, observation=previous["id"], confirm=True)
+    assert book.require("snapshot", snap["id"]) == snap
+
+
+def test_history_protection_failure_rolls_back_before_persistence(http, monkeypatch):
+    create(http)
+    pid = put(http, "2025-01-01").json()["id"]
+    vault = http.app.state.runtime.vault
+    with vault.change() as book:
+        last = ledger.record_balance(book, dict(id=pid, on=today(), value=5))
+    before = vault.path.read_bytes()
+    rev = book.rev
+    original = ledger.balance_history(book, pid)
+
+    def unavailable(reason, *, blob):
+        assert reason == "before-history" and blob.startswith(store.MAGIC)
+        raise Issue("模拟备份失败")
+
+    monkeypatch.setattr(vault, "backup", unavailable)
+    reply = http.post(
+        "/api/mutate/delete_balance",
+        json=dict(id=pid, observation=last["id"], rev=rev, confirm=True),
+    )
+    assert reply.status_code == 422
+    assert book.rev == rev and ledger.balance_history(book, pid) == original
+    assert vault.path.read_bytes() == before
+
+
 def test_tree_comparisons_require_the_displayed_ledger_day_and_quotes(http):
     params = dict(scope="main", on=today(), rev=0, market=0)
 

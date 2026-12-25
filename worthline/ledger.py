@@ -526,6 +526,64 @@ def record_balance(book, data):
     return row
 
 
+def balance_history(book, pid):
+    # Match balances(): the last inserted record wins when dates are equal.
+    rows = [o for o in reversed(book.all("observation")) if o["position"] == pid]
+    return sorted(rows, key=lambda o: o["on"], reverse=True)
+
+
+def revise_balance(book, data, *, remove):
+    """Correct one physical balance without reordering same-day checks or legacy postings."""
+    pid = string(data.get("id"), "账户编号")
+    pos = book.require("position", pid)
+    key = string(data.get("observation"), "记录编号")
+    old = book.require("observation", key)
+    check(old["position"] == pid, "该记录不属于此账户")
+    check(old["mode"] != "关闭", "系统关闭记录不可更改")
+    others = [
+        o["on"]
+        for o in book.all("observation")
+        if o["position"] == pid and o["id"] != key and o["mode"] != "关闭"
+    ]
+    on = old["on"]
+    if remove:
+        check(data.get("confirm") is True, "请确认删除核对记录")
+        check(others, "账户至少需保留一条核对记录，请改为修改余额")
+        book.remove("observation", key)
+    else:
+        on = day(data["on"])
+        value = dec(num(data["value"], label="余额或数量"))
+        note = string(data.get("note", old.get("note", "")), "备注", 500, True)
+        if on != old["on"]:
+            check(on not in others, "该日已有记录，请直接修改当天的记录")
+        if pos.get("closed"):
+            check(on <= pos["closed"], "核对日期不能晚于关闭日")
+            check(on != pos["closed"] or value == "0", "关闭日余额须为零")
+        book.put("observation", {**old, "on": on, "value": value, "note": note, "edited": stamp()})
+        if on == old["on"] and value == old["value"]:
+            # Editing a note does not affect valuation or account dates.
+            book.put("position", {**pos, "historyRev": book.rev + 1})
+            return set()
+    first = min(others) if remove else min([*others, on])
+    if first > pos["start"]:
+        check(
+            not any(
+                pid in (e["src"], e["dst"]) and e["on"] < first
+                for e in active_events(book.all("event"), today())
+            ),
+            "旧版流水前需保留一条核对记录",
+        )
+    # Keep a revision even after a deletion. Undoing an older import must not
+    # discard an edited account or remove its only remaining balance.
+    book.put("position", {**pos, "start": first, "historyRev": book.rev + 1})
+    validate_balances(book, [old["on"], on, first, today()])
+    # A check moved earlier already covers its former date unless another
+    # check starts in between. Avoid valuing that whole range twice.
+    if on < old["on"] and not any(on < d <= old["on"] for d in others):
+        return {on}
+    return {old["on"], on}
+
+
 def change_fields(book, data):
     typ = data["type"]
     check(typ in CHANGE_DIRECTIONS, "不支持此变动")

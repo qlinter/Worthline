@@ -1,15 +1,27 @@
-"""Editable category filters for non-posting goal, budget and return views."""
+"""Special sections and their independent account or investment scopes."""
 
-from .accounts import DEBT
-from .common import check, string, uid
+import re
 
+from .accounts import DEBT, UNITS
+from .common import check, dec, num, string, today, uid
+from .markets import COINS
+
+CRYPTO = "crypto-investment"
 PRESETS = {
     "education": ("教育基金", "goal", []),
     "cards": ("球星卡", "budget", ["球星卡"]),
     "stores": ("门店权益", "returns", ["门店权益"]),
+    CRYPTO: ("Crypto", "crypto", []),
 }
 FIELDS = {
-    "summary": {},
+    "summary": {"total": "账户合计", "count": "关联账户"},
+    "crypto": {
+        "net": "累计净投入",
+        "value": "当前市值",
+        "gain": "累计盈亏",
+        "distribution": "持仓分布",
+        "history": "长期趋势",
+    },
     "goal": {
         "target": "目标金额",
         "paid": "累计投入",
@@ -46,6 +58,7 @@ def catalog(book):
         )
         for key, (name, kind, keys) in PRESETS.items()
     }
+    rows[CRYPTO].update(currency="CNY", reconcile="all", accounts=[], tokens=[])
     for section in book.all("special"):
         if section["removed"]:
             # A deleted preset must override the built-in default even after upgrading.
@@ -56,16 +69,30 @@ def catalog(book):
                 section["labels"] = {k: v for k, v in section["labels"].items() if k in fields}
                 section["hidden"] = [k for k in section["hidden"] if k in fields]
             rows[section["id"]] = section
+    # Older versions allowed an unrelated category section named Crypto.
+    # Keep its label and give only the implicit portfolio a distinct name.
+    if CRYPTO in rows and "note" not in rows[CRYPTO]:
+        used = {r["name"].casefold() for k, r in rows.items() if k != CRYPTO}
+        index = 1
+        while rows[CRYPTO]["name"].casefold() in used:
+            rows[CRYPTO]["name"] = f"Crypto · {index}"
+            index += 1
     return rows
 
 
+def section_id(trade):
+    """Trades saved before portfolios had IDs belong to the original portfolio."""
+    return trade.get("section", CRYPTO)
+
+
 def links(book):
-    return [{k: row[k] for k in ("id", "name", "kind", "categories")} for row in catalog(book).values()]
+    keys = ("id", "name", "kind", "categories", "reconcile", "accounts")
+    return [{k: row[k] for k in keys if k in row} for row in catalog(book).values()]
 
 
 def set_category(book, category, selected):
     """Apply edits from the category side to the same records used by the special editor."""
-    sections = catalog(book)
+    sections = {k: row for k, row in catalog(book).items() if row["kind"] != "crypto"}
     check(
         isinstance(selected, list) and all(isinstance(k, str) and k in sections for k in selected),
         "关联专项有变化，请重新选择",
@@ -99,12 +126,65 @@ def reassign(book, old, new):
             book.put("special", row)
 
 
+def investment_settings(book, data, old, trades):
+    currency = data.get("currency", old.get("currency", "CNY"))
+    check(currency in ("CNY", "USD"), "请选择人民币或美元")
+    reconcile = data.get("reconcile", old.get("reconcile", "none"))
+    check(reconcile in ("all", "selected", "none"), "请选择持仓核对方式")
+    accounts = data.get("accounts", old.get("accounts", [])) if reconcile == "selected" else []
+    available = {p["id"] for p in book.all("position") if not p.get("closed") and p["unit"] in COINS}
+    check(
+        isinstance(accounts, list)
+        and all(k in available or k in old.get("accounts", []) for k in accounts),
+        "请选择有效的代币数量账户",
+    )
+    check(reconcile != "selected" or accounts, "请选择至少一个数量账户，或改用仅看交易")
+    previous = {t["symbol"]: t for t in old.get("tokens", [])}
+    values = data.get("tokens", old.get("tokens", []))
+    check(isinstance(values, list) and len(values) <= 100, "每个专项最多添加 100 种自定义代币")
+    tokens = {}
+    for item in values:
+        check(isinstance(item, dict), "请检查代币信息")
+        symbol = string(item.get("symbol"), "代币代码", 16).upper()
+        check(
+            re.fullmatch(r"[A-Z0-9]{1,16}", symbol) and not symbol.isdigit(), "代币代码请用英文字母和数字"
+        )
+        check(
+            symbol not in (*UNITS, "RMB", "CNH") and symbol not in tokens,
+            symbol + " 在系统或专项中已存在",
+        )
+        raw = item.get("price", "")
+        price = dec(num(raw, positive=True, label=symbol + " 美元单价")) if raw != "" else ""
+        prior = previous.get(symbol, {})
+        at = prior.get("on") if price == prior.get("price") and not item.get("update") else today()
+        tokens[symbol] = dict(symbol=symbol, price=price, on=at if price else "")
+    used = {t[k] for t in trades for k in ("buy", "sell", "feeUnit") if t.get(k)}
+    missing = used - set(UNITS) - tokens.keys()
+    check(not missing, "已有交易使用 " + "、".join(sorted(missing)) + "，请保留代币代码")
+    return dict(
+        currency=currency,
+        reconcile=reconcile,
+        accounts=list(dict.fromkeys(accounts)),
+        tokens=list(tokens.values()),
+    )
+
+
 def manage(book, data, options):
     rows = catalog(book)
     key = data.get("id", "")
     check(isinstance(key, str) and (not key or key in rows), "请选择有效专项")
     old = rows.get(key, {})
     check(not data.get("restore"), "专项已删除，请重新选择")
+    trades = (
+        [r for r in book.all("crypto_trade") if section_id(r) == key]
+        if old.get("kind") == "crypto"
+        else []
+    )
+    if trades:
+        check(
+            data.get("remove") is not True and data.get("kind", "crypto") == "crypto",
+            f"该专项还有 {len(trades)} 笔交易，请先转移或删除记录，再更改功能或删除专项",
+        )
     if data.get("remove") is True:
         check(old, "请选择要删除的专项")
         book.put("special", {**old, "removed": True})
@@ -116,13 +196,18 @@ def manage(book, data, options):
     )
     kind = data.get("kind", old.get("kind", "summary"))
     check(isinstance(kind, str) and kind in FIELDS, "请选择专项功能")
-    keys = data.get("categories", old.get("categories", []))
+    note = string(data.get("note", old.get("note", "")), "专项说明", 160, True)
+    keys = data.get("categories", old.get("categories", []) if old.get("kind") != "crypto" else [])
+    if kind == "crypto":
+        check(not data.get("categories"), "Crypto 专项按数量账户核对，请勿关联资产分类")
+        keys = []
     check(
         isinstance(keys, list)
         and all(isinstance(k, str) and k in options and options[k]["base"] not in DEBT for k in keys),
         "请选择有效的资产分类",
     )
     defaults = old if old.get("kind") == kind else {}
+    settings = investment_settings(book, data, defaults, trades) if kind == "crypto" else {}
     labels = data.get("labels", defaults.get("labels", {}))
     hidden = data.get("hidden", defaults.get("hidden", []))
     fields = FIELDS[kind]
@@ -148,11 +233,14 @@ def manage(book, data, options):
         r["label"] for r in extras
     ]
     check(len(set(visible)) == len(visible), "栏目名称不能重复")
+    check(kind not in ("summary", "crypto") or len(set(hidden)) < len(fields), "请至少显示一个栏目")
     entry = book.put(
         "special",
         dict(
             name=name,
             kind=kind,
+            note=note,
+            **settings,
             categories=list(dict.fromkeys(keys)),
             labels=labels,
             hidden=list(dict.fromkeys(hidden)),
