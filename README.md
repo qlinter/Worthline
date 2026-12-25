@@ -1,18 +1,18 @@
 # Worthline
 
-在 Windows 本机按原币余额或持仓数量管理个人资产和负债，以人民币查看净资产、自由现金和未来收支。平时更新账户，月末集中对账。
+v0.1.0 · Windows x64 · 本机个人资产管理
 
-[使用说明](docs/使用说明.md) · [启动与升级](docs/使用说明.md#启动与升级) · [专项资产](docs/使用说明.md#专项资产) · [Crypto](docs/使用说明.md#crypto) · [AI 分析](docs/使用说明.md#ai-分析) · [备份与恢复](docs/使用说明.md#备份与恢复) · [Excel 回填](docs/使用说明.md#excel-回填)
+按原币余额或持仓数量记账，以人民币查看净资产、自由现金和收支预测。月末集中对账，保留可追溯的报表版本。Crypto 专项单独按美元核算交易，持仓不会重复计入净资产。
 
-| 手上的版本 | 启动和更新 |
-| --- | --- |
-| 已配置的项目目录 | 双击根目录的 `Worthline启动器.exe`。更新同目录源码后重新启动，程序按需构建。 |
-| Windows 便携包 | 解压到独立目录，按包内 `RELEASE.md` 启动或升级。 |
-| 刚下载的源码 | 先完成[本地开发](#本地开发)配置，需要双击启动时再安装[项目启动器](#项目启动器)。 |
+## 从这里开始
 
-只把源码、测试和文档存入 Git。账本、备份、凭证、实填表格、密钥、AI 配置、个人分析报告和构建产物留在本机。
+- **已配置的项目目录**　双击根目录的 `Worthline启动器.exe`。更新源码后重新启动即可。
+- **Windows 便携包**　解压后按包内 `RELEASE.md` 启动。升级前先[创建并验证备份](docs/使用说明.md#备份与恢复)。
+- **新下载的源码**　按[本地开发](#本地开发)配置，按需安装[项目启动器](#项目启动器)。
 
-登录后展开侧栏「设置」，可进入「数据与行情」「管理账本」「配色」和「使用说明」。开启 AI 分析前请核对服务与发送范围，比例也会透露财务结构。
+[完整使用说明](docs/使用说明.md) · [首次使用](docs/使用说明.md#第一次使用) · [Excel 回填](docs/使用说明.md#excel-回填) · [专项资产](docs/使用说明.md#专项资产) · [Crypto 交易导入](docs/使用说明.md#导入-crypto-交易表) · [稳定币估算](docs/使用说明.md#稳定币估算) · [月度对账](docs/使用说明.md#月度对账) · [AI 分析](docs/使用说明.md#ai-分析)
+
+账本、凭证、备份、实填表格、密钥、分析报告与构建产物留在本机，勿提交到 Git。AI 分析可选，生成前请核对[发送范围](docs/使用说明.md#仅比例与金额的区别)。
 
 ## 本地开发
 
@@ -44,7 +44,7 @@ npm.cmd run build
 ```powershell
 .\.venv\Scripts\ruff.exe check worthline tests tools
 .\.venv\Scripts\ruff.exe format --check worthline tests tools
-.\.venv\Scripts\python.exe -m pytest -q --basetemp "tmp/pytest-$([guid]::NewGuid().ToString('N'))" --cov=worthline
+.\.venv\Scripts\python.exe -m pytest -q --cov=worthline
 npm.cmd run format:check
 npm.cmd run build
 npm.cmd run e2e
@@ -65,15 +65,15 @@ npm.cmd run e2e
 
 ## 维护索引
 
-| 内容 | 实现与验收 |
+| 工作内容 | 主要入口 |
 | --- | --- |
-| 账本、估值与账户编辑 | [账本归属](worthline/books.py)、[余额和估值](worthline/ledger.py)、[账户编辑](ui/AccountEditor.tsx) · [多窗口和历史数据测试](browser-tests/reliability.spec.ts) |
-| 专项与 Crypto | [专项设置](worthline/specials.py)、[交易核算](worthline/crypto_ledger.py)、[表格映射](worthline/crypto_table.py) · [核算测试](tests/test_crypto.py)、[专项操作测试](browser-tests/specials.spec.ts) |
-| 盘点、收支与分析 | [月度对账](worthline/checklist.py)、[报表和现金预测](worthline/reports.py)、[资产分析](worthline/insights.py) · [计算测试](tests/test_insights.py) |
-| 用户、存储及导入 | [会话](worthline/runtime.py)、[加密存储](worthline/store.py)、[表格导入](worthline/migration.py)、[运行所需的旧表坐标](docs/legacy-cells.csv) · [恢复测试](tests/test_login.py) |
-| 可选 AI 分析 | [综合汇总](worthline/ai_analysis.py)、[请求与会话](worthline/ai_session.py)、[服务适配](worthline/ai_provider.py)、[本机配置](worthline/ai_settings.py) · [数据范围测试](tests/test_ai.py) |
-| 报告与定位 | [报告存储](worthline/ai_reports.py)、[历史报告](ui/AIHistory.tsx)、[明细来源](ui/reportSources.ts) · [加密与恢复](tests/test_ai_reports.py)、[生成与删除](browser-tests/ai.spec.ts)、[定位测试](browser-tests/lookup.spec.ts) |
-| 导航与页面布局 | [侧栏](ui/SidePanel.tsx)、[页面布局](ui/PageLayout.tsx)、[金额显示](ui/amounts.ts) · [界面与数字测试](browser-tests/clarity.spec.ts)、[拖拽测试](browser-tests/layout.spec.ts) |
-| 文档 | [使用说明](docs/使用说明.md) 是用户文档的唯一来源。[前端构建](vite.config.ts) 提取三级标题下的首段作为帮助，[打包脚本](tools/release_files.py) 提取「启动与升级」生成 `RELEASE.md`，全文生成 `使用说明.txt`。[文档测试](tests/test_documents.py) 校验版本、链接与提示。 |
+| 账本与账户 | [账本归属](worthline/books.py) · [计算规则](worthline/accounts.py) · [余额与估值](worthline/ledger.py) · [账户编辑](ui/AccountEditor.tsx) |
+| 专项与交易 | [专项设置](worthline/specials.py) · [美元核算](worthline/crypto_ledger.py) · [交易表映射](worthline/crypto_table.py) · [持仓与交易](ui/CryptoInvestment.tsx) |
+| 导入与存储 | [表格读取](worthline/sheets.py) · [账户导入](worthline/migration.py) · [旧表坐标](docs/legacy-cells.csv) · [会话](worthline/runtime.py) · [加密存储](worthline/store.py) |
+| 盘点与分析 | [月度对账](worthline/checklist.py) · [报表与现金预测](worthline/reports.py) · [资产分析](worthline/insights.py) · [报表筛选与趋势](ui/reports.ts) |
+| AI 分析 | [汇总范围](worthline/ai_analysis.py) · [服务适配](worthline/ai_provider.py) · [报告保存](worthline/ai_reports.py) · [明细定位](ui/reportSources.ts) |
+| 页面与显示 | [导航](ui/pages.ts) · [布局](ui/PageLayout.tsx) · [金额](ui/amounts.ts) · [图表](ui/Charts.tsx) |
 
-[原始设计存档](docs/Worthline-v1.0.html) 保留早期规划、旧表迁移说明和 T01–T24 验收样例。v1.0 是规划编号。当前操作以使用说明为准，验收以 [Python 测试](tests/)和[浏览器测试](browser-tests/)为准。
+**用户文档只维护[使用说明](docs/使用说明.md)。** [应用帮助](vite.config.ts)取各三级标题的首段，[便携包](tools/release_files.py)用「启动与升级」生成 `RELEASE.md`，全文生成 `使用说明.txt`。[文档测试](tests/test_documents.py)校验版本、链接和规则提示。
+
+[原始设计存档](docs/archive/Worthline-v1.0.html)保留早期规划、迁移依据和 T01–T24 样例。v1.0 是规划编号。当前验收范围见 [Python 测试](tests/)和[浏览器测试](browser-tests/)。

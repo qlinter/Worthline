@@ -53,6 +53,8 @@ def check_versions():
 def portable_documents():
     """Build both portable documents from the same manual as in-app help."""
     manual = (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8")
+    if not manual.startswith(f"# Worthline 使用说明\n\nv{VERSION} "):
+        raise ValueError("使用说明版本与程序不一致")
     heading = "## 启动与升级"
     parts = manual.split(f"\n{heading}\n")
     if len(parts) != 2:

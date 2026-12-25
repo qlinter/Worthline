@@ -2,7 +2,7 @@
 
 import re
 
-from tools.release_files import ROOT, check_versions, portable_documents
+from tools.release_files import CLI, GUI, ROOT, check_versions, portable_documents
 from worthline import VERSION
 from worthline.accounts import RULES
 
@@ -13,6 +13,8 @@ def test_portable_release_uses_current_user_sections():
     assert set(documents) == {"使用说明.txt", "RELEASE.md"}
     notes = documents["RELEASE.md"].decode()
     assert notes.startswith(f"# Worthline v{VERSION} · Windows x64")
+    for edition in (CLI, GUI):
+        assert f"{edition.name}.exe" in notes
     assert "启动与升级" in notes and "备份与恢复" in notes
     assert "本地开发" not in notes and "docs/" not in notes
     manual = documents["使用说明.txt"].decode("utf-8-sig")
@@ -33,18 +35,23 @@ def test_every_rule_has_a_hint_and_an_explanation():
             assert hint and detail.strip(), name
 
 
-def test_readme_links_and_archived_mapping_resolve():
+def test_document_links_and_anchors_resolve():
     readme = ROOT / "README.md"
-    for target in re.findall(r"\]\(([^)]+)\)", readme.read_text(encoding="utf-8")):
-        if "://" in target:
-            continue
-        path, _, anchor = target.partition("#")
-        file = ROOT / path if path else readme
-        assert file.exists(), path
-        if anchor:
-            headings = re.findall(r"^#+ (.+)$", file.read_text(encoding="utf-8"), re.MULTILINE)
-            assert [h.lower().replace(" ", "-") for h in headings].count(anchor) == 1, target
-    archive = ROOT / "docs" / "Worthline-v1.0.html"
-    for link in re.findall(r'href="([^"#]+)', archive.read_text(encoding="utf-8")):
-        if "://" not in link:
-            assert (archive.parent / link).is_file(), link
+    assert f"v{VERSION} " in readme.read_text(encoding="utf-8")
+    archive = ROOT / "docs" / "archive" / "Worthline-v1.0.html"
+    for doc in (readme, ROOT / "docs" / "使用说明.md", archive):
+        content = doc.read_text(encoding="utf-8")
+        pattern = r'href="([^"]+)"' if doc == archive else r"\]\(([^)]+)\)"
+        for target in re.findall(pattern, content):
+            if "://" in target:
+                continue
+            path, _, anchor = target.partition("#")
+            file = doc.parent / path if path else doc
+            assert file.exists(), target
+            if not anchor:
+                continue
+            if file == archive:
+                assert content.count(f'id="{anchor}"') == 1, target
+            else:
+                headings = re.findall(r"^#+ (.+)$", file.read_text(encoding="utf-8"), re.MULTILINE)
+                assert [h.lower().replace(" ", "-") for h in headings].count(anchor) == 1, target
