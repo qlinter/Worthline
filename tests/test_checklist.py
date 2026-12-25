@@ -166,6 +166,26 @@ def test_monthly_reports_share_one_observation_and_only_close_once(book, vault):
     assert ledger.valuation(book, FEB, "family")["net"] == "615.00"
 
 
+def test_monthly_preview_reads_accounts_once_before_and_after_applying_edits(book, monkeypatch):
+    pid = account(book, "待核对", share="25")
+    original = book.all
+    reads = []
+
+    def count(kind):
+        reads.append(kind)
+        return original(kind)
+
+    monkeypatch.setattr(book, "all", count)
+    proposed = checklist.preview(book, dict(rev=book.rev, on=FEB, items={pid: "80"}), {})
+    assert reads.count("observation") == reads.count("position") == 2
+    assert {r["scope"]: r["net"] for r in proposed["totals"]} == {
+        "main": "80.00",
+        "family": "80.00",
+        "edu": "20.00",
+    }
+    assert ledger.valuation(book, FEB)["net"] == "100.00"
+
+
 def test_monthly_missing_and_delayed_quotes_do_not_partially_post(book, vault):
     with vault.change():
         pid = account(book, "外币", unit="USD")

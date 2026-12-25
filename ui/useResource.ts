@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import { api, errorText } from './api'
 
+import type { State } from './types'
+
+export function valuationRevision(state: State) {
+  return [state.rev, state.market.revision, state.today].join(':')
+}
+
 type Result<T> = { path: string; data?: T; error?: string }
 
 // A new path must not display the previous account or report. Refreshing the

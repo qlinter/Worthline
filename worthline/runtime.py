@@ -48,8 +48,8 @@ class Runtime:
         self.vault = None
         self.idle = 0.0
         self.last_seen = 0.0
+        # One preview per import command. Each document binds its own ID and revision.
         self.previews = {}
-        self.crypto_preview = None
         self.pins = {}
         self.ai = AnalysisSession()
         self.last_failure = 0.0
@@ -154,7 +154,6 @@ class Runtime:
         self.running.clear()
         self.history.clear()
         self.previews.clear()
-        self.crypto_preview = None
         self.pins.clear()
         self.ai = AnalysisSession()
         self.next.clear()

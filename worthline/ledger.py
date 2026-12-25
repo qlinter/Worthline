@@ -21,8 +21,8 @@ from .accounts import (
     AccountIndex,
     calculation,
     category_key,
+    counts_as_cash,
     free_share,
-    immediate,
     normalize_use,
     portion,
     pos_data,
@@ -620,12 +620,12 @@ def update_event(book, data):
     return book.put("change", entry)
 
 
-def validate_balances(book, dates):
+def validate_balances(book, dates, *, inputs=None):
     boundaries = set(dates)
     if not boundaries:
         return
     first = min(boundaries)
-    inputs = ValuationInputs(book)
+    inputs = inputs or ValuationInputs(book)
     boundaries.update(e["on"] for e in inputs.events if e["on"] >= first and not e.get("void"))
     for d in sorted(boundaries):
         for p, _, value in balances(book, d, inputs=inputs)[0]:
@@ -706,7 +706,7 @@ def _value(rows, on, scope, prices):
                 liabilities += raw
             else:
                 assets += raw
-                if immediate(p) and p["use"] not in ("受限", "在途"):
+                if counts_as_cash(p):
                     all_cash += raw
                     free = raw * free_share(p, scope)
                     cash += free

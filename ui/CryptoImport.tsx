@@ -13,6 +13,7 @@ import {
   useTask,
   useWindowGuard,
 } from './shared'
+import { memberOptions } from './accountFields'
 import { tradeDollars, type JournalRow } from './crypto'
 
 import type { Section } from './specials'
@@ -47,6 +48,8 @@ function remainder(total: string, part: string) {
   if (left.startsWith('-') || !/[1-9]/.test(left)) return ''
   return left.includes('.') ? left.replace(/0+$/, '').replace(/\.$/, '') : left
 }
+
+const needsReview = (row: Row) => row.error || row.duplicate || row.mixed
 
 function incomplete(row: Row, choice: Choice) {
   if (!choice.include) return false
@@ -100,10 +103,7 @@ export function CryptoImport({
   done: () => void
 }) {
   const { scope, state, mutate, msg } = useBook()
-  const owners =
-    scope === 'family'
-      ? Object.fromEntries(state.members.map((id) => [id, state.owners[id]]))
-      : { [scope]: state.owners[scope] }
+  const owners = scope === 'family' ? memberOptions(state) : { [scope]: state.owners[scope] }
   const [owner, pick] = useState(Object.keys(owners)[0])
   const [preview, show] = useState<Preview>()
   const [mapping, configure] = useState<Layout[]>()
@@ -118,7 +118,7 @@ export function CryptoImport({
   const count = selected.length + selected.filter((r) => choices[r.key].sell === 'split').length
   const pending = rows.filter((r) => incomplete(r, choices[r.key]))
   const invalid = rows.filter((r) => r.error).length
-  const errors = rows.filter((r) => r.error || r.duplicate || r.mixed)
+  const errors = rows.filter(needsReview)
   const shown =
     filter === 'review'
       ? errors
@@ -208,9 +208,7 @@ export function CryptoImport({
           show({ ...preview, rows: updated })
           patch(conflict.key, { include: false })
           select('review')
-          const index = updated
-            .filter((r) => r.error || r.duplicate || r.mixed)
-            .findIndex((r) => r.key === conflict.key)
+          const index = updated.filter(needsReview).findIndex((r) => r.key === conflict.key)
           setPage(Math.floor(index / pageSize))
         }
       }

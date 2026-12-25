@@ -89,13 +89,7 @@ def packet(book, on):
     }
 
 
-def save(book, data, *, draft=False, reconcile=False):
-    """Validate all selected rows before writing within the caller's versioned transaction."""
-    on = day(data["on"])
-    accounts = {r["id"]: r for r in rows(book, on)}
-    items = data.get("items")
-    check(isinstance(items, dict) and items, "请填写实数或选择余额未变的账户")
-    check(items.keys() <= accounts.keys(), "账户范围已变化，请重新打开清单", 409)
+def _validated_values(accounts, items):
     values = {}
     for key, value in items.items():
         row = accounts[key]
@@ -104,7 +98,37 @@ def save(book, data, *, draft=False, reconcile=False):
         else:
             check(isinstance(value, str), "请用原币余额或数量填写实数")
             values[key] = dec(num(value, label=row["name"]))
+    return values
 
+
+def _update_balances(book, on, accounts, values):
+    for key, value in values.items():
+        row = accounts[key]
+        actual = row["base"] if value == "keep" else value
+        if row["done"] and row["checked"] == on and row["base"] == actual:
+            continue
+        ledger.observe(
+            book,
+            book.require("position", key),
+            on,
+            actual,
+            mode="月度对账",
+            note="月度对账 · 确认未变" if value == "keep" else "月度对账 · 填写实数",
+        )
+    book.remove("checklist", on)
+    inputs = ledger.ValuationInputs(book)
+    ledger.validate_balances(book, [on, today()], inputs=inputs)
+    return inputs
+
+
+def save(book, data, *, draft=False):
+    """Save selected rows only. Full reconciliation uses its own complete worksheet."""
+    on = day(data["on"])
+    accounts = {r["id"]: r for r in rows(book, on)}
+    items = data.get("items")
+    check(isinstance(items, dict) and items, "请填写实数或选择余额未变的账户")
+    check(items.keys() <= accounts.keys(), "账户范围已变化，请重新打开清单", 409)
+    values = _validated_values(accounts, items)
     if draft:
         book.put(
             "checklist",
@@ -117,23 +141,8 @@ def save(book, data, *, draft=False, reconcile=False):
             key=on,
         )
     else:
-        for key, value in values.items():
-            row = accounts[key]
-            actual = row["base"] if value == "keep" else value
-            if row["done"] and row["checked"] == on and row["base"] == actual:
-                continue
-            ledger.observe(
-                book,
-                book.require("position", key),
-                on,
-                actual,
-                mode="月度对账",
-                note="月度对账 · 确认未变" if value == "keep" else "月度对账 · 填写实数",
-            )
-        ledger.validate_balances(book, [on, today()])
-        if not reconcile:
-            reports.refresh_estimates(book, on)
-        book.remove("checklist", on)
+        _update_balances(book, on, accounts, values)
+        reports.refresh_estimates(book, on)
     return {"count": len(values)}
 
 
@@ -170,10 +179,9 @@ def reconcile(book, data, prices, *, preview_only=False):
     check(not sheet["conflicts"], "草稿引用的账户已变化，请核对后重新暂存或清除草稿")
     if not preview_only:
         check(data.get("confirm") is True, "请确认全部账户，未填写的余额沿用参考值")
-    values = {key: entries.get(key, "keep") for key in accounts}
-    if accounts:
-        save(book, {"on": on, "items": values}, reconcile=True)
-    valuations = ledger.valuations(book, on, prices=prices)
+    values = _validated_values(accounts, {key: entries.get(key, "keep") for key in accounts})
+    inputs = _update_balances(book, on, accounts, values) if accounts else ledger.ValuationInputs(book)
+    valuations = ledger.valuations(book, on, prices=prices, inputs=inputs)
     views = {}
     versions = {}
     for scope, view in valuations.items():
@@ -190,7 +198,7 @@ def reconcile(book, data, prices, *, preview_only=False):
     included = {p["id"]: p for v in views.values() for p in v["lines"]}
     transit = [p["name"] for p in included.values() if p.get("transit")]
     if preview_only:
-        physical = ledger.all_accounts(book, on, prices=prices)
+        physical = ledger.all_accounts(book, on, prices=prices, inputs=inputs)
         history = []
         scopes = {}
         for scope, view in views.items():
@@ -224,7 +232,7 @@ def reconcile(book, data, prices, *, preview_only=False):
             "closed": [p["name"] for p in included.values() if p.get("closed") and not p.get("transit")],
             "history": history,
             "checks": insights.checks(
-                physical, insights.compare_month(book, physical, all_accounts=True)
+                physical, insights.compare_month(book, physical, all_accounts=True, inputs=inputs)
             ),
         }
     check(views, "该月没有可计入月报的账户")
@@ -246,14 +254,8 @@ def reconcile(book, data, prices, *, preview_only=False):
             row = accounts.get(line["id"])
             if not row:
                 continue
-            diff.append(
-                {
-                    "position": row["id"],
-                    "expected": row["base"],
-                    "delta": dec(Decimal(line["base"]) - Decimal(row["base"])),
-                    "mode": "keep" if values[row["id"]] == "keep" else "actual",
-                }
-            )
+            mode = "keep" if values[row["id"]] == "keep" else "actual"
+            diff.append(reports.balance_diff(row, Decimal(line["base"]), mode))
         snap = reports.record_snapshot(
             book,
             view,

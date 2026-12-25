@@ -4,8 +4,8 @@ from collections import Counter, defaultdict
 from decimal import Decimal as D
 
 from . import insights, ledger, reports
-from .accounts import CATEGORIES, RULES, UNITS, calculation, immediate
-from .common import ONE, REGIONS, ZERO, check, day, dec, money, region_name, today
+from .accounts import CATEGORIES, RULES, UNITS, calculation, counts_as_cash, education_share
+from .common import ONE, REGIONS, ZERO, check, day, dec, money, previous_month_end, region_name, today
 
 MONTH_LIMIT = 12
 METRICS = {"assets": "总资产", "debts": "总负债", "net": "净资产", "cash": "自由现金"}
@@ -49,9 +49,11 @@ def _portfolio(book, view, inputs, totals, amount, include_amounts):
     institutions = defaultdict(D)
     holdings = []
     all_cash = unassigned = stale = ZERO
-    layers = insights.liquidity_totals(view)
+    layers = defaultdict(D)
     for p in view["lines"]:
         value = D(p["cny"])
+        if p["sign"] > 0:
+            layers[insights.layer(p)] += value
         if not value:
             continue
         # Built-in values only. Custom labels, location details and institution names
@@ -69,7 +71,7 @@ def _portfolio(book, view, inputs, totals, amount, include_amounts):
         groups["按计算规则分组的资产"][rule] += value
         region = region_name(p.get("region"))
         groups["按地区分组的资产"][region if region in REGIONS else "Others"] += value
-        if immediate(p) and p["use"] not in ("受限", "在途"):
+        if counts_as_cash(p):
             all_cash += value
         if p["stale"]:
             stale += value
@@ -78,7 +80,7 @@ def _portfolio(book, view, inputs, totals, amount, include_amounts):
             unassigned += value
         else:
             institutions[inst] += value
-        allocated = ONE if p["book"] == "edu" or view["scope"] == "edu" else D(p["share"]) / 100
+        allocated = education_share(p, view["scope"])
         if allocated:
             groups["按资金限制分组的资产"]["教育基金归属"] += value * allocated
         if allocated < ONE:
@@ -207,7 +209,7 @@ def _history(book, view, inputs, totals, amount):
             )
         if previous is not None:
             record["较上份净资产变化"] = amount(values["net"] - previous["net"])
-            record["与上份连续"] = insights.previous_date(row["on"]) == series[-1]["日期"]
+            record["与上份连续"] = previous_month_end(row["on"]) == series[-1]["日期"]
             if previous["net"] > 0:
                 record["较上份净资产变化率（%）"] = _percent(
                     values["net"] - previous["net"], previous["net"]

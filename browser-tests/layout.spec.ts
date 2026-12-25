@@ -1,5 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
-import { clickSetting, btn, click, openDemo, openPage, pagesWithChecklistLast } from './navigation'
+import {
+  expectFits,
+  clickSetting,
+  btn,
+  click,
+  openDemo,
+  openPage,
+  pagesWithChecklistLast,
+} from './navigation'
 
 const modules = (page: Page) => page.locator('.moduleGrid > .moduleBox')
 const ids = (page: Page) =>
@@ -7,16 +15,10 @@ const ids = (page: Page) =>
 const snapshot = (page: Page, name: string) =>
   page.screenshot({ path: 'tmp/screens/' + name + '.png', fullPage: true, animations: 'disabled' })
 const fit = async (page: Page) => {
-  const issues = await page.evaluate(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        'html,.body,.pageHead,.layoutToolbar,.moduleBox,.moduleControls,.bookList,.bookRow,.bookRoot,.bookActions,.bookIdentity,.treeLeaf,.treeReference,.valuationModes,.dialogBody',
-      ),
-    ]
-      .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
-      .map((el) => [el.className, el.clientWidth, el.scrollWidth]),
+  await expectFits(
+    page,
+    'html,.body,.pageHead,.layoutToolbar,.moduleBox,.moduleControls,.bookList,.bookRow,.bookRoot,.bookActions,.bookIdentity,.treeLeaf,.treeReference,.valuationModes,.dialogBody',
   )
-  expect(issues).toEqual([])
 }
 
 test('consolidation map explains direct ownership and supports exclusions and the empty view', async ({

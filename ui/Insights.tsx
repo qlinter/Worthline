@@ -1,4 +1,5 @@
 import { cash, percentText, storedPercent, qty } from './amounts'
+import { currentReports, reportOptions } from './reports'
 import { FlatAction } from './FlatAction'
 import { useState } from 'react'
 import { IssueActions, ReportLookup } from './ReportLookup'
@@ -130,10 +131,10 @@ function Settings({ close }: { close: () => void }) {
 }
 
 function Valuation({ settings }: { settings: () => void }) {
-  const { state, scope, open } = useBook()
+  const { state, open } = useBook()
   const { prefs, fixed } = state.analysis
   const [mode, pick] = useState('live')
-  const reports = state.reports.filter((r) => r.scope === scope && r.current)
+  const reports = currentReports(state)
   const snap = reports.find((r) => r.id === mode)
   const v = state.current
   const configured = Object.keys(prefs.fx).length > 0
@@ -149,12 +150,7 @@ function Valuation({ settings }: { settings: () => void }) {
             values={{
               live: '实时行情',
               fixed: '固定汇率对照',
-              ...Object.fromEntries(
-                reports.map((r) => [
-                  r.id,
-                  r.on + ' · ' + (r.kind === 'month' ? '月报' : '时点') + ' v' + r.version,
-                ]),
-              ),
+              ...reportOptions(reports),
             }}
             value={mode}
             onChange={pick}

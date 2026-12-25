@@ -92,11 +92,19 @@ def portion(p, scope):
     return D(p["share"]) / 100 if scope == "edu" else ZERO
 
 
+def education_share(p, scope):
+    """The share of a displayed asset attributed to education, after applying its scope."""
+    return ONE if scope == "edu" else portion(p, "edu")
+
+
+def counts_as_cash(p):
+    """Includes earmarked cash, which is excluded from freely available funds."""
+    return immediate(p) and p["use"] not in ("受限", "在途")
+
+
 def free_share(p, scope):
     """Fraction available to the personal book after education and purpose restrictions."""
-    if p["book"] == "edu" or scope == "edu" or p["use"] != "自由":
-        return ZERO
-    return ONE - D(p["share"]) / 100
+    return ONE - education_share(p, scope) if p["use"] == "自由" else ZERO
 
 
 def identity(p):

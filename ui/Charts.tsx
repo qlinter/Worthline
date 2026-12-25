@@ -4,6 +4,7 @@ import * as echarts from 'echarts/core'
 import { LineChart, PieChart } from 'echarts/charts'
 import { TooltipComponent, GridComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
+import { monthNumber, type Point } from './reports'
 import { shortDate } from './shared'
 import { useDark } from './Theme'
 echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
@@ -12,7 +13,6 @@ export function sliceColor(index: number) {
   return palette[index] ?? 'hsl(' + ((index * 137.508) % 360) + ', 52%, 54%)'
 }
 type Slice = { name: string; value: number }
-export type Point = { date: string; value: number; current?: boolean; id?: string; estimated?: boolean }
 export function Draw({
   option,
   label,
@@ -49,9 +49,12 @@ export function Draw({
     const style = getComputedStyle(el.current)
     chart.current?.setOption(
       {
+        animation: false,
         ...option,
         textStyle: { fontFamily: style.fontFamily },
         tooltip: {
+          confine: true,
+          renderMode: 'richText',
           ...(option.tooltip as object),
           backgroundColor: dark ? '#182641' : '#fff',
           borderColor: dark ? '#3c5070' : '#dee6f2',
@@ -69,11 +72,8 @@ export function Donut({ data, dimension }: { data: Slice[]; dimension: string })
     <Draw
       label={'资产' + dimension + '占比'}
       option={{
-        animation: false,
         tooltip: {
           trigger: 'item',
-          confine: true,
-          renderMode: 'richText',
           valueFormatter: (v: number) => cash(v),
         },
         series: [
@@ -91,17 +91,46 @@ export function Donut({ data, dimension }: { data: Slice[]; dimension: string })
     />
   )
 }
+export function trendAxes(labels: string[], dark: boolean, formatter?: (s: string, i: number) => string) {
+  const fg = dark ? '#a7b8d4' : '#566781'
+  return {
+    xAxis: {
+      type: 'category',
+      data: labels,
+      boundaryGap: false,
+      axisTick: { show: false },
+      axisLine: { show: false },
+      axisLabel: {
+        color: fg,
+        margin: 14,
+        fontSize: 12,
+        hideOverlap: true,
+        formatter,
+      },
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      splitNumber: 3,
+      minInterval: 0.01,
+      splitLine: { lineStyle: { color: dark ? '#2b3c58' : '#dee6f2', type: 'dashed' } },
+      axisLabel: {
+        color: fg,
+        fontSize: 12,
+        formatter: axisAmount,
+      },
+    },
+  }
+}
+
 export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Point) => void }) {
   const dark = useDark()
-  const fg = dark ? '#a7b8d4' : '#566781',
-    line = dark ? '#84adff' : '#255ddd'
-  const dates = points.map((p) => p.date)
+  const line = dark ? '#84adff' : '#255ddd'
   const array: (Point | null)[] = [],
     labels: string[] = []
   points.forEach((p, i) => {
     if (i && !p.estimated && !points[i - 1].estimated) {
-      const count = (s: string) => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7))
-      if (count(p.date) - count(points[i - 1].date) > 1) {
+      if (monthNumber(p.date) - monthNumber(points[i - 1].date) > 1) {
         array.push(null)
         labels.push('缺失月份')
       }
@@ -119,12 +148,9 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
     itemStyle: { color: line, borderWidth: 1.5, borderColor: dark ? '#121c2e' : '#fff' },
   }
   const option = {
-    animation: false,
     grid: { left: 3, right: 21, bottom: 4, top: 12, containLabel: true },
     tooltip: {
       trigger: 'axis',
-      confine: true,
-      renderMode: 'richText',
       formatter: (items: { dataIndex: number }[]) => {
         const p = array[items[0]?.dataIndex]
         return p
@@ -136,37 +162,12 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
           : '未对账'
       },
     },
-    xAxis: {
-      type: 'category',
-      data: labels,
-      boundaryGap: false,
-      axisTick: { show: false },
-      axisLine: { show: false },
-      axisLabel: {
-        color: fg,
-        margin: 14,
-        fontSize: 12,
-        hideOverlap: true,
-        formatter: (s: string, i: number) => (array[i]?.current ? '今天' : array[i] ? shortDate(s) : '···'),
-      },
-    },
-    yAxis: {
-      type: 'value',
-      scale: true,
-      splitNumber: 3,
-      minInterval: 0.01,
-      splitLine: { lineStyle: { color: dark ? '#2b3c58' : '#dee6f2', type: 'dashed' } },
-      axisLabel: {
-        color: fg,
-        fontSize: 12,
-        formatter: axisAmount,
-      },
-    },
+    ...trendAxes(labels, dark, (s, i) => (array[i]?.current ? '今天' : array[i] ? shortDate(s) : '···')),
     series: [
       {
         ...base,
         data: array.map((p) => (p && !p.current && !p.estimated ? p.value : null)),
-        symbolSize: dates.length > 60 ? 3 : 7,
+        symbolSize: points.length > 60 ? 3 : 7,
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
             { offset: 0, color: 'rgba(56,119,255,.23)' },

@@ -6,6 +6,7 @@ import { AIHistory, modes, type Mode } from './AIHistory'
 import { providers, ServiceDialog, type Settings } from './AISettings'
 import { Module, PageLayout } from './PageLayout'
 import { Loading, Note, Panel, useBook, useTask } from './shared'
+import { recentMonths } from './reports'
 import { useResource } from './useResource'
 
 type AnalysisReply = { text: string; unsaved?: boolean }
@@ -74,7 +75,7 @@ function AnalysisForm({
   const view = state.current
   const scope = state.bookNames[view.scope]
   const service = providers[settings.active] + ' · ' + active.model
-  const months = state.reports.filter((r) => r.scope === view.scope && r.kind === 'month' && r.current).length
+  const months = recentMonths(state).length
   // The rounded overview can display zero for a real, fractional holding.
   const hasValue = (sign: number) => view.lines.some((p) => p.sign === sign && p.cny && Number(p.cny) !== 0)
   const hasAssets = hasValue(1)
@@ -154,7 +155,7 @@ function AnalysisForm({
             <History aria-hidden />
             <span>
               <b>月报复盘</b>
-              <small>{months ? '最近 ' + Math.min(months, 12) + ' 份已确认月报' : '暂无已确认月报'}</small>
+              <small>{months ? '最近 ' + months + ' 份已确认月报' : '暂无已确认月报'}</small>
             </span>
           </div>
         </div>

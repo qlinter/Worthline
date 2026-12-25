@@ -59,8 +59,7 @@ def special_assets(book, on):
 
 def major_changes(book, scope, start="", end=""):
     """Summarize only the selected journal entries, independently of valuations and statements."""
-    check(scope in books.names(book), "账本无效")
-    owners = books.members(book) if scope == "family" else [scope]
+    owners = books.scope_owners(book, scope)
     start = day(start) if start else ""
     end = day(end) if end else today()
     check(start <= end, "开始日期不能晚于结束日期")
@@ -159,6 +158,11 @@ def preview(book, data, *, prices):
         }
 
 
+def balance_diff(row, actual, mode):
+    """Record the change in original units before applying any scope allocation."""
+    return dict(position=row["id"], expected=row["base"], delta=dec(actual - D(row["base"])), mode=mode)
+
+
 def freeze(book, data, *, prices=None):
     """Requires an enclosing vault transaction. No client-supplied quote or total is used."""
     on = day(data["on"])
@@ -194,14 +198,7 @@ def freeze(book, data, *, prices=None):
         check(mode in ("keep", "actual", "zero"), "尚有未核对的账户")
         val = line["base"] if mode == "keep" else ("0" if mode == "zero" else item.get("value"))
         n = num(val, label=line["name"])
-        diff.append(
-            {
-                "position": line["id"],
-                "expected": line["base"],
-                "delta": dec(n - D(line["base"])),
-                "mode": mode,
-            }
-        )
+        diff.append(balance_diff(line, n, mode))
         if mode != "keep" or line["checked"] != on:
             observe(
                 book,
@@ -396,12 +393,9 @@ def plan_payment(book, data):
     )
 
 
-CASH_WINDOWS = (30, 90)
-
-
-def cash_outlook(view, plans, *, windows=CASH_WINDOWS, format_value=money):
+def cash_outlook(view, plans, *, windows=insights.CASH_WINDOWS, format_value=money):
     """Select one book's plans and sort its cash events once for both horizons."""
-    check(all(days in CASH_WINDOWS for days in windows), "仅支持 30 天或 90 天")
+    check(all(days in insights.CASH_WINDOWS for days in windows), "仅支持 30 天或 90 天")
     owners = view.get("members", ["main"]) if view["scope"] == "family" else [view["scope"]]
     selected = [p for p in plans if p.get("book", "main") in owners]
     on = date.fromisoformat(view["on"])

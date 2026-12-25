@@ -1,11 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { openDemo, openPage, click, btn, request } from './navigation'
+import { dialog, field, expectFits, openDemo, openPage, click, btn, request } from './navigation'
 import type { Journal } from '../ui/crypto'
 
 const journal = (page: Page) => page.getByRole('region', { name: 'Crypto' })
-const dialog = (page: Page) => page.getByRole('dialog')
-const field = (page: Page, name: string) => dialog(page).getByLabel(name, { exact: true })
 
 async function prepare(page: Page) {
   await openDemo(page)
@@ -39,17 +37,11 @@ async function noOverflow(page: Page, widths = [1440, 980, 720, 390, 320]) {
     await page.evaluate(
       () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
     )
-    const bad = await page.evaluate(() =>
-      [
-        document.documentElement,
-        ...document.querySelectorAll(
-          '.cryptoJournal, .cryptoPanel, .cryptoHeading, .cryptoNav, .cryptoActions, .cryptoFilters, .cryptoPreview, .cryptoEditor, .cryptoImport, .cryptoTableWrap, dialog[open] .dialogBody',
-        ),
-      ]
-        .filter((el) => el.scrollWidth > el.clientWidth + 2)
-        .map((el) => [el.className, el.clientWidth, el.scrollWidth]),
+    await expectFits(
+      page,
+      'html, .cryptoJournal, .cryptoMetrics, .cryptoHistory, .cryptoHeading, .cryptoNav, .cryptoActions, .cryptoFilters, .cryptoPreview, .cryptoEditor, .cryptoImport, .cryptoTableWrap, dialog[open] .dialogBody',
+      2,
     )
-    expect(bad, 'overflow at ' + width).toEqual([])
     const broken = await page
       .locator(
         '.cryptoPositions th, .cryptoPositions td > b:not(.cryptoCoin), .cryptoMetrics strong, .cryptoTransactions td > b',

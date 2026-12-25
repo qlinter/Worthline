@@ -9,7 +9,7 @@ export const tradeKinds = {
   withdraw: '外部转出',
   reward: '奖励到账',
 }
-export type Amount = string | null
+type Amount = string | null
 type TradeAmount = { amount: string; source: string; estimated?: boolean }
 type Valuations = { USD?: TradeAmount }
 
@@ -58,7 +58,7 @@ export type Holding = {
   source: string
 }
 
-export type Snapshot = { opening: Amount; net: Amount; invested: Amount; value: Amount; gain: Amount }
+type Snapshot = { opening: Amount; net: Amount; invested: Amount; value: Amount; gain: Amount }
 export type Portfolio = Snapshot & {
   deposits: Amount
   withdrawals: Amount
@@ -84,7 +84,6 @@ export type Journal = {
 export function tradeLabel(row: Trade) {
   const quantity = qty(row.bought) + ' ' + row.buy
   if (row.kind === 'opening') return '期初 ' + quantity
-  if (row.kind === 'transfer') return '钱包互转 ' + quantity
   if (row.kind !== 'trade') return tradeKinds[row.kind] + ' ' + quantity
   return qty(row.sold) + ' ' + row.sell + ' → ' + quantity
 }

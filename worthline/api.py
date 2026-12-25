@@ -35,12 +35,20 @@ from . import (
     migration,
     pricing,
     reports,
+    sheets,
     specials,
 )
 from .commands import BookCommands
 from .common import Issue, check, day, dec, today
 from .runtime import IDLE, Runtime, settings
 from .store import MAX_SIZE, login_name
+
+UPLOAD_LIMITS = {
+    "/api/restore": MAX_SIZE + 4096,
+    "/api/mutate/evidence": 6 * 1024 * 1024,
+    "/api/import": sheets.LIMIT,
+    "/api/crypto/preview": sheets.LIMIT,
+}
 
 
 def token(request):
@@ -101,15 +109,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         if req.url.path.startswith("/api/") and req.headers.get("x-worthline") != "local":
             return json_error("请从 Worthline 打开账本", 403)
         if req.method not in ("GET", "HEAD"):
-            limit = (
-                MAX_SIZE + 4096
-                if req.url.path == "/api/restore"
-                else 6 * 1024 * 1024
-                if req.url.path == "/api/mutate/evidence"
-                else migration.LIMIT
-                if req.url.path in ("/api/import", "/api/crypto/preview")
-                else 1024 * 1024
-            )
+            limit = UPLOAD_LIMITS.get(req.url.path, 1024 * 1024)
             size = req.headers.get("content-length", "")
             if (
                 not size.isdigit()
@@ -419,14 +419,14 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         tables = await run_in_threadpool(crypto_table.read, blob, fmt)
         with session(request) as (_, b):
             doc = crypto_sheet.mapped_preview(b, owner, section, tables)
-            runtime.crypto_preview = doc
+            runtime.previews["crypto_import"] = doc
             return crypto_sheet.public(doc)
 
     @app.post("/api/crypto/map")
     def crypto_map(request: Request, data: dict):
         with session(request) as (_, b):
-            doc = crypto_sheet.remap(b, runtime.crypto_preview, data)
-            runtime.crypto_preview = doc
+            doc = crypto_sheet.remap(b, runtime.previews.get("crypto_import"), data)
+            runtime.previews["crypto_import"] = doc
             return crypto_sheet.public(doc)
 
     @app.get("/api/changes")
@@ -526,9 +526,10 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         def parse():
             with session(request) as (_, b):
                 doc = migration.preview(b, request.query_params.get("filename", ""), blob)
-                runtime.previews.clear()
                 if "id" in doc:
-                    runtime.previews[doc["id"]] = doc
+                    runtime.previews["commit"] = doc
+                else:
+                    runtime.previews.pop("commit", None)
                 return doc
 
         return await run_in_threadpool(parse)

@@ -1,3 +1,4 @@
+import { recentMonths } from './reports'
 import type { AccountFocus, Line, PendingCash, Plan, Report, State } from './types'
 
 // These links are built only from the current local view. Neither the names nor
@@ -266,10 +267,7 @@ export function reportSources(state: State): Source[] {
       )
     }
   }
-  const months = state.reports
-    .filter((r) => r.current && r.kind === 'month' && r.scope === view.scope)
-    .slice(0, 12)
-  const reports = months.map((item) => ({
+  const reports = recentMonths(state).map((item) => ({
     item,
     note: [item.review ? '待复核' : '', item.delayedQuotes ? '使用延迟报价' : ''].filter(Boolean).join(' · '),
   }))

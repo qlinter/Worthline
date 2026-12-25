@@ -25,10 +25,11 @@ import {
   shortDate,
   marketSymbols,
 } from './shared'
-import { Trend, Donut, sliceColor, Point } from './Charts'
+import { Trend, Donut, sliceColor } from './Charts'
 import { categoryKey } from './accountFields'
 import { CashSummary } from './Insights'
-import type { View, State } from './types'
+import type { View } from './types'
+import { pointsOf } from './reports'
 
 export function Metrics({ view }: { view: View }) {
   const [all, toggle] = useState(false)
@@ -77,26 +78,6 @@ export function Metrics({ view }: { view: View }) {
       ))}
     </div>
   )
-}
-export function pointsOf(state: State, months = 0, includeCurrent = false, estimates = false) {
-  const v = state.current
-  const map = new Map<string, Point>()
-  const month = (s: string) => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7))
-  if (estimates)
-    for (const e of state.estimates) map.set(e.on, { date: e.on, value: +e.net, estimated: true })
-  for (const r of state.reports)
-    if (
-      r.current &&
-      r.scope === v.scope &&
-      (!map.has(r.on) || r.kind === 'month' || map.get(r.on)?.estimated)
-    )
-      map.set(r.on, { date: r.on, value: +r.net, id: r.id })
-  const filtered = Array.from(map.values())
-    .filter((p) => !months || month(v.on) - month(p.date) < months)
-    .sort((a, b) => a.date.localeCompare(b.date))
-  if (includeCurrent && !v.missing.length && !map.has(v.on))
-    filtered.push({ date: v.on, value: +v.net, current: true })
-  return filtered
 }
 function MarketPreview() {
   const { state, go } = useBook(),

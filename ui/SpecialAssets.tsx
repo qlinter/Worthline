@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
 import { CryptoInvestment } from './CryptoInvestment'
 import { presetId } from './crypto'
-import { useResource } from './useResource'
+import { useResource, valuationRevision } from './useResource'
 import { Field, Actions, Dialog, Loading, useTask, useBook } from './shared'
 import type { Line } from './types'
 import { Plus, Layers3, Target, Settings2 } from 'lucide-react'
@@ -358,10 +358,7 @@ function SpecialPanel({
 
 export function Special({ selected }: { selected: string }) {
   const { state } = useBook()
-  const { data, error } = useResource<SpecialView>(
-    'special',
-    [state.rev, state.market.revision, state.today].join(':'),
-  )
+  const { data, error } = useResource<SpecialView>('special', valuationRevision(state))
   const previous = useRef<string[] | undefined>(undefined)
   useEffect(() => {
     if (!data) return
@@ -375,13 +372,7 @@ export function Special({ selected }: { selected: string }) {
     }
     previous.current = ids
   }, [data, selected])
-  if (error)
-    return (
-      <p role="alert" className="error">
-        {error}
-      </p>
-    )
-  if (!data) return <Loading />
+  if (!data) return <Loading error={error} />
   if (!data.sections.length)
     return (
       <div className="panel specialEmpty">

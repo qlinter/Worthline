@@ -526,6 +526,29 @@ def test_exact_preview_never_mutates_state(http, tmp_path):
     assert http.post("/api/review/preview", json=req).status_code == 409
 
 
+def test_account_and_trade_previews_cannot_replace_or_commit_each_other(http):
+    create(http)
+    accounts = "账户名称,分类,单位,余额或数量\n日常,活期,CNY,100\n".encode()
+    trades = b"Date,Pair,Side,Quantity,Price\n2024/1/1,BTC/USD,BUY,0.01,50000\n"
+    upload = "/api/import?filename=test.csv"
+    first = http.post(upload, content=accounts).json()
+    trade = http.post("/api/crypto/preview?fmt=csv&owner=main", content=trades).json()
+    latest = http.post(upload, content=accounts).json()
+    assert first["rev"] == trade["rev"] == latest["rev"]
+    request = dict(rev=latest["rev"], on=today(), choices={"表格!2": {}})
+    for wrong in (first, trade):
+        res = http.post("/api/mutate/commit", json=dict(request, id=wrong["id"]))
+        assert res.status_code == 422 and "重新预览" in res.text
+    crypto = dict(rev=trade["rev"], id=latest["id"], choices={"CSV!2": {}})
+    assert http.post("/api/mutate/crypto_import", json=crypto).status_code == 409
+    assert not http.get("/api/state").json()["positions"]
+    assert http.post("/api/mutate/commit", json=dict(request, id=latest["id"])).is_success
+    assert http.get("/api/state").json()["current"]["net"] == "100.00"
+    crypto.update(id=trade["id"], rev=latest["rev"] + 1)
+    assert http.post("/api/mutate/crypto_import", json=crypto).status_code == 409
+    assert not http.get("/api/crypto").json()["rows"]
+
+
 def test_only_unlocked_ledger_can_request_templates(http):
     assert http.get("/api/blueprint").status_code == 401
     assert http.get("/api/template").status_code == 401

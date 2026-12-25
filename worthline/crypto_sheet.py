@@ -7,22 +7,25 @@ from . import books, crypto_table, specials
 from . import crypto_ledger as crypto
 from .common import Issue, check, dec, dump, num, uid
 
-HEADERS = crypto_table.HEADERS
-
-
-def parse(blob):
-    """Read a workbook when the columns can be matched without user input."""
-    tables = crypto_table.read(blob)
-    return crypto_table.records(tables, crypto_table.describe(tables), set(crypto.COINS))
-
 
 def mapped_preview(book, owner, section, tables, choices=None):
-    coins = crypto.currencies(specials.require(book, section, "crypto"))
+    coins = crypto.currencies(book, section)
+    check(owner in books.names(book, owners=True), "请选择所属账本")
     layouts = crypto_table.describe(tables, choices)
     pending = choices is None and any(not crypto_table.complete(t) for t in layouts)
     rows = [] if pending else crypto_table.records(tables, layouts, coins)
-    doc = preview(book, owner, rows, section)
-    return {**doc, "mapping": layouts, "pending": pending, "tables": tables}
+    pinned = _review(book, owner, section, rows, coins) if rows else {}
+    return dict(
+        id=uid(),
+        rev=book.rev,
+        owner=owner,
+        section=section,
+        rows=rows,
+        pinned=pinned,
+        mapping=layouts,
+        pending=pending,
+        tables=tables,
+    )
 
 
 def remap(book, doc, data):
@@ -34,13 +37,8 @@ def public(doc):
     return {k: v for k, v in doc.items() if k not in ("pinned", "tables")}
 
 
-def preview(book, owner, rows, section=specials.CRYPTO):
-    coins = crypto.currencies(specials.require(book, section, "crypto"))
-    check(owner in books.names(book, owners=True), "请选择所属账本")
-    existing = [
-        r for r in book.all(crypto.KIND) if r["book"] == owner and specials.section_id(r) == section
-    ]
-    seen = crypto.ExecutionIndex(existing)
+def _review(book, owner, section, rows, coins):
+    seen = crypto.ExecutionIndex(book, section, owner)
     prices = crypto.DailyPrices(book)
     pinned = {}
     for r in rows:
@@ -65,7 +63,7 @@ def preview(book, owner, rows, section=specials.CRYPTO):
                 r["values"] = crypto.amounts(options[0], pinned[r["on"]])
         except Issue as exc:
             r["error"] = exc.message
-    return dict(id=uid(), rev=book.rev, owner=owner, section=section, rows=rows, pinned=pinned)
+    return pinned
 
 
 def split(row, choice):
@@ -92,14 +90,12 @@ def commit(book, doc, data):
     owner = doc["owner"]
     section = doc["section"]
     check(section == data.get("section", specials.CRYPTO), "请选择原专项重新预览", 409)
-    coins = crypto.currencies(specials.require(book, section, "crypto"))
+    coins = crypto.currencies(book, section)
     check(owner in books.names(book, owners=True), "所属账本已改变，请重新预览", 409)
     choices = data["choices"]
     check(isinstance(choices, dict) and choices, "请勾选交易")
     check(choices.keys() <= {r["key"] for r in doc["rows"]}, "原表行不匹配，请重新预览")
-    seen = crypto.ExecutionIndex(
-        r for r in book.all(crypto.KIND) if r["book"] == owner and specials.section_id(r) == section
-    )
+    seen = crypto.ExecutionIndex(book, section, owner)
     selected = []
 
     # Infer the direction from each whole sheet, even when the user imports a

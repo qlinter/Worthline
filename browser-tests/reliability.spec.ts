@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import type { State } from '../ui/types'
-import { btn, click, openDemo, openPage, request } from './navigation'
+import { expectFits, btn, click, openDemo, openPage, request } from './navigation'
 
 const state = (page: Page) => request<State>(page, 'state')
 async function write(page: Page, cmd: string, data: object) {
@@ -444,12 +444,7 @@ test('edit, reschedule, cancel and restore a plan without posting or duplicating
   await expect(list).toContainText('+¥0.01')
   for (const width of [320, 390, 768, 801, 981, 1440]) {
     await page.setViewportSize({ width, height: 810 })
-    const overflows = await page
-      .locator('.paymentRow,.planActions,.paymentAction,.cashStrip')
-      .evaluateAll((els) =>
-        els.filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map((el) => el.className),
-      )
-    expect(overflows, width + 'px').toEqual([])
+    await expectFits(page, '.paymentRow,.planActions,.paymentAction,.cashStrip')
   }
   const after = await state(page)
   expect(after.current).toEqual(before.current)

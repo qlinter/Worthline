@@ -881,31 +881,6 @@ select.smallSelect {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.paymentPage .entryList > div {
-  align-items: center;
-}
-.paymentPage .entryList b {
-  overflow-wrap: anywhere;
-}
-.paymentPage .entryList .cal {
-  white-space: nowrap;
-  width: auto;
-}
-.paymentPage .entryList strong {
-  white-space: nowrap;
-}
-@media (max-width: 620px) {
-  .paymentPage .entryList > div {
-    flex-wrap: wrap;
-    gap: 6px 12px;
-  }
-  .paymentPage .entryList .cal {
-    flex-basis: 100%;
-  }
-  .paymentPage .entryList .grow {
-    min-width: 80px;
-  }
-}
 .changeHead,
 .moves > button,
 .moves > div {
@@ -1110,14 +1085,6 @@ select.smallSelect {
 }
 .entryList > :last-child {
   border-bottom: 0;
-}
-.cal {
-  font-weight: 600;
-  font-size: 12px;
-  padding: 5px 8px;
-  border-radius: 8px;
-  background: var(--panel-active);
-  color: var(--sub);
 }
 .meter,
 .progressBar {

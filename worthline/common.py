@@ -72,6 +72,10 @@ def sheet_label(value: Any, label: str, maximum: int = 16) -> str:
     return name
 
 
+def previous_month_end(on: str) -> str:
+    return (date.fromisoformat(on).replace(day=1) - timedelta(days=1)).isoformat()
+
+
 def is_month_end(on: str) -> bool:
     d = date.fromisoformat(on)
     return d.day == monthrange(d.year, d.month)[1]

@@ -6,17 +6,13 @@ import csv
 import hashlib
 import re
 import sys
-from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal as D
-from io import BytesIO, StringIO
 from pathlib import Path
-from zipfile import ZipFile
 
-import openpyxl
 from defusedxml import ElementTree as ET
 
-from . import books, current_sheet
+from . import books, current_sheet, sheets
 from .accounts import (
     BUILTINS,
     DEFAULT_RULE,
@@ -68,8 +64,6 @@ EDU_ALIASES = {
     for item in (*EDU_ITEMS.values(), "基金")
     for before, after in (("教育金", SCOPES["edu"]), (SCOPES["edu"], "教育金"))
 }
-
-LIMIT = 5 * 1024 * 1024
 
 
 def index():
@@ -347,7 +341,7 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
     check(all(headers) and len(set(headers)) == len(headers) and len(headers) <= 32, "存在重复或空白表头")
     rows = []
     for n, raw in enumerate(table, 2):
-        check(n <= 2001, "单批最多 2000 行")
+        check(n <= sheets.ROW_LIMIT + 1, f"单批最多 {sheets.ROW_LIMIT} 行")
         if not any(x is not None and str(x).strip() for x in raw):
             continue
         check(len(raw) <= len(headers), f"第 {n} 行有多余的列")
@@ -436,35 +430,12 @@ def sheet_preview(kind, rows):
     }
 
 
-@contextmanager
-def spreadsheet(blob):
-    """Share size, active content and external-link checks across local .xlsx readers."""
-    check(0 < len(blob) <= LIMIT, "文件应非空，最大为 5 MB")
-    with ZipFile(BytesIO(blob)) as archive:
-        info = archive.infolist()
-        check(len(info) <= 300 and sum(i.file_size for i in info) < 24 * 1024 * 1024, "工作簿过大")
-        check(
-            not any(
-                "vbaproject" in n.lower() or "externallinks" in n.lower() for n in archive.namelist()
-            ),
-            "不接受宏或外部工作簿链接",
-        )
-        wb = openpyxl.load_workbook(BytesIO(blob), read_only=True, data_only=False, keep_links=False)
-        try:
-            yield wb, archive
-        finally:
-            wb.close()
-
-
 def parse_file(filename, blob, options=None, purposes=None, custodies=None, owners=None):
-    check(0 < len(blob) <= LIMIT, "文件应非空，最大为 5 MB")
     try:
         if filename.lower().endswith(".csv"):
-            return standardized(
-                iter(csv.reader(StringIO(blob.decode("utf-8-sig")))), options, purposes, custodies, owners
-            )
+            return standardized(sheets.csv_rows(blob), options, purposes, custodies, owners)
         check(filename.lower().endswith(".xlsx"), "仅支持 .xlsx 或 UTF-8 CSV")
-        with spreadsheet(blob) as (wb, archive):
+        with sheets.workbook(blob) as (wb, archive):
             if set(wb.sheetnames) == {MAIN, EDU}:
                 return legacy(wb, archive)
             current = CURRENT_SHEET in wb.sheetnames
@@ -474,7 +445,8 @@ def parse_file(filename, blob, options=None, purposes=None, custodies=None, owne
             )
             ws = wb[CURRENT_SHEET] if current else wb["持仓"] if "持仓" in wb.sheetnames else wb.active
             check(
-                (ws.max_row or 0) <= (10001 if current else 2001) and (ws.max_column or 0) <= 32,
+                (ws.max_row or 0) <= (10001 if current else sheets.ROW_LIMIT + 1)
+                and (ws.max_column or 0) <= 32,
                 "超出模板行列范围",
             )
 

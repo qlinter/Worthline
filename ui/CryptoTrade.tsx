@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ChevronDown } from 'lucide-react'
 import { Actions, Dialog, Field, Note, Select, crypto, useBook, useTask, useWindowGuard } from './shared'
+import { memberOptions } from './accountFields'
 import { tradeDollars, tradeKinds, tradeLabel, type Journal, type Trade } from './crypto'
 
 import type { Section } from './specials'
@@ -221,13 +222,7 @@ export function TradeDialog({
                 <Select
                   name="所属账本"
                   value={form.book}
-                  values={
-                    row
-                      ? owners
-                      : Object.fromEntries(
-                          Object.entries(owners).filter(([id]) => scope !== 'family' || members.includes(id)),
-                        )
-                  }
+                  values={!row && scope === 'family' ? memberOptions(state) : owners}
                   onChange={(book) => patch({ book })}
                 />
               </Field>

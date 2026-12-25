@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openDemo, openPage, click, btn, request } from './navigation'
+import { dialog as modal, field, expectFits, openDemo, openPage, click, btn, request } from './navigation'
 import type { Journal } from '../ui/crypto'
 import type { SpecialCatalog } from '../ui/specials'
 
-const modal = (page: Page) => page.getByRole('dialog')
-const field = (page: Page, name: string) => modal(page).getByLabel(name, { exact: true })
 const panel = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const preview = (page: Page) => page.locator('.cryptoPreviewItem')
 const query = (page: Page, section = 'crypto-investment') =>
@@ -19,17 +17,11 @@ async function fits(page: Page) {
   for (const width of [320, 390, 768, 1040, 1440]) {
     await page.setViewportSize({ width, height: 815 })
     await page.emulateMedia({ colorScheme: width < 460 ? 'dark' : 'light' })
-    const bad = await page.evaluate(() =>
-      [
-        document.documentElement,
-        ...document.querySelectorAll(
-          '.specialPanel,.specialHeader,.specialIdentity,.specialSummary,.specialEditor,.specialBlock,.specialTypes,.specialTypes button,.specialToken,.specialFooter,.cryptoEditor,.cryptoPreview,.mapping,.mappingFields,.dialogBody,.cryptoActions,.cryptoNav,.cryptoFoot,.categoryChoices,.actions',
-        ),
-      ]
-        .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 2)
-        .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
+    await expectFits(
+      page,
+      'html, .specialPanel,.specialHeader,.specialIdentity,.specialSummary,.specialEditor,.specialBlock,.specialTypes,.specialTypes button,.specialToken,.specialFooter,.cryptoEditor,.cryptoPreview,.mapping,.mappingFields,.dialogBody,.cryptoActions,.cryptoNav,.cryptoQuickFilters,.categoryChoices,.actions',
+      2,
     )
-    expect(bad, 'width ' + width).toEqual([])
   }
 }
 

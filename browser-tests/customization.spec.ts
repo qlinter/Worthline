@@ -1,10 +1,18 @@
 import { test, expect, type Page } from '@playwright/test'
-import { clickSetting, btn, click, lastMonth, openDemo, openPage } from './navigation'
+import {
+  dialog,
+  field as label,
+  expectFits,
+  clickSetting,
+  btn,
+  click,
+  lastMonth,
+  openDemo,
+  openPage,
+} from './navigation'
 
-const dialog = (page: Page) => page.getByRole('dialog')
 const net = (page: Page) => page.locator('.bigNet')
 const asAmount = async (page: Page) => Number((await net(page).innerText()).replace(/[^0-9.]/g, ''))
-const label = (page: Page, name: string) => dialog(page).getByLabel(name, { exact: true })
 const pick = async (page: Page, name: string) => {
   await page.getByLabel('切换账本').selectOption({ label: name })
   await expect(page.locator('.switcher strong')).toHaveText(name)
@@ -12,16 +20,10 @@ const pick = async (page: Page, name: string) => {
 const fits = async (page: Page) => {
   for (const width of [320, 390, 768, 981, 1440]) {
     await page.setViewportSize({ width, height: 860 })
-    const errors = await page.evaluate(() =>
-      [
-        ...document.querySelectorAll<HTMLElement>(
-          'html,.panel,.dialogBody,.field,.side,.bookRow,.specialSummary,.categoryChoices,.columnRow,.extraRow,.returnBox',
-        ),
-      ]
-        .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
-        .map((el) => el.className),
+    await expectFits(
+      page,
+      'html,.panel,.dialogBody,.field,.side,.bookRow,.specialSummary,.categoryChoices,.columnRow,.extraRow,.returnBox',
     )
-    expect(errors, width + ' px').toEqual([])
   }
 }
 test('edit ownership and participation without changing account history', async ({ page }) => {

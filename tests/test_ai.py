@@ -24,7 +24,7 @@ from ai_helpers import (
 from ai_helpers import ai_client as ai_client
 from local_api import sign_in
 
-from worthline import ai_analysis, ai_provider, ai_settings, books, ledger, pricing, reports
+from worthline import ai_analysis, ai_provider, ai_settings, books, insights, ledger, pricing, reports
 from worthline.common import Issue, today
 
 
@@ -530,6 +530,22 @@ def test_combined_asset_cash_and_month_metrics_use_same_scope(book):
     edu = ai_analysis.summarize(book, "edu", "ratio")
     assert "未来30天" not in edu and "不计入" in edu["现金安排"]
     assert edu["按资金限制分组的资产"] == {"教育基金归属": "100.00"}
+
+
+@pytest.mark.parametrize("scope", ["main", "edu", "family"])
+def test_analysis_matches_ledger_and_distribution_for_allocated_cash(book, scope):
+    position(book, "划拨", value="200", share=25)
+    position(book, "独立", book="edu", value="80")
+    position(book, "冻结", use="受限", value="70")
+    position(book, "当日赎回", category="理财", redeemDays=0, value="30")
+    view = ledger.valuation(book, today(), scope)
+    groups = insights.distribution(view)
+    summary = ai_analysis.summarize(book, scope, "amount")
+    assert summary["含专项现金"] == view["allCash"]
+    assert summary["当前估值"]["自由现金"] == view["cash"]
+    assert summary["按流动性分组的资产"] == {r["name"]: r["amount"] for r in groups["流动性"]}
+    education = next(r for r in groups["资金限制"] if r["name"] == "教育基金")
+    assert summary["按资金限制分组的资产"]["教育基金归属"] == education["amount"]
 
 
 def test_ratio_mode_for_debt_only_no_spurious_infinite_percent(book):

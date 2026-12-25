@@ -20,18 +20,14 @@ import {
   tone,
   quoted,
   monthEnd,
-  reportBookName,
   balance,
 } from './shared'
-import type { Delta, Report, Snapshot } from './types'
-import { pointsOf } from './Overview'
+import type { Delta, Snapshot } from './types'
+import { pointsOf, reportBookName, reportLabel, reportOptions } from './reports'
 import { Trend } from './Charts'
 
 import { EvidenceList } from './Evidence'
 
-function reportLabel(r: Report) {
-  return r.on + ' · ' + (r.kind === 'month' ? '月报' : '时点') + ' v' + r.version
-}
 const captions: Record<string, string> = {
   flow: '外部净收支与费用',
   earnings: '分红与利息',
@@ -119,7 +115,7 @@ export function History() {
   const [range, set] = useState('all'),
     [est, toggle] = useState(false),
     [versions, show] = useState(false)
-  const opts = Object.fromEntries(list.map((s) => [s.id, reportLabel(s)]))
+  const opts = reportOptions(list)
   const month = current.find((r) => r.kind === 'month')
   const prior = (offset: number) => (month ? monthEnd(month.on, offset).slice(0, 7) : '')
   const periods = month

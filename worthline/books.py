@@ -50,6 +50,13 @@ def members(book):
     return scope_info(book)["members"]
 
 
+def scope_owners(book, scope):
+    """Journal entries belong to their owner, never to an allocated account share."""
+    info = scope_info(book)
+    check(scope in info["scopes"], "账本无效")
+    return set(info["members"]) if scope == "family" else {scope}
+
+
 def pending_plan(plan):
     return not plan.get("done") and not plan.get("cancelled")
 

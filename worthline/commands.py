@@ -178,12 +178,12 @@ class BookCommands:
         return {k: snap[k] for k in ("id", "net", "version")}
 
     def commit(self, book, data):
-        doc = self.runtime.previews.get(data["id"])
-        check(doc, "请重新预览文件")
+        doc = self.runtime.previews.get("commit")
+        check(doc and doc["id"] == data.get("id"), "请重新预览文件")
         return migration.commit(book, doc, data)
 
     def import_crypto(self, book, data):
-        return crypto_sheet.commit(book, self.runtime.crypto_preview, data)
+        return crypto_sheet.commit(book, self.runtime.previews.get("crypto_import"), data)
 
     def execute(self, vault: Vault, command: str, data: dict):
         check(type(data.get("rev")) is int, "缺少账本版本")
@@ -204,10 +204,8 @@ class BookCommands:
                 checklist.require_open_month(vault.ledger, data["on"])
             result = action.apply(vault.ledger, data)
         # Clear previews and start background work only after durable persistence.
-        if command == "commit":
-            self.runtime.previews.clear()
-        if command == "crypto_import":
-            self.runtime.crypto_preview = None
+        if command in ("commit", "crypto_import"):
+            self.runtime.previews.pop(command, None)
         if action.refresh:
             self.runtime.queue_recent()
         return {"rev": vault.ledger.rev, "warning": vault.warning, **(result if action.reply else {})}

@@ -7,7 +7,7 @@ from decimal import Decimal as D
 from decimal import localcontext
 
 from . import books, ledger, markets, pricing, specials
-from .common import ZERO, check, day, dec, money, num, string, today
+from .common import ZERO, check, day, dec, money, num, previous_month_end, string, today
 
 FIAT = ("CNY", *markets.FIAT)
 COINS = markets.COINS
@@ -31,9 +31,11 @@ def identity(row):
 class ExecutionIndex:
     """Compare clocks only when both sources give one. Date-only books stay conservative."""
 
-    def __init__(self, rows):
+    def __init__(self, book, section, owner, *, exclude=None):
         self.times = defaultdict(set)
-        for row in rows:
+        for row in specials.portfolio_trades(book, section, {owner}):
+            if row["id"] == exclude:
+                continue
             clock = row.get("clock")
             self.add(identity(row), clock)
             if row.get("origin"):
@@ -47,8 +49,9 @@ class ExecutionIndex:
         return bool(times) and (not clock or "" in times or clock in times)
 
 
-def currencies(section):
-    return set(COINS) | {x["symbol"] for x in section["tokens"]}
+def currencies(book, section):
+    settings = specials.require(book, section, "crypto")
+    return set(COINS) | {x["symbol"] for x in settings["tokens"]}
 
 
 def normalize(data, owner, coins=COINS):
@@ -212,13 +215,7 @@ def save(book, data):
     if old:
         check(specials.section_id(old) == origin, "交易所属专项已更改，请刷新后重试", 409)
     key = data.get("targetSection", origin)
-    section = specials.require(book, key, "crypto")
-    rows = [
-        r
-        for r in book.all(KIND)
-        if specials.section_id(r) == key and r["book"] == owner and r["id"] != data.get("id")
-    ]
-    row = normalize(data, owner, currencies(section))
+    row = normalize(data, owner, currencies(book, key))
     row["section"] = key
     clock = old.get("clock") if old and old["on"] == row["on"] else None
     check(
@@ -227,7 +224,7 @@ def save(book, data):
         and key == origin
         and owner == old["book"]
         and identity(row) == identity(old)
-        or not ExecutionIndex(rows).matches(identity(row), clock),
+        or not ExecutionIndex(book, key, owner, exclude=data.get("id")).matches(identity(row), clock),
         "已有相同交易，请核对日期、路径和数量。确为不同成交时可确认重复。",
         409,
     )
@@ -453,10 +450,10 @@ class Portfolio:
 
 
 def month_ends(start, on):
-    end = date.fromisoformat(on).replace(day=1) - timedelta(days=1)
-    while end.isoformat() >= start:
-        yield end.isoformat()
-        end = end.replace(day=1) - timedelta(days=1)
+    end = previous_month_end(on)
+    while end >= start:
+        yield end
+        end = previous_month_end(end)
 
 
 def chronological(rows):
@@ -478,13 +475,9 @@ def chronological(rows):
 
 def overview(book, scope, section=specials.CRYPTO):
     settings = specials.require(book, section, "crypto")
-    catalog = books.scope_info(book)
-    check(scope in catalog["scopes"], "账本无效")
-    owners = set(catalog["members"] if scope == "family" else [scope])
+    owners = books.scope_owners(book, scope)
     on = today()
-    rows = chronological(
-        r for r in book.all(KIND) if r["book"] in owners and specials.section_id(r) == section
-    )
+    rows = chronological(specials.portfolio_trades(book, section, owners))
     balances = defaultdict(D)
     excluded = 0
     mode = settings["reconcile"]

@@ -5,7 +5,7 @@ import { Panel, Tag, time, useBook, useTask } from './shared'
 
 const age = (days: number | null) => (days === null ? '暂无记录' : !days ? '今天' : days + ' 天前')
 
-export function backupLabel(name: string) {
+function backupLabel(name: string) {
   const types: Record<string, string> = {
     'before-restore': '恢复前',
     'before-move': '迁移前',

@@ -1,13 +1,14 @@
-import { dollars, percentText, axisAmount } from './amounts'
+import { dollars, percentText } from './amounts'
 import { useState, type ReactNode } from 'react'
 import { ArrowRight, ArrowUpRight, ChevronDown, FileInput, Pencil, Plus } from 'lucide-react'
-import { Draw, sliceColor } from './Charts'
+import { Draw, sliceColor, trendAxes } from './Charts'
+import { useDark } from './Theme'
 import { CryptoImport } from './CryptoImport'
 import { Holdings, Trades, type Filter } from './CryptoTables'
 import { TradeDialog, type Editing } from './CryptoTrade'
 import type { Journal, Portfolio, Trade } from './crypto'
 import { Loading, Note, Select, Tabs, tone, useBook, usePagination } from './shared'
-import { useResource } from './useResource'
+import { useResource, valuationRevision } from './useResource'
 import { FlatAction } from './FlatAction'
 import { SpecialHeader, SpecialExtras } from './SpecialHeader'
 import { fieldMetrics, type Section, type Metrics as Columns } from './specials'
@@ -26,15 +27,9 @@ export function CryptoInvestment({
   const { state, scope } = useBook()
   const { data, error } = useResource<Journal>(
     'crypto?scope=' + encodeURIComponent(scope) + '&section=' + encodeURIComponent(section.id),
-    [state.rev, state.market.revision, state.today].join(':'),
+    valuationRevision(state),
   )
-  if (error)
-    return (
-      <p role="alert" className="error">
-        {error}
-      </p>
-    )
-  if (!data) return <Loading />
+  if (!data) return <Loading error={error} />
   return (
     <JournalPanel
       key={scope}
@@ -398,6 +393,7 @@ function Distribution({ view, filter, title }: Analysis & { title: string; filte
 }
 
 function History({ view, today, title }: Analysis & { today: string; title: string }) {
+  const dark = useDark()
   const [kind, set] = useState('invested')
   const key = kind as 'invested' | 'gain' | 'value'
   const points = [...view.history, { on: today, ...view }]
@@ -418,36 +414,18 @@ function History({ view, today, title }: Analysis & { today: string; title: stri
           <Draw
             label={'Crypto ' + labels[key] + '趋势 · USD'}
             option={{
-              animation: false,
               grid: { left: 1, right: 18, top: 12, bottom: 3, containLabel: true },
               tooltip: {
                 trigger: 'axis',
-                confine: true,
-                renderMode: 'richText',
                 formatter: (items: { dataIndex: number }[]) => {
                   const p = points[items[0]?.dataIndex]
                   return p ? p.on + '  ' + labels[key] + '\n' + dollars(p[key]) : ''
                 },
               },
-              xAxis: {
-                type: 'category',
-                data: points.map((p) => (p.on === today ? '今天' : p.on.slice(0, 7))),
-                boundaryGap: false,
-                axisLabel: { hideOverlap: true, color: '#798ca8' },
-                axisTick: { show: false },
-                axisLine: { show: false },
-              },
-              yAxis: {
-                type: 'value',
-                scale: true,
-                splitNumber: 3,
-                minInterval: 0.01,
-                splitLine: { lineStyle: { type: 'dashed', opacity: 0.35 } },
-                axisLabel: {
-                  color: '#798ca8',
-                  formatter: axisAmount,
-                },
-              },
+              ...trendAxes(
+                points.map((p) => (p.on === today ? '今天' : p.on.slice(0, 7))),
+                dark,
+              ),
               series: [
                 {
                   type: 'line',

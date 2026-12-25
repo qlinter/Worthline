@@ -3,7 +3,7 @@
 import pytest
 
 from worthline import crypto_ledger as crypto
-from worthline import ledger, pricing, reports, specials
+from worthline import crypto_sheet, crypto_table, ledger, pricing, reports, specials
 from worthline.common import Issue, today
 from worthline.store import Vault
 
@@ -182,8 +182,6 @@ def test_third_token_fee_is_charged_once_and_can_cause_a_shortage(book):
 
 
 def test_pair_csv_uses_actual_time_directions_and_fee_currency_and_separate_duplicates(book):
-    from worthline import crypto_sheet, crypto_table
-
     key = configure(book, kind="crypto", name="量化", tokens=[dict(symbol="LINK", price="25")])
     blob = (
         "Date(UTC),Pair,Side,Executed,Price,Total,Fee,Exchange,Note\n"
@@ -219,8 +217,6 @@ def test_remap_columns_skip_sheet_and_preserve_exact_units(book):
     from io import BytesIO
 
     import openpyxl
-
-    from worthline import crypto_sheet, crypto_table
 
     wb = openpyxl.Workbook()
     s = wb.active
@@ -291,8 +287,6 @@ def test_csv_mapping_api_is_bound_to_session_revision_and_preview(tmp_path):
     ],
 )
 def test_unusable_csv_values_are_flagged_and_cannot_be_committed(book, body, expected):
-    from worthline import crypto_sheet, crypto_table
-
     tables = crypto_table.read(("Date,Symbol,Side,Qty,Price,Fee\n2024-01-01," + body).encode(), "csv")
     doc = crypto_sheet.mapped_preview(book, "main", specials.CRYPTO, tables)
     assert expected in doc["rows"][0]["error"]
@@ -302,8 +296,6 @@ def test_unusable_csv_values_are_flagged_and_cannot_be_committed(book, body, exp
 
 
 def test_distinct_exchange_fills_do_not_collide_and_legacy_rows_remain_protected(book):
-    from worthline import crypto_sheet, crypto_table
-
     header = "Date(UTC),Pair,Side,Executed,Price,Platform\n"
 
     def preview(*times):
@@ -334,12 +326,11 @@ def test_date_only_xlsx_keeps_calendar_day_without_inventing_midnight(book):
 
     import openpyxl
 
-    from worthline import crypto_sheet
-
     xlsx = openpyxl.Workbook()
     xlsx.active.append(["日期", "卖出", "卖出数量", "买入", "买入数量", "路径"])
     xlsx.active.append([date(2024, 1, 2), "USD", 70, "BTC", "0.001", "A"])
     stream = BytesIO()
     xlsx.save(stream)
-    [row] = crypto_sheet.parse(stream.getvalue())
+    tabs = crypto_table.read(stream.getvalue())
+    [row] = crypto_sheet.mapped_preview(book, "main", specials.CRYPTO, tabs)["rows"]
     assert row["on"] == "2024-01-02" and not row["clock"]

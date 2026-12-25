@@ -3,12 +3,15 @@
 import re
 from calendar import monthrange
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal as D
 
 from . import books, ledger, markets, pricing
-from .accounts import free_share
-from .common import ONE, ZERO, check, day, dec, money, num
+from .accounts import DEBT, UNITS, calculation, education_share, free_share, immediate, redemption
+from .common import ONE, ZERO, check, day, dec, money, num, previous_month_end
+
+CASH_WINDOWS = (30, 90)
+UNIT_PATTERN = re.compile(r"(?<![A-Z])(?:" + "|".join(map(re.escape, UNITS)) + r")(?![A-Z])")
 
 
 def preferences(book):
@@ -48,19 +51,19 @@ def layer(p):
         return "负债"
     if p["use"] in ("受限", "在途"):
         return "受限或在途"
-    if ledger.immediate(p):
+    if immediate(p):
         return "即时资金"
-    if ledger.calculation(p) in ("定存", "应收"):
+    if calculation(p) in ("定存", "应收"):
         return "到期可用"
-    if ledger.calculation(p) == "理财" and ledger.redemption(p) is not None:
+    if calculation(p) == "理财" and redemption(p) is not None:
         return "短期可赎回"
-    if ledger.calculation(p) == "理财" or p["category"] in ("证券基金", "crypto"):
+    if calculation(p) == "理财" or p["category"] in ("证券基金", "crypto"):
         return "需出售或赎回"
     return "非流动资产"
 
 
 def availability_totals(view, *, contributions=None):
-    windows = {30: ZERO, 90: ZERO}
+    windows = dict.fromkeys(CASH_WINDOWS, ZERO)
     on = date.fromisoformat(view["on"])
     for p in view["lines"]:
         if p["cny"] is None or p["sign"] < 0:
@@ -69,11 +72,11 @@ def availability_totals(view, *, contributions=None):
         share = free_share(p, view["scope"])
         if not share:
             continue
-        rule = ledger.calculation(p)
+        rule = calculation(p)
         if rule == "活期":
             wait = 0
         elif rule == "理财":
-            wait = ledger.redemption(p)
+            wait = redemption(p)
             if wait is None:
                 continue
         elif p["due"] and (
@@ -94,10 +97,6 @@ def availability_totals(view, *, contributions=None):
 def availability(view, *, contributions=None):
     totals = availability_totals(view, contributions=contributions)
     return {str(k): money(v) for k, v in totals.items()}
-
-
-def previous_date(on):
-    return (date.fromisoformat(on).replace(day=1) - timedelta(days=1)).isoformat()
 
 
 def last_year_end(on):
@@ -128,7 +127,7 @@ def tree_year(book, scope, on):
 
 
 def prior(book, view, *, all_accounts=False, inputs=None):
-    on = previous_date(view["on"])
+    on = previous_month_end(view["on"])
     if on < "1900-01-01":
         return {}
     values = (
@@ -183,7 +182,7 @@ def monthly(book, data):
             p, history.get(p["id"]), limit, None if value == "keep" else num(value, label=p["name"])
         )
     check(items.keys() <= rows.keys(), "账户范围已变化，请重新读取清单")
-    return dict(previous=previous_date(on), rows=rows, threshold=dec(limit))
+    return dict(previous=previous_month_end(on), rows=rows, threshold=dec(limit))
 
 
 def checks(view, changes):
@@ -208,19 +207,14 @@ def checks(view, changes):
             warn(p, "行情", "报价延迟，请检查行情中心", quotes=p["stale"])
         if changes[p["id"]]["alert"]:
             warn(p, "环比", "与上月末相比原币余额或数量达到提醒幅度")
-        if ledger.immediate(p) and p["use"] == "自由":
+        if immediate(p) and p["use"] == "自由":
             if src == "Blance Sheet!G9" or re.search("养老金|不可支取|冻结|锁定|受限", name):
                 warn(p, "流动性", "可能误入自由现金，请将资金限制改为受限", focus="use")
             if re.search(r"定存|定期|time[ -]?deposit", name) or src in ledger.DEPOSIT_SOURCES:
                 warn(p, "流动性", "疑似定期存款，请检查分类和到期日", focus="category")
             if src == "Blance Sheet!G46":
                 warn(p, "流动性", "澳门账户手填合计，请确认是否包含投资")
-        labels = set(
-            re.findall(
-                r"(?<![A-Z])(?:CNY|USD|HKD|SGD|GBP|EUR|BTC|ETH|SOL|BNB|TRX|HYPE|USDT|USDC|XSGD|XUSD)(?![A-Z])",
-                name.upper(),
-            )
-        )
+        labels = set(UNIT_PATTERN.findall(name.upper()))
         if (
             len(labels) == 1
             and p["unit"] not in labels
@@ -234,9 +228,9 @@ def checks(view, changes):
             )
         if not D(p["value"]):
             continue
-        if ledger.calculation(p) == "定存" and not p["due"]:
+        if calculation(p) == "定存" and not p["due"]:
             warn(p, "到期", "定存缺少到期日", focus="due")
-        if ledger.calculation(p) in (*ledger.DEBT, "定存", "应收") and p["due"] and p["due"] <= on:
+        if calculation(p) in (*DEBT, "定存", "应收") and p["due"] and p["due"] <= on:
             warn(p, "到期", "已到期仍有余额，请核对实际情况")
         if (date.fromisoformat(on) - date.fromisoformat(p["checked"])).days >= 45:
             warn(p, "核对", "已至少 45 天未核对，最近一次为 " + p["checked"])
@@ -278,7 +272,7 @@ def institution(p):
     return last or "未填机构"
 
 
-def _asset_groups(view, *, liquidity_only=False):
+def distribution(view):
     groups = defaultdict(dict)
 
     def add(dim, key, p, amount, unit=""):
@@ -298,14 +292,12 @@ def _asset_groups(view, *, liquidity_only=False):
             continue
         amount = None if p["cny"] is None else D(p["cny"])
         add("流动性", layer(p), p, amount)
-        if liquidity_only:
-            continue
         inst = institution(p)
         add("机构", inst, p, amount)
         add("地区", p["region"] + " · " + (p.get("area") or "未细分"), p, amount)
         add("托管方式", p.get("custodyLabel") or p.get("custody") or "未填方式", p, amount)
         add("币种", p["unit"], p, amount, p["unit"])
-        share = D(p["share"]) / 100 if p["book"] != "edu" and view["scope"] != "edu" else ONE
+        share = education_share(p, view["scope"])
         if share:
             destination = view.get("bookNames", {}).get("edu", "教育基金")
             education = p.get("useLabel", destination) if p["use"] == "教育基金" else destination
@@ -322,18 +314,8 @@ def _asset_groups(view, *, liquidity_only=False):
             add("数字币种", unit if unit in markets.COINS else "合并估值 · " + unit, p, amount, unit)
             add("保管位置", p.get("wallet") or (inst if inst != "未填机构" else "未填位置"), p, amount)
             add("网络", p["network"] or "未填网络", p, amount)
-    return groups
-
-
-def liquidity_totals(view):
-    """Expose only aggregate values, before rounding, for the optional AI summary."""
-    layers = _asset_groups(view, liquidity_only=True)["流动性"]
-    return {key: row["amount"] for key, row in layers.items()}
-
-
-def distribution(view):
     result = {}
-    for dim, values in _asset_groups(view).items():
+    for dim, values in groups.items():
         rows = sorted(values.values(), key=lambda b: -b["amount"])
         total = sum((b["amount"] for b in rows), ZERO)
         result[dim] = [

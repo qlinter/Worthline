@@ -4,6 +4,22 @@ import { sections, pageTitles } from '../ui/pages'
 export const btn = (page: Page, label: string) => page.getByRole('button', { name: label, exact: true })
 export const click = (page: Page, label: string) => btn(page, label).click()
 
+export const dialog = (page: Page) => page.getByRole('dialog')
+export const field = (page: Page, name: string) => dialog(page).getByLabel(name, { exact: true })
+
+export async function expectFits(page: Page, selectors: string, tolerance = 1) {
+  const issues = await page
+    .locator(selectors)
+    .evaluateAll(
+      (elements, margin) =>
+        elements
+          .filter((el) => el.scrollWidth > el.clientWidth + margin)
+          .map((el) => [el.className, el.clientWidth, el.scrollWidth]),
+      tolerance,
+    )
+  expect(issues, 'overflow at ' + page.viewportSize()?.width + 'px').toEqual([])
+}
+
 // These checks leave an unsaved balance on the worksheet. Visit it last.
 export const pagesWithChecklistLast = [
   ...Object.values(pageTitles).filter((title) => title !== pageTitles.checklist),

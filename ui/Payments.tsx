@@ -4,6 +4,7 @@ import { FlatAction } from './FlatAction'
 import { useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
 import { SourceItem } from './ReportLookup'
+import { memberOptions } from './accountFields'
 import { pendingRow } from './reportSources'
 import type { Plan } from './types'
 import {
@@ -31,9 +32,7 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
   const { mutate, open, state } = useBook(),
     task = useTask()
   const combined = state.current.scope === 'family'
-  const owners = combined
-    ? Object.fromEntries(state.members.map((k) => [k, state.bookNames[k]]))
-    : state.owners
+  const owners = combined ? memberOptions(state) : state.owners
   const [original, reset] = useState(plan)
   const [form, set] = useState(() =>
     plan
@@ -247,7 +246,7 @@ export function Plans() {
     )
   }
   return (
-    <PageLayout page="payments" className="paymentPage">
+    <PageLayout page="payments">
       <Module id="forecast" label="余额预测">
         <Panel title="余额预测" action={<Tabs value={period} items={periods} onChange={choose} />}>
           <div className="cashStrip">

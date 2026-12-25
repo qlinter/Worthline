@@ -85,6 +85,14 @@ def section_id(trade):
     return trade.get("section", CRYPTO)
 
 
+def portfolio_trades(book, section, owners=None):
+    return (
+        row
+        for row in book.all("crypto_trade")
+        if section_id(row) == section and (owners is None or row["book"] in owners)
+    )
+
+
 def links(book):
     keys = ("id", "name", "kind", "categories", "reconcile", "accounts")
     return [{k: row[k] for k in keys if k in row} for row in catalog(book).values()]
@@ -172,11 +180,7 @@ def manage(book, data, options):
     check(isinstance(key, str) and (not key or key in rows), "请选择有效专项")
     old = rows.get(key, {})
     check(not data.get("restore"), "专项已删除，请重新选择")
-    trades = (
-        [r for r in book.all("crypto_trade") if section_id(r) == key]
-        if old.get("kind") == "crypto"
-        else []
-    )
+    trades = list(portfolio_trades(book, key)) if old.get("kind") == "crypto" else []
     if trades:
         check(
             data.get("remove") is not True and data.get("kind", "crypto") == "crypto",

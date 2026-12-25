@@ -10,7 +10,7 @@ import {
   LoaderCircle,
   X,
 } from 'lucide-react'
-import type { BookNames, Ctx, Entry, Line, Position, Quote, Report } from './types'
+import type { Ctx, Entry, Line, Position, Quote } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
 export const useBook = () => useContext(Context)!
@@ -28,16 +28,6 @@ export function useWindowGuard(dirty: boolean) {
       delete document.documentElement.dataset.editing
     }
   }, [dirty])
-}
-
-// Old snapshots predate custom names. Masked output must never reveal a user's labels.
-const originalNames: BookNames = { main: '个人', edu: '教育基金', family: '合并' }
-export function reportBookName(
-  { scope, bookNames }: Pick<Report, 'scope' | 'bookNames'>,
-  { masked = false, fallback }: { masked?: boolean; fallback?: BookNames } = {},
-) {
-  const name = !masked && (bookNames?.[scope] || fallback?.[scope])
-  return name || originalNames[scope] || '其他账本'
 }
 
 export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']
@@ -406,7 +396,13 @@ export function useTask() {
   ) : null
   return { pending, error, alert, run, submit, fail }
 }
-export function Loading() {
+export function Loading({ error }: { error?: string }) {
+  if (error)
+    return (
+      <p role="alert" className="error">
+        {error}
+      </p>
+    )
   return (
     <div className="loading">
       <LoaderCircle className="spin" size={22} />

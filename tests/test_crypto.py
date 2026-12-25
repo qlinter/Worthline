@@ -10,7 +10,7 @@ import openpyxl
 import pytest
 from local_api import client, sign_in
 
-from worthline import books, crypto_sheet, ledger, pricing, reports
+from worthline import books, crypto_sheet, crypto_table, ledger, pricing, reports, specials
 from worthline import crypto_ledger as crypto
 from worthline.common import Issue, today
 
@@ -326,21 +326,25 @@ def workbook(*tabs):
     return out.getvalue()
 
 
+def preview_workbook(book, blob):
+    return crypto_sheet.mapped_preview(book, "main", specials.CRYPTO, crypto_table.read(blob))
+
+
 def sample():
     return workbook(
         (
             "BTC",
             [
-                crypto_sheet.HEADERS,
+                crypto_table.HEADERS,
                 [datetime(2024, 2, 6), "USDC/USDT", "12.5", "BTC", ".001", "路径乙", "原始备注"],
                 [datetime(2024, 1, 2), "RMB", 700, "BTC", "0.001000000000000001", "路径甲"],
             ],
         ),
-        ("Non-BTC", [crypto_sheet.HEADERS, [JAN, "USDT", 15, "SOL", 0.15, "路径乙"]]),
+        ("Non-BTC", [crypto_table.HEADERS, [JAN, "USDT", 15, "SOL", 0.15, "路径乙"]]),
         (
             "Fiat-Crypto",
             [
-                crypto_sheet.HEADERS + ("美元总额", "手续费", "手续费币种"),
+                crypto_table.HEADERS + ("美元总额", "手续费", "手续费币种"),
                 [JAN, "SGD", 70, "USDT", 50, "路径乙", 51, 1, "USDT"],
                 [],
                 [JAN, "USD", 40, "USDC", 40, "路径甲"],
@@ -350,7 +354,7 @@ def sample():
 
 
 def test_sheet_selection_split_and_no_double_import(book):
-    doc = crypto_sheet.preview(book, "main", crypto_sheet.parse(sample()))
+    doc = preview_workbook(book, sample())
     mixed, direct, swap, deposit, last = doc["rows"]
     assert (mixed["sheet"], mixed["line"], mixed["mixed"]) == ("BTC", 2, ["USDC", "USDT"])
     assert (
@@ -379,7 +383,7 @@ def test_sheet_selection_split_and_no_double_import(book):
     assert view(book)["pending"] == 1
     assert sum(D(r["bought"]) for r in split) == D(".001")
     assert not any(r["short"] for r in rows)
-    again = crypto_sheet.preview(book, "main", crypto_sheet.parse(sample()))
+    again = preview_workbook(book, sample())
     assert all(r["duplicate"] for r in again["rows"])
     with pytest.raises(Issue, match="相同记录"):
         crypto_sheet.commit(book, again, {**data, "id": again["id"]})
@@ -390,22 +394,35 @@ def test_sheet_selection_split_and_no_double_import(book):
     assert len(book.all(crypto.KIND)) == 7
 
 
+def test_workbook_limit_is_shared_by_nonempty_sheets():
+    fill = [JAN, "USD", 100, "BTC", 1, ""]
+    first = ("A", [crypto_table.HEADERS] + [fill] * 1999)
+    empty = ("empty", [])
+    second = [crypto_table.HEADERS, fill]
+    tabs = crypto_table.read(workbook(first, empty, ("B", second)))
+    assert [len(t["body"]) for t in tabs] == [1999, 1]
+    with pytest.raises(Issue, match="2000"):
+        crypto_table.read(workbook(first, empty, ("B", [*second, fill])))
+
+
 def test_bad_workbook_or_line_does_not_post(book):
     with pytest.raises(Issue, match="读取"):
-        crypto_sheet.parse(b"nonsense")
+        crypto_table.read(b"nonsense")
     with pytest.raises(Issue, match="首行"):
-        crypto_sheet.parse(workbook(("A", [["wrong"]])))
+        doc = preview_workbook(book, workbook(("A", [["wrong"]])))
+        assert doc["pending"] and not doc["rows"]
+        crypto_sheet.remap(book, doc, dict(id=doc["id"], mapping=doc["mapping"]))
     with pytest.raises(Issue, match="公式"):
-        crypto_sheet.parse(workbook(("A", [crypto_sheet.HEADERS, [JAN, "CNY", "=1+1", "BTC", 1, ""]])))
+        crypto_table.read(workbook(("A", [crypto_table.HEADERS, [JAN, "CNY", "=1+1", "BTC", 1, ""]])))
     with pytest.raises(Issue, match="宏"):
         payload = BytesIO(sample())
         with ZipFile(payload, "a") as archive:
             archive.writestr("xl/vbaProject.bin", b"empty")
-        crypto_sheet.parse(payload.getvalue())
+        crypto_table.read(payload.getvalue())
     blob = workbook(
-        ("A", [crypto_sheet.HEADERS, [JAN, "usd", 1, "BTC", 1, ""], [FEB, "CNY", 1, "BTC", 0, ""]])
+        ("A", [crypto_table.HEADERS, [JAN, "usd", 1, "BTC", 1, ""], [FEB, "CNY", 1, "BTC", 0, ""]])
     )
-    doc = crypto_sheet.preview(book, "main", crypto_sheet.parse(blob))
+    doc = preview_workbook(book, blob)
     assert "error" not in doc["rows"][0] and "error" in doc["rows"][1]
     with pytest.raises(Issue, match="更正原表"):
         crypto_sheet.commit(book, doc, dict(id=doc["id"], choices={"A!2": {}, "A!3": {}}))
@@ -442,7 +459,7 @@ def test_api_preview_revision_protection_no_posting_backup_and_restore(tmp_path)
         change("import", {**data, "choices": {"BTC!3": {}, "BTC!2": {}}}, 422)
         assert not book.all(crypto.KIND)
         assert change("import", data)["count"] == 2
-        assert rt.crypto_preview is None
+        assert "crypto_import" not in rt.previews
         change("import", data, 409)
         state = http.get("/api/state").json()
         for k in (
@@ -470,9 +487,9 @@ def test_api_preview_revision_protection_no_posting_backup_and_restore(tmp_path)
         assert any("before-crypto" in name for name in rt.vault.backups())
         assert any("import" in name for name in rt.vault.backups())
         http.post(endpoint, content=sample())
-        assert rt.crypto_preview
+        assert rt.previews["crypto_import"]
         http.post("/api/lock", json={})
-        assert rt.crypto_preview is None
+        assert "crypto_import" not in rt.previews
         sign_in(http, "另一用户", password)
         assert not http.get("/api/crypto").json()["rows"]
     with client(tmp_path / "destination") as http:
@@ -564,13 +581,13 @@ def test_preview_pins_usd_and_ignores_retired_spreadsheet_columns(book):
         (
             "投资",
             [
-                crypto_sheet.HEADERS + ("同日顺序", "人民币总额"),
+                crypto_table.HEADERS + ("同日顺序", "人民币总额"),
                 [JAN, "CNY", 700, "USDC", 100, "甲", 20, 900],
                 [JAN, "USD", 200, "USDT", 200, "乙", "错", "错"],
             ],
         )
     )
-    doc = crypto_sheet.preview(book, "main", crypto_sheet.parse(blob))
+    doc = preview_workbook(book, blob)
     assert all(not ({"error", "order", "cny", "sameDay"} & row.keys()) for row in doc["rows"])
     assert doc["rows"][0]["values"]["USD"]["amount"] == "100"
     prices(book, JAN, USD=8)
@@ -584,8 +601,8 @@ def test_preview_pins_usd_and_ignores_retired_spreadsheet_columns(book):
 
 def test_intraday_fills_in_separate_imports_use_execution_time_and_keep_manual_entries(book):
     def load(clock, legs):
-        blob = workbook(("BTC", [crypto_sheet.HEADERS, [JAN + " " + clock, *legs, "交易所"]]))
-        doc = crypto_sheet.preview(book, "main", crypto_sheet.parse(blob))
+        blob = workbook(("BTC", [crypto_table.HEADERS, [JAN + " " + clock, *legs, "交易所"]]))
+        doc = preview_workbook(book, blob)
         crypto_sheet.commit(book, doc, dict(id=doc["id"], choices={"BTC!2": {}}))
 
     prices(book, BTC=140)
@@ -609,8 +626,8 @@ def test_date_only_import_detects_both_sheet_directions(book, reverse):
         [FEB, "USDT", 100, "BTC", 1, "交易所", 100],
         [FEB, "BTC", 1, "USDT", 110, "交易所", 110],
     ]
-    blob = workbook(("现货", [crypto_sheet.HEADERS + ("美元总额",), *(rows[::-1] if reverse else rows)]))
-    doc = crypto_sheet.preview(book, "main", crypto_sheet.parse(blob))
+    blob = workbook(("现货", [crypto_table.HEADERS + ("美元总额",), *(rows[::-1] if reverse else rows)]))
+    doc = preview_workbook(book, blob)
     crypto_sheet.commit(book, doc, dict(id=doc["id"], choices={row["key"]: {} for row in doc["rows"]}))
     assert view(book)["realized"] == "10.00"
     assert all(not r["short"] for r in crypto.overview(book, "main")["rows"])

@@ -1,14 +1,12 @@
 """Locally match account-independent trade records from spreadsheets and UTF-8 text."""
 
-import csv
 import re
 from datetime import UTC, date, datetime, time
-from io import StringIO
 
 from defusedxml import ElementTree as ET
 from openpyxl.styles.numbers import is_datetime
 
-from . import migration
+from . import sheets
 from .common import CN, Issue, check, day, dec, num
 from .crypto_ledger import FIAT, STABLE
 
@@ -205,7 +203,7 @@ def excel_rows(sheet, archive):
         yield values
 
 
-def table(title, rows):
+def table(title, rows, *, remaining=sheets.ROW_LIMIT):
     header = None
     body = []
     for line, raw in enumerate(rows, 1):
@@ -220,7 +218,7 @@ def table(title, rows):
         if len(header) < len(cells):
             header.extend([""] * (len(cells) - len(header)))
         body.append((line, cells))
-        check(len(body) <= 2000, "每次最多预览 2000 行交易")
+        check(len(body) <= remaining, f"每次最多预览 {sheets.ROW_LIMIT} 行交易")
     if header is None:
         return None
     check(all(len(name) <= 120 for name in header), title + " 列名过长")
@@ -228,22 +226,20 @@ def table(title, rows):
 
 
 def read(blob, fmt="xlsx"):
-    check(0 < len(blob) <= migration.LIMIT, "文件应非空，最大为 5 MB")
     try:
         if fmt == "csv":
-            source = blob.decode("utf-8-sig")
-            check("\x00" not in source, "请提供 UTF-8 编码的 CSV")
-            first = next((s for s in source.splitlines() if s.strip()), "")
-            delimiter = max((",", "\t", ";"), key=first.count)
-            tabs = [table("CSV", csv.reader(StringIO(source), delimiter=delimiter, strict=True))]
+            tab = table("CSV", sheets.csv_rows(blob, detect_delimiter=True))
+            tabs = [tab] if tab else []
         else:
             check(fmt == "xlsx", "请选择 .xlsx 或 UTF-8 CSV")
             tabs = []
-            with migration.spreadsheet(blob) as (workbook, archive):
+            remaining = sheets.ROW_LIMIT
+            with sheets.workbook(blob) as (workbook, archive):
                 for sheet in workbook.worksheets:
-                    tabs.append(table(sheet.title, excel_rows(sheet, archive)))
-                    check(sum(len(t["body"]) for t in tabs if t) <= 2000, "每次最多预览 2000 行交易")
-        tabs = [t for t in tabs if t]
+                    tab = table(sheet.title, excel_rows(sheet, archive), remaining=remaining)
+                    if tab:
+                        tabs.append(tab)
+                        remaining -= len(tab["body"])
         check(tabs, "没有可识别的交易表")
         return tabs
     except Issue:

@@ -4,6 +4,10 @@ import { isCoin } from './shared'
 // Stored purpose IDs stay stable when a user renames either a book or an option.
 export const allocationPurpose = '教育基金'
 
+export function memberOptions({ members, owners }: State) {
+  return Object.fromEntries(members.map((id) => [id, owners[id]]))
+}
+
 export function defaultOwner({ current, members, owners }: State) {
   return current.scope === 'family' ? members[0] || Object.keys(owners)[0] : current.scope
 }

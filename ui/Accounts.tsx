@@ -26,7 +26,7 @@ import {
   balance,
 } from './shared'
 import type { Scope, Entry, Evidence, Line, Position } from './types'
-import { useResource } from './useResource'
+import { useResource, valuationRevision } from './useResource'
 import { Metrics } from './Overview'
 import { Module, PageLayout } from './PageLayout'
 import { AccountTree } from './AccountTree'
@@ -314,7 +314,7 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
   const task = useTask()
   const { data, error } = useResource<BalanceRecords & { evidence: Evidence[]; holding?: Line }>(
     'position/' + id + (holding ? '?full=true' : ''),
-    holding ? [state.rev, state.market.revision, state.today].join(':') : state.rev,
+    holding ? valuationRevision(state) : state.rev,
   )
   // Cross-book special assets use the full holding, including after a correction.
   const line = p.closed
