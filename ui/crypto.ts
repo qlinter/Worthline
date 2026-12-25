@@ -1,4 +1,4 @@
-import { qty } from './amounts'
+import { dollars, qty } from './amounts'
 
 export const presetId = 'crypto-investment'
 export const tradeKinds = {
@@ -9,10 +9,14 @@ export const tradeKinds = {
   withdraw: '外部转出',
   reward: '奖励到账',
 }
-export const currencies = { CNY: '人民币', USD: '美元' }
-export type Base = keyof typeof currencies
 export type Amount = string | null
-export type Valuations = Partial<Record<Base, { amount: string; source: string }>>
+type TradeAmount = { amount: string; source: string; estimated?: boolean }
+type Valuations = { USD?: TradeAmount }
+
+export function tradeDollars(value: TradeAmount) {
+  return (value.estimated ? '≈ ' : '') + dollars(value.amount)
+}
+
 export type JournalRow = {
   on: string
   clock?: string
@@ -21,9 +25,6 @@ export type JournalRow = {
   buy: string
   bought: string
   path: string
-  order: number
-  sheet?: string
-  line?: number
   fee?: string
   feeUnit?: string
   note?: string
@@ -35,7 +36,6 @@ export type Trade = JournalRow & {
   book: string
   kind: keyof typeof tradeKinds
   section: string
-  cny: string
   usd: string
   short: boolean
   values: Valuations
@@ -51,13 +51,14 @@ export type Holding = {
   average: Amount
   price: Amount
   value: Amount
+  percent: Amount
   cost: Amount
   realized: Amount
   unrealized: Amount
   source: string
 }
 
-export type Snapshot = { opening: Amount; net: Amount; value: Amount; gain: Amount }
+export type Snapshot = { opening: Amount; net: Amount; invested: Amount; value: Amount; gain: Amount }
 export type Portfolio = Snapshot & {
   deposits: Amount
   withdrawals: Amount
@@ -76,7 +77,7 @@ export type Journal = {
   section: string
   rev: number
   rows: Trade[]
-  views: Record<Base, Portfolio>
+  views: { USD: Portfolio }
   excluded: number
 }
 

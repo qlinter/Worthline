@@ -10,7 +10,6 @@ export type Layout = {
   columns: Record<string, number>
   mode: 'legs' | 'pair'
   utc: boolean
-  ascending: boolean
   include: boolean
 }
 
@@ -21,9 +20,7 @@ const extra = {
   note: '备注',
   fee: '手续费',
   feeUnit: '手续费币种',
-  cny: '人民币总额',
   usd: '美元总额',
-  order: '同日顺序',
 }
 function incomplete(t: Layout) {
   const c = t.columns
@@ -93,7 +90,7 @@ export function CryptoMapping({
       {initial ? (
         <Note>部分列名未能识别。请按第一条数据调整对应列，也可以跳过无关的工作表。</Note>
       ) : (
-        <small>应用后会重新生成预览，原来的勾选、顺序和拆分会重置。</small>
+        <small>应用后会重新生成预览，原来的勾选和拆分会重置。</small>
       )}
       <div className="mappingPicker">
         <Field label="工作表">
@@ -120,7 +117,7 @@ export function CryptoMapping({
       </div>
       {row.include && (
         <div key={active} className="stack compact">
-          <div className="mappingFields">
+          <div className="formGrid">
             <Field label="交易格式">
               <Select
                 name="交易格式"
@@ -135,14 +132,6 @@ export function CryptoMapping({
                 values={{ local: '北京时间', utc: 'UTC 转北京时间' }}
                 value={row.utc ? 'utc' : 'local'}
                 onChange={(v) => set({ utc: v === 'utc' })}
-              />
-            </Field>
-            <Field label="同日无时间时">
-              <Select
-                name="同日无时间时"
-                values={{ newest: '从下往上', oldest: '从上往下' }}
-                value={row.ascending ? 'oldest' : 'newest'}
-                onChange={(v) => set({ ascending: v === 'oldest' })}
               />
             </Field>
           </div>

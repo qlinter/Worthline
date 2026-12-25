@@ -433,9 +433,6 @@
   .specialPanel .cryptoActions {
     gap: 2px;
   }
-  .specialPanel .cryptoActions .seg button {
-    padding-inline: 6px;
-  }
   .specialPanel .cryptoActions .quietAction {
     padding-inline: 3px;
   }

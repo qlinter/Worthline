@@ -1,6 +1,5 @@
 """Review mapped trade records and commit only the selected source rows."""
 
-from collections import Counter
 from decimal import Decimal as D
 from hashlib import sha256
 
@@ -42,31 +41,14 @@ def preview(book, owner, rows, section=specials.CRYPTO):
         r for r in book.all(crypto.KIND) if r["book"] == owner and specials.section_id(r) == section
     ]
     seen = crypto.ExecutionIndex(existing)
-    orders = Counter()
-    for r in existing:
-        orders[r["on"]] = max(orders[r["on"]], r["order"])
-
-    # Respect intraday timestamps when present. For date-only rows, prioritize
-    # funding and follow the sheet direction. Manual sequence numbers always win.
-    def sequence(r):
-        line = r["line"] if r.get("ascending") else -r["line"]
-        return (r.get("clock") or "", r["sell"] not in crypto.FIAT, line)
-
-    for r in sorted(rows, key=sequence):
-        if r.get("error"):
-            r["order"] = 0
-            continue
-        r.setdefault("order", min(999999, orders[r["on"]] + 10))
-        orders[r["on"]] = max(r["order"], orders[r["on"]])
     prices = crypto.DailyPrices(book)
-    counts = Counter(r["on"] for r in existing + rows)
     pinned = {}
     for r in rows:
         if r.get("error"):
             continue
         try:
             options = [
-                crypto.normalize({**r, "sell": sell}, owner, r["order"], coins)
+                crypto.normalize({**r, "sell": sell}, owner, coins)
                 for sell in r.get("mixed", [r["sell"]])
             ]
             keys = [crypto.identity(option) for option in options]
@@ -81,7 +63,6 @@ def preview(book, owner, rows, section=specials.CRYPTO):
             pinned[r["on"]] = prices.get(r["on"])
             if not r.get("mixed"):
                 r["values"] = crypto.amounts(options[0], pinned[r["on"]])
-            r["sameDay"] = counts[r["on"]] > 1
         except Issue as exc:
             r["error"] = exc.message
     return dict(id=uid(), rev=book.rev, owner=owner, section=section, rows=rows, pinned=pinned)
@@ -95,7 +76,7 @@ def split(row, choice):
     if part in row["mixed"]:
         return [{**row, "sell": part}]
     check(part == "split", "请指定实际卖出币种或拆分")
-    check(not any(row.get(k) for k in ("cny", "usd", "fee")), "含费用或折算额的混合记录请先在表格内拆分")
+    check(not any(row.get(k) for k in ("usd", "fee")), "含费用或折算额的混合记录请先在表格内拆分")
     sold = num(choice.get("sold"), positive=True, label=first + " 卖出数量")
     bought = num(choice.get("bought"), positive=True, label=first + " 对应买入数量")
     left, rest = D(row["sold"]) - sold, D(row["bought"]) - bought
@@ -120,7 +101,22 @@ def commit(book, doc, data):
         r for r in book.all(crypto.KIND) if r["book"] == owner and specials.section_id(r) == section
     )
     selected = []
-    for raw in doc["rows"]:
+
+    # Infer the direction from each whole sheet, even when the user imports a
+    # single day. Preserve the original newest-first convention for ambiguous files.
+    days = {}
+    for r in doc["rows"]:
+        if not r.get("error"):
+            days.setdefault(r["sheet"], []).append(r["on"])
+    oldest_first = {
+        name for name, dates in days.items() if dates[0] < dates[-1] and dates == sorted(dates)
+    }
+
+    def execution(r):
+        line = r["line"] if r["sheet"] in oldest_first else -r["line"]
+        return (r["on"], r.get("clock") or "", r["sell"] not in crypto.FIAT, line)
+
+    for raw in sorted(doc["rows"], key=execution):
         if raw["key"] not in choices:
             continue
         try:
@@ -128,8 +124,7 @@ def commit(book, doc, data):
             check(isinstance(item, dict), "请核对导入选项")
             check(not raw.get("error"), "请先更正原表")
             for leg in split(raw, item):
-                leg = dict(leg, order=item.get("order", raw["order"]))
-                trade = crypto.normalize(leg, owner, raw["order"], coins)
+                trade = crypto.normalize(leg, owner, coins)
                 trade["section"] = section
                 if raw.get("clock"):
                     trade["clock"] = raw["clock"]
@@ -142,7 +137,7 @@ def commit(book, doc, data):
                     409,
                 )
                 seen.add(key, trade.get("clock"))
-                selected.append(dict(trade, sheet=raw["sheet"], line=raw["line"], origin=raw["origin"]))
+                selected.append(dict(trade, origin=raw["origin"]))
         except Issue as exc:
             raise Issue(raw["key"] + " · " + exc.message, exc.status) from exc
     for row in selected:

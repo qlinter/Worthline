@@ -159,9 +159,7 @@ ALIASES = {
         "feecurrency",
         "commissionasset",
     ),
-    "cny": ("人民币总额", "人民币金额", "人民币折算", "cny", "cnyamount", "rmb"),
     "usd": ("美元总额", "美元金额", "美元折算", "usd", "usdamount"),
-    "order": ("同日顺序", "顺序", "order", "sequence"),
 }
 LOOKUP = {label: key for key, names in ALIASES.items() for label in names}
 LEGS = ("sell", "sold", "buy", "bought")
@@ -281,7 +279,7 @@ def suggest(tab):
     mode = "pair" if "pair" in columns and not set(LEGS) <= columns.keys() else "legs"
     clock = columns.get("on")
     utc = clock is not None and "utc" in headers[clock].lower()
-    return dict(mode=mode, columns=columns, utc=utc, ascending=False, include=True)
+    return dict(mode=mode, columns=columns, utc=utc, include=True)
 
 
 def describe(tables, choices=None):
@@ -313,7 +311,6 @@ def describe(tables, choices=None):
                 mode=layout["mode"],
                 columns=active,
                 utc=layout.get("utc") is True,
-                ascending=layout.get("ascending") is True,
                 include=layout.get("include", True) is True,
             )
         )
@@ -402,7 +399,6 @@ def records(tables, layouts, coins):
                 buy=symbol(raw.get("buy", "")),
                 bought=raw.get("bought", ""),
                 path=raw.get("path", ""),
-                ascending=layout["ascending"],
             )
             try:
                 row["on"], row["clock"] = trade_time(row["on"], layout["utc"])
@@ -412,15 +408,11 @@ def records(tables, layouts, coins):
                     sold, _ = amount(row["sold"], "卖出数量", row["sell"])
                     bought, _ = amount(row["bought"], "买入数量", row["buy"])
                 row.update(sold=dec(sold), bought=dec(bought))
-                if "order" in raw:
-                    check(raw["order"].isdigit() and len(raw["order"]) <= 6, "同日顺序应为正整数")
-                    row["order"] = int(raw["order"])
                 if "note" in raw:
                     row["note"] = raw["note"]
-                for key in ("cny", "usd"):
-                    if key in raw:
-                        value, _ = amount(raw[key], key.upper() + " 总额", key.upper())
-                        row[key] = dec(value)
+                if "usd" in raw:
+                    value, _ = amount(raw["usd"], "美元总额", "USD")
+                    row["usd"] = dec(value)
                 if "fee" in raw:
                     fee_unit = symbol(raw.get("feeUnit", ""))
                     fee, suffix = amount(raw["fee"], "手续费", fee_unit, positive=False)

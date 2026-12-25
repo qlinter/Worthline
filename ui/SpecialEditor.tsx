@@ -25,7 +25,6 @@ import {
   type SpecialCatalog,
   type PrivateToken,
 } from './specials'
-import { currencies, type Base } from './crypto'
 
 export function SpecialEditor({ id }: { id?: string }) {
   const { data, error } = useResource<SpecialCatalog>('special')
@@ -102,26 +101,14 @@ function InvestmentScope({ form, patch }: Config) {
   return (
     <>
       <section className="specialBlock stack compact">
-        <h3>核算与核对</h3>
-        <div className="formGrid">
-          <Field label="默认核算口径">
-            <Select
-              name="默认核算口径"
-              values={currencies}
-              value={form.currency || 'CNY'}
-              onChange={(v) => patch({ currency: v as Base })}
-            />
-          </Field>
-          <Field label="持仓核对">
-            <Select
-              name="持仓核对"
-              values={{ none: '仅看交易，不核对账户', all: '全部代币数量账户', selected: '指定代币数量账户' }}
-              value={form.reconcile || 'none'}
-              onChange={(v) => patch({ reconcile: v as Section['reconcile'] })}
-            />
-          </Field>
-        </div>
-        <small>只核对代币数量，不改账户余额。</small>
+        <Field label="持仓核对">
+          <Select
+            name="持仓核对"
+            values={{ none: '仅看交易，不核对账户', all: '全部代币数量账户', selected: '指定代币数量账户' }}
+            value={form.reconcile || 'none'}
+            onChange={(v) => patch({ reconcile: v as Section['reconcile'] })}
+          />
+        </Field>
         {form.reconcile === 'selected' && (
           <>
             <div className="categoryChoices coinChoices">
@@ -329,22 +316,8 @@ function Editor({ data, initial }: { data: SpecialCatalog; initial?: Section }) 
     patch({ kind, ...(drafts[kind] || { labels: {}, hidden: [] }) })
   }
   async function save() {
-    const {
-      id,
-      name,
-      kind,
-      note,
-      categories,
-      labels,
-      hidden,
-      extras,
-      currency,
-      reconcile,
-      accounts,
-      tokens,
-    } = form
-    const scope =
-      kind === 'crypto' ? { categories: [], currency, reconcile, accounts, tokens } : { categories }
+    const { id, name, kind, note, categories, labels, hidden, extras, reconcile, accounts, tokens } = form
+    const scope = kind === 'crypto' ? { categories: [], reconcile, accounts, tokens } : { categories }
     await mutate(
       'special',
       remove ? { id, remove, rev } : { id, name, kind, note, labels, hidden, extras, rev, ...scope },

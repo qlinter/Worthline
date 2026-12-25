@@ -397,12 +397,7 @@ export function Special({ selected }: { selected: string }) {
       {visible.map((row) => (
         <Module key={row.id} id={row.id} label={row.name}>
           {row.kind === 'crypto' ? (
-            <CryptoInvestment
-              key={row.currency}
-              section={row}
-              defaults={data.fields.crypto}
-              compact={!selected}
-            />
+            <CryptoInvestment section={row} defaults={data.fields.crypto} compact={!selected} />
           ) : (
             <SpecialPanel row={row} defaults={data.fields[row.kind]} rev={data.rev} compact={!selected} />
           )}

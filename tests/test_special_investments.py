@@ -24,13 +24,12 @@ def trade(book, section, kind="trade", **data):
         bought="1",
         sell="USD",
         sold="100",
-        cny="700",
     )
     return crypto.save(book, row | data)["id"]
 
 
-def summary(book, section, unit="USD"):
-    return crypto.overview(book, "main", section)["views"][unit]
+def summary(book, section):
+    return crypto.overview(book, "main", section)["views"]["USD"]
 
 
 def price(book, symbol, value):
@@ -65,12 +64,14 @@ def test_old_journal_and_new_sections_survive_rename_switch_and_restore(book, va
             book,
             id=default,
             name="账户甲",
-            currency="USD",
             note="主钱包",
             labels={"gain": "损益"},
             hidden=["history"],
         )
+        book.put("special", {**book.require("special", default), "currency": "CNY"})
+        assert "currency" not in specials.catalog(book)[default]
         second = configure(book, name="账户乙", kind="crypto")
+        assert "currency" not in specials.catalog(book)[second]
         other = trade(book, second)
         assert summary(book, second)["net"] == "100.00"
         with pytest.raises(Issue, match="所属专项"):
@@ -127,14 +128,14 @@ def test_portfolio_reconciles_only_matching_accounts_and_never_posts(book):
 def test_private_tokens_and_external_flows_keep_cash_and_prices_independent(book):
     key = configure(book, kind="crypto", name="链上组合", tokens=[dict(symbol="arb", price=3)])
     price(book, "USD", 7)
-    trade(book, key, "deposit", buy="ARB", bought=100, usd=200, cny=1400)
+    trade(book, key, "deposit", buy="ARB", bought=100, usd=200)
     trade(book, key, "reward", buy="ARB", bought=10)
     trade(book, key, "transfer", buy="ARB", bought=50, fee=1, feeUnit="ARB")
-    trade(book, key, "withdraw", buy="ARB", bought=9, usd=27, cny=189)
+    trade(book, key, "withdraw", buy="ARB", bought=9, usd=27)
     usd = summary(book, key)
     assert usd["holdings"][0]["size"] == "100"
     assert (usd["net"], usd["value"], usd["gain"]) == ("173.00", "300.00", "127.00")
-    assert summary(book, key, "CNY")["gain"] == "889.00"
+    assert set(crypto.overview(book, "main", key)["views"]) == {"USD"}
     assert not any(x["value"] is not None for x in usd["history"])
     assert "ARB" not in pricing.latest(book, today())
     with pytest.raises(Issue, match="未识别"):
@@ -150,7 +151,6 @@ def test_private_tokens_and_external_flows_keep_cash_and_prices_independent(book
 @pytest.mark.parametrize(
     "payload",
     [
-        {"currency": "EUR"},
         {"reconcile": "selected", "accounts": []},
         {"reconcile": "selected", "accounts": ["other"]},
         {"categories": ["crypto"]},
@@ -171,7 +171,7 @@ def test_third_token_fee_is_charged_once_and_can_cause_a_shortage(book):
     key = specials.CRYPTO
     price(book, "BTC", 140)
     price(book, "BNB", 20)
-    trade(book, key, buy="BNB", bought=1, sold=20, cny=140)
+    trade(book, key, buy="BNB", bought=1, sold=20)
     trade(book, key, feeUnit="BNB", fee=".25")
     stats = summary(book, key)
     assert (stats["net"], stats["value"], stats["gain"]) == ("120.00", "155.00", "35.00")
@@ -196,7 +196,8 @@ def test_pair_csv_uses_actual_time_directions_and_fee_currency_and_separate_dupl
     assert not doc["pending"]
     sale, purchase, third = doc["rows"]
     assert not any(r.get("error") for r in doc["rows"])
-    assert sale["on"] == "2024-01-02" and sale["order"] > purchase["order"]
+    assert sale["on"] == "2024-01-02" and sale["clock"] > purchase["clock"]
+    assert "order" not in sale and "order" not in purchase
     assert (sale["sell"], sale["sold"], sale["buy"], sale["bought"]) == ("LINK", "1", "USDT", "22")
     assert purchase["sell"] == "USDT" and purchase["sold"] == "42" and purchase["feeUnit"] == "BNB"
     assert third["sold"] == "4.61" and sale["path"] == "A"
@@ -210,7 +211,8 @@ def test_pair_csv_uses_actual_time_directions_and_fee_currency_and_separate_dupl
     default = crypto_sheet.mapped_preview(book, "main", specials.CRYPTO, tabs)
     assert "LINK" in default["rows"][0]["error"] and not default["rows"][2]["duplicate"]
     assert not crypto.overview(book, "main")["rows"]
-    assert crypto.overview(book, "main", key)["rows"][1]["clock"].startswith("02:04:01")
+    rows = crypto.overview(book, "main", key)["rows"]
+    assert [row["clock"][:8] for row in rows] == ["04:00:00", "02:04:01", "01:02:00"]
 
 
 def test_remap_columns_skip_sheet_and_preserve_exact_units(book):

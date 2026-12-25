@@ -1,5 +1,4 @@
 import { Coins, ChartNoAxesCombined, Layers3, Target, WalletCards } from 'lucide-react'
-import type { Base } from './crypto'
 import type { SpecialLink } from './types'
 
 export const kinds = {
@@ -14,7 +13,7 @@ export const effects = {
   goal: '跟踪阶段进度和缺口。',
   budget: '记录每月预算和消费。',
   returns: '跟踪各项投入与回报。',
-  crypto: '记录交易与双币盈亏。',
+  crypto: '记录交易，查看持仓与盈亏。',
 }
 export const icons = {
   summary: Layers3,
@@ -27,7 +26,6 @@ export type Kind = SpecialLink['kind']
 export type PrivateToken = { symbol: string; price: string; on?: string; update?: boolean }
 export type Section = SpecialLink & {
   note?: string
-  currency?: Base
   tokens?: PrivateToken[]
   trades?: number
   tradeBooks?: Record<string, number>

@@ -1,4 +1,4 @@
-"""Synthetic dual-currency investments, spreadsheet review and vault isolation."""
+"""Synthetic USD portfolios, spreadsheet review and vault isolation."""
 
 import json
 from datetime import datetime
@@ -27,11 +27,11 @@ def prices(book, on=None, **values):
         pricing.set_override(book, dict(on=on or today(), symbol=s, price=n, reason="模拟"))
 
 
-def view(book, base="CNY", scope="main"):
-    return crypto.overview(book, scope)["views"][base]
+def view(book, scope="main"):
+    return crypto.overview(book, scope)["views"]["USD"]
 
 
-def test_two_independent_bases_and_sale_to_stablecoin(book):
+def test_original_fiat_sale_to_stablecoin_and_usd_history(book):
     prices(book, JAN, USD=7)
     prices(book, FEB, USD=7, USDT=1)
     prices(book, MAR, USD=7, USDT=1, BTC=77000)
@@ -40,79 +40,158 @@ def test_two_independent_bases_and_sale_to_stablecoin(book):
     trade(book, JAN, "CNY", 7000, "USDT", 1000)
     trade(book, FEB, "USDT", 600, "BTC", ".01")
     trade(book, MAR, "BTC", ".002", "USDT", 150)
-    cny = view(book)
-    assert (cny["net"], cny["value"], cny["gain"]) == ("7000.00", "8050.00", "1050.00")
-    assert (cny["realized"], cny["unrealized"], cny["withdrawals"]) == ("210.00", "840.00", "0.00")
-    btc, stable = cny["holdings"]
-    assert (btc["size"], btc["cost"], btc["value"]) == ("0.008", "3360.00", "4200.00")
+    assert set(crypto.overview(book, "main")["views"]) == {"USD"}
+    usd = view(book)
+    assert (usd["net"], usd["value"], usd["gain"]) == ("1000.00", "1150.00", "150.00")
+    assert (usd["realized"], usd["unrealized"], usd["withdrawals"]) == ("30.00", "120.00", "0.00")
+    btc, stable = usd["holdings"]
+    assert (btc["size"], btc["cost"], btc["value"]) == ("0.008", "480.00", "600.00")
     assert stable["size"] == "550"
-    assert [p["unit"] for p in cny["distribution"]] == ["BTC", "USDT"]
-    assert cny["history"][0]["value"] is None
-    assert cny["history"][1] == dict(
-        on="2024-02-29", net="7000.00", value="7700.00", gain="700.00", opening="0.00"
+    assert [p["unit"] for p in usd["distribution"]] == ["BTC", "USDT"]
+    assert usd["history"][0]["value"] is None
+    assert usd["history"][1] == dict(
+        on="2024-02-29", net="1000.00", invested="1000.00", value="1100.00", gain="100.00", opening="0.00"
     )
-    usd = view(book, "USD")
-    assert (usd["net"], usd["gain"], usd["realized"]) == ("1000.00", "150.00", "30.00")
     prices(book, USD=8)
-    assert view(book)["gain"] == "2200.00"
-    assert view(book, "USD") == usd
+    assert view(book) == usd
     assert not any(book.all(k) for k in ("position", "snapshot", "estimate", "plan", "event", "change"))
 
 
-def test_cost_pools_with_fees_wallet_transfers_and_profit_in_both_currencies(book):
+def test_cost_pools_with_fees_wallet_transfers_and_profit_in_usd(book):
     # Entry fees in fiat and tokens. A transfer consumes only its network fee.
-    trade(book, JAN, "USD", 99, "ETH", 1, cny=693, feeUnit="USD", fee=1)
-    trade(book, FEB, "USD", 300, "ETH", "1.1", cny=2100, feeUnit="ETH", fee=".1")
+    trade(book, JAN, "USD", 99, "ETH", 1, feeUnit="USD", fee=1)
+    trade(book, FEB, "USD", 300, "ETH", "1.1", feeUnit="ETH", fee=".1")
     trade(book, FEB, "", 0, "ETH", ".4", kind="transfer", feeUnit="ETH", fee=".02")
-    trade(book, MAR, "ETH", ".98", "USD", 260, cny=1820, feeUnit="USD", fee=10)
+    trade(book, MAR, "ETH", ".98", "USD", 260, feeUnit="USD", fee=10)
     prices(book, ETH=250, USD=7)
-    usd = view(book, "USD")
+    usd = view(book)
     h = usd["holdings"][0]
     assert (h["average"], h["size"], h["cost"]) == ("200", "1", "200.00")
     assert (usd["deposits"], usd["withdrawals"], usd["net"]) == ("400.00", "250.00", "150.00")
     assert (usd["realized"], usd["unrealized"], usd["gain"]) == ("50.00", "50.00", "100.00")
-    assert view(book)["gain"] == "700.00"
-    trade(book, MAR, "ETH", ".99", "USD", 300, cny=2100, fee=".01", feeUnit="ETH")
-    usd = view(book, "USD")
+    trade(book, MAR, "ETH", ".99", "USD", 300, fee=".01", feeUnit="ETH")
+    usd = view(book)
     assert usd["holdings"][0]["size"] == "0"
     assert usd["value"] == "0.00" and usd["gain"] == usd["realized"] == "150.00"
 
 
-def test_missing_price_is_not_zero_or_pegged_and_late_basis_can_be_locked(book):
+def test_estimate_yields_to_trade_day_quotes_but_never_sets_spot_prices(book):
     prices(book, "2024-01-01", USD=7, USDT=1)
     prices(book, USD=8, BTC=90000, USDT=".98")
     trade(book, JAN, "SGD", 150, "USDT", 100)
     tid = trade(book, FEB, "USDT", 90, "BTC", ".001")
-    assert view(book)["net"] is None and view(book)["pending"] == 2
-    assert view(book, "USD")["gain"] is None and view(book, "USD")["value"] == "99.80"
+    assert view(book)["net"] == "100.00" and view(book)["pending"] == 0
+    assert view(book)["gain"] == "-0.20" and view(book)["value"] == "99.80"
+    rows = crypto.overview(book, "main")["rows"]
+    assert all(row["values"]["USD"]["estimated"] for row in rows)
+    crypto.save(book, {**rows[0], "note": "改备注不锁定估算"})
     prices(book, JAN, SGD=5, USD=6)
     prices(book, FEB, USDT=".99")
-    assert view(book)["pending"] == 1 and view(book)["gain"] is None
-    assert view(book, "USD")["gain"] == "-25.20"
+    assert all(
+        r["values"]["USD"]["source"].startswith("后补参考") for r in crypto.overview(book, "main")["rows"]
+    )
+    assert view(book)["pending"] == 0
+    assert view(book)["gain"] == "-25.20"
     row = book.require(crypto.KIND, tid)
-    crypto.save(book, {**row, "note": "锁定交易日参考值", "cny": "630"})
+    crypto.save(book, {**row, "note": "锁定交易日参考值"})
     prices(book, FEB, USDT="1.01")
     saved = book.require(crypto.KIND, tid)
     crypto.save(book, {**saved, "note": "改备注"})
-    assert view(book, "USD")["holdings"][0]["cost"] == "89.10"
+    assert view(book)["holdings"][0]["cost"] == "89.10"
     crypto.save(book, {**saved, "refresh": True})
-    assert view(book, "USD")["holdings"][0]["cost"] == "90.90"
-    assert view(book)["gain"] == "48.40"
+    assert view(book)["holdings"][0]["cost"] == "90.90"
+    assert view(book)["gain"] == "-25.20"
 
 
-def test_opening_positions_same_day_order_changes_and_duplicate_check(book):
-    prices(book, BTC=300, USD=8)
-    sale = trade(book, JAN, "BTC", 1, "USD", 200, cny=1400, order=10)
-    trade(book, JAN, "USD", 100, "BTC", 1, cny=700, order=20)
-    assert view(book)["gain"] is None
-    assert crypto.overview(book, "main")["rows"][-1]["short"]
+def test_old_pending_batch_reprices_history_without_writing_the_ledger(book, vault):
+    from worthline.store import Vault
+
+    with vault.change():
+        # Pre-existing imports have no USD fix. One has only a local-currency cost.
+        for on, sell, sold, buy, bought in [
+            (JAN, "CNY", 7100, "USDT", 1000),
+            (FEB, "USDT", 600, "BTC", ".01"),
+            (MAR, "BTC", ".002", "USDC", 150),
+            (MAR, "USDC", 50, "CNY", 350),
+        ]:
+            trade_row = crypto.normalize(
+                dict(on=on, sell=sell, sold=sold, buy=buy, bought=bought), "main"
+            )
+            fixed = {"CNY": {"amount": "7100", "source": "旧折算"}} if on == JAN else {}
+            book.put(crypto.KIND, dict(trade_row, fixed=fixed, sheet="BTC", line=2))
+        prices(book, "2024-02-29", BTC=70000, USDT=".98")
+        prices(book, BTC=75000, USDT=".98", USDC="1.01")
+
+    restored = Vault.load(None, vault.bytes("stable-preview-2026"), "stable-preview-2026", vault.username)
+    try:
+        old = restored.ledger
+        before = old.db.serialize()
+        data = crypto.overview(old, "main")
+        entries = [r["values"]["USD"] for r in reversed(data["rows"])]
+        assert [v["amount"] for v in entries] == ["1000", "600", "150", "50"]
+        assert all(v["estimated"] and "后补参考" not in v["source"] for v in entries)
+        usd = data["views"]["USD"]
+        assert (usd["pending"], usd["invested"], usd["gain"]) == (0, "950.00", "143.00")
+        assert (usd["realized"], usd["unrealized"]) == ("30.00", "113.00")
+        assert usd["history"][1]["gain"] == "92.00"
+        assert crypto.overview(old, "main") == data
+        assert old.db.serialize() == before
+    finally:
+        restored.close()
+
+
+def test_stable_estimates_use_gross_units_once_and_allow_a_manual_override(book):
+    trade(book, JAN, "", 0, "USDC", 120, kind="deposit", fee=1, feeUnit="USDC")
+    swap = trade(book, FEB, "USDC", 100, "USDT", 99, fee=2, feeUnit="USDC")
+    trade(book, MAR, "", 0, "USDT", 50, kind="withdraw", fee=1, feeUnit="USDT")
+    data = crypto.overview(book, "main")
+    withdrawal, conversion, deposit = [r["values"]["USD"] for r in data["rows"]]
+    assert conversion == {"amount": "100", "source": "1 USDC ≈ 1 USD", "estimated": True}
+    assert (deposit["amount"], withdrawal["amount"]) == ("120", "50")
+    usd = data["views"]["USD"]
+    assert usd["missing"] == ["USDC", "USDT"] and usd["pending"] == 0
+    assert [h["size"] for h in usd["holdings"]] == ["17", "48"]
+    assert usd["value"] is None and usd["gain"] is None
+    crypto.save(book, {**book.require(crypto.KIND, swap), "usd": "98.3"})
+    prices(book, FEB, USDC=".99")
+    assert crypto.overview(book, "main")["rows"][1]["values"]["USD"] == {
+        "amount": "98.3",
+        "source": "手填总额",
+    }
+
+
+def test_only_usdt_and_usdc_settlement_legs_can_supply_estimates(book):
+    trade(book, JAN, "", 0, "USDT", 1, kind="opening")
+    trade(book, JAN, "", 0, "USDC", 2, kind="reward")
+    trade(book, JAN, "", 0, "USDC", 1, kind="transfer")
+    trade(book, JAN, "USD", "31.2", "USDT", 31)
+    trade(book, JAN, "BTC", 1, "ETH", 2, feeUnit="USDC", fee=1)
+    trade(book, JAN, "XUSD", 4, "XSGD", 5)
+    rows = crypto.overview(book, "main")["rows"]
+    assert not any(r["values"].get("USD", {}).get("estimated") for r in rows)
+    assert [r["values"].get("USD", {}).get("amount") for r in rows] == [
+        None,
+        None,
+        "31.2",
+        "0",
+        "0",
+        None,
+    ]
+    assert view(book)["pending"] == 3
+
+
+def test_opening_positions_and_duplicate_check_follow_insertion_order(book):
+    prices(book, BTC=300)
+    trade(book, JAN, "USD", 100, "BTC", 1)
+    sale = trade(book, JAN, "BTC", 1, "USD", 200)
     row = book.require(crypto.KIND, sale)
-    crypto.save(book, {**row, "order": 30})
-    assert view(book)["gain"] == view(book)["realized"] == "700.00"
+    assert "order" not in row
+    crypto.save(book, {**row, "order": 1})
+    assert view(book)["gain"] == view(book)["realized"] == "100.00"
     with pytest.raises(Issue, match="相同交易"):
         crypto.save(book, {**row, "id": ""})
-    trade(book, JAN, "", 0, "BTC", 1, kind="opening", usd=50, cny=350)
-    usd = view(book, "USD")
+    trade(book, JAN, "", 0, "BTC", 1, kind="opening", usd=50)
+    usd = view(book)
     assert (usd["opening"], usd["net"], usd["gain"], usd["realized"]) == (
         "50.00",
         "-100.00",
@@ -122,43 +201,70 @@ def test_opening_positions_same_day_order_changes_and_duplicate_check(book):
     with pytest.raises(Issue, match="确认删除"):
         crypto.delete(book, {"id": sale})
     crypto.delete(book, {"id": sale, "confirm": True})
-    assert view(book, "USD")["holdings"][0]["cost"] == "150.00"
-    assert view(book, "USD")["gain"] == "450.00"
+    assert view(book)["holdings"][0]["cost"] == "150.00"
+    assert view(book)["gain"] == "450.00"
 
 
-def test_currency_independent_pending_no_usd_conversion_for_usd_spot(book):
+def test_investment_includes_opening_before_rounding_in_all_periods(book):
+    prices(book, BTC=100)
+    prices(book, "2024-01-31", BTC=50)
+    trade(book, JAN, "", 0, "BTC", 1, kind="opening", usd="3.004")
+    trade(book, JAN, "USD", "2.004", "BTC", 1)
+    trade(book, FEB, "BTC", 1, "USD", 8)
+    usd = view(book)
+    jan = usd["history"][0]
+    assert (jan["invested"], jan["value"], jan["gain"]) == ("5.01", "100.00", "94.99")
+    assert (usd["invested"], usd["value"], usd["gain"]) == ("-2.99", "100.00", "102.99")
+    assert usd["history"][1]["invested"] == usd["invested"]
+
+
+def test_holding_weights_use_each_books_value_before_rounding(book):
+    other = books.manage(book, dict(name="第二账本", included=True))["id"]
+    trade(book, JAN, "USD", 10, "BTC", "0.001")
+    trade(book, JAN, "USD", 20, "BTC", "0.003", book=other)
+    usd = view(book, "family")
+    assert all(h["percent"] is None for h in usd["holdings"])
+    prices(book, BTC=1)
+    usd = view(book, "family")
+    assert {h["book"]: h["percent"] for h in usd["holdings"]} == {"main": "25.00", other: "75.00"}
+    assert usd["distribution"][0]["percent"] == "100.00"
+    assert view(book)["holdings"][0]["percent"] == "100.00"
+
+
+def test_usd_spot_needs_no_exchange_rate(book):
     prices(book, BTC=101)
     trade(book, JAN, "USD", "100.005", "BTC", "1.000000000000000001")
-    assert view(book, "USD")["gain"] == "1.00"
-    assert view(book)["missing"] == ["USD"]
-    assert view(book)["value"] is None
-    assert view(book, "USD")["holdings"][0]["size"] == "1.000000000000000001"
+    original = view(book)
+    assert original["gain"] == "1.00"
+    assert not original["missing"] and not original["pending"]
+    assert original["value"] == "101.00"
+    assert original["holdings"][0]["size"] == "1.000000000000000001"
     prices(book, USD=7)
-    assert view(book)["net"] is None and view(book)["value"] == "707.00"
-    assert view(book)["gain"] is None
     prices(book, JAN, USD=6)
-    assert view(book)["net"] == "600.03" and view(book)["gain"] == "106.97"
+    assert view(book) == original
 
 
 def test_current_currency_without_purchase_basis_and_without_current_prices(book):
     trade(book, JAN, "", "0", "SOL", 2, kind="opening")
     prices(book, JAN, USD=6, SOL=100)
     assert view(book)["opening"] is None
-    assert view(book)["missing"] == ["SOL", "USD"]
+    assert view(book)["invested"] is None
+    assert view(book)["missing"] == ["SOL"]
     prices(book, SOL=50)
-    assert view(book, "USD")["gain"] is None
+    assert view(book)["gain"] is None
     row = book.all(crypto.KIND)[0]
     crypto.save(book, {**row, "usd": 0})
-    assert view(book, "USD")["gain"] == "100.00"
+    assert view(book)["invested"] == "0.00"
+    assert view(book)["gain"] == "100.00"
 
 
 def test_scope_and_physical_reconciliation_never_merge_cost_pools(book):
     other = books.manage(book, dict(name="第二账本", included=True))["id"]
     prices(book, BTC=120, USD=7)
-    trade(book, JAN, "USD", 20, "BTC", 1, cny=140)
-    trade(book, JAN, "USD", 100, "BTC", 1, cny=700, book=other)
-    trade(book, FEB, "BTC", 1, "USD", 120, cny=840, book=other)
-    both = view(book, "USD", "family")
+    trade(book, JAN, "USD", 20, "BTC", 1)
+    trade(book, JAN, "USD", 100, "BTC", 1, book=other)
+    trade(book, FEB, "BTC", 1, "USD", 120, book=other)
+    both = view(book, "family")
     assert (both["realized"], both["unrealized"]) == ("20.00", "100.00")
     prices(book, USD=7, BTC=120)
     pos = ledger.position(
@@ -171,15 +277,15 @@ def test_scope_and_physical_reconciliation_never_merge_cost_pools(book):
     assert view(book)["holdings"][0]["difference"] == "-1"
     assert ledger.valuation(book, today(), "family") == actual
     ledger.record_balance(book, dict(id=pos["id"], on=today(), value=1))
-    assert view(book)["gain"] == "700.00"
+    assert view(book)["gain"] == "100.00"
     books.manage(book, dict(id=other, included=False))
-    assert view(book, "USD", "family") == view(book, "USD")
+    assert view(book, "family") == view(book)
     with pytest.raises(Issue, match="Crypto"):
         books.manage(book, dict(id=other, remove=True))
     with pytest.raises(Issue, match="所属账本"):
         trade(book, JAN, "USD", 1, "BTC", 1, book="family")
     with pytest.raises(Issue):
-        view(book, "USD", "invalid")
+        view(book, "invalid")
 
 
 @pytest.mark.parametrize(
@@ -188,8 +294,8 @@ def test_scope_and_physical_reconciliation_never_merge_cost_pools(book):
         dict(fee=1, feeUnit="CNY"),
         dict(fee=1, feeUnit="BTC"),
         dict(fee=-1),
-        dict(order=True),
-        dict(order=0),
+        dict(kind="opening", usd=-1),
+        dict(sell="USDC", usd="0"),
         dict(sold="NaN"),
         dict(sell="BTC"),
         dict(buy="CNY"),
@@ -198,7 +304,7 @@ def test_scope_and_physical_reconciliation_never_merge_cost_pools(book):
         dict(kind="opening", fee=1, feeUnit="BTC"),
         dict(note="X" * 601),
         dict(on="2300-01-01"),
-        dict(cny=-1),
+        dict(sell="SGD", usd=-1),
         dict(kind="income"),
     ],
 )
@@ -251,7 +357,9 @@ def test_sheet_selection_split_and_no_double_import(book):
         direct["buy"] == "BTC" and direct["sell"] == "CNY" and direct["bought"] == "0.001000000000000001"
     )
     assert deposit["values"]["USD"]["amount"] == "51"
-    assert swap["sameDay"] and swap["order"] > deposit["order"]
+    assert swap["values"]["USD"] == {"amount": "15", "estimated": True, "source": "1 USDT ≈ 1 USD"}
+    assert direct["values"] == {}
+    assert not any({"order", "sameDay"} & r.keys() for r in doc["rows"])
     choices = {r["key"]: {} for r in doc["rows"]}
     data = dict(id=doc["id"], choices=choices)
     with pytest.raises(Issue, match="指定"):
@@ -263,8 +371,12 @@ def test_sheet_selection_split_and_no_double_import(book):
     choices[mixed["key"]].update(sold="4.5")
     assert crypto_sheet.commit(book, doc, data) == {"count": 6}
     rows = crypto.overview(book, "main")["rows"]
+    assert not any({"sheet", "line", "order", "cny"} & r.keys() for r in book.all(crypto.KIND))
+    assert not any({"sheet", "line", "order", "cny", "origin"} & r.keys() for r in rows)
     split = [r for r in rows if r["note"] == "原始备注"]
     assert {r["sell"]: r["sold"] for r in split} == {"USDC": "4.5", "USDT": "8"}
+    assert all(r["values"]["USD"]["amount"] == r["sold"] for r in split)
+    assert view(book)["pending"] == 1
     assert sum(D(r["bought"]) for r in split) == D(".001")
     assert not any(r["short"] for r in rows)
     again = crypto_sheet.preview(book, "main", crypto_sheet.parse(sample()))
@@ -376,72 +488,132 @@ def test_api_preview_revision_protection_no_posting_backup_and_restore(tmp_path)
         assert restored["rows"] == saved["rows"] and restored["views"] == saved["views"]
 
 
-def test_partial_basis_uses_stored_execution_value_after_quote_changes(book):
+def test_stored_usd_basis_survives_quote_changes_and_manual_edits(book):
     prices(book, JAN, USDC=".98")
-    trade(book, JAN, "", 0, "USDC", 100, kind="opening", usd=100, cny=700)
+    trade(book, JAN, "", 0, "USDC", 100, kind="opening", usd=100)
     tid = trade(book, JAN, "USDC", 100, "BTC", 1)
-    assert view(book, "USD")["holdings"][0]["cost"] == "98.00"
-    assert view(book)["pending"] == 1
+    assert view(book)["holdings"][0]["cost"] == "98.00"
+    assert view(book)["pending"] == 0
     prices(book, JAN, USDC="1.01", USD=7)
     prices(book, USD=8, BTC=100)
-    cny = view(book)
-    assert cny["holdings"][0]["cost"] == "686.00"
-    assert cny["realized"] == "-14.00" and cny["unrealized"] == "114.00"
     old = book.require(crypto.KIND, tid)
     crypto.save(book, {**old, "note": "仅更改备注"})
-    assert book.require(crypto.KIND, tid)["fixed"]["CNY"]["amount"] == "686"
-    prices(book, JAN, USD="7.5")
-    assert view(book)["holdings"][0]["cost"] == "686.00"
+    assert book.require(crypto.KIND, tid)["fixed"] == old["fixed"]
+    assert (view(book)["realized"], view(book)["unrealized"]) == ("-2.00", "2.00")
+    crypto.save(book, {**old, "usd": "102"})
+    assert view(book)["holdings"][0]["cost"] == "102.00"
+    crypto.save(book, {**old, "usd": ""})
+    assert view(book)["holdings"][0]["cost"] == "101.00"
 
 
-def test_filling_one_currency_preserves_independent_prices_and_refreshes_only_dependent_amounts(book):
-    prices(book, JAN, USDC=".98")
-    tid = trade(book, JAN, "USDC", 100, "BTC", ".001")
+def test_legacy_execution_order_and_source_labels_are_private_after_restore(book, vault):
+    from worthline.store import Vault
+
+    # A manually reordered old sale was saved before its matching acquisition.
+    with vault.change():
+        prices(book, BTC=300)
+        sale = trade(book, JAN, "BTC", 1, "USD", 200)
+        buy = trade(book, JAN, "USD", 100, "BTC", 1)
+        assert view(book)["gain"] is None
+        for key, n in [(sale, 30), (buy, 10)]:
+            row = book.require(crypto.KIND, key)
+            row.update(order=n, sheet="BTC", line=2, cny="700", origin="private-identifier")
+            row["fixed"]["CNY"] = {"amount": "700", "source": "旧折算"}
+            book.put(crypto.KIND, row)
+    restored = Vault.load(None, vault.bytes("test-synthetic-bak"), "test-synthetic-bak", vault.username)
+    try:
+        other = restored.ledger
+        assert view(other)["gain"] == "100.00"
+        old = crypto.overview(other, "main")["rows"]
+        assert [r["id"] for r in old] == [sale, buy]
+        for row in old:
+            assert not {"order", "sheet", "line", "origin", "cny"} & row.keys()
+            assert set(row["values"]) == {"USD"}
+        crypto.save(other, {**old[1], "note": "仅改备注", "order": 40})
+        assert view(other)["realized"] == "100.00"
+        trade(other, JAN, "USD", 150, "BTC", 1)
+        assert view(other)["holdings"][0]["cost"] == "150.00"
+        assert view(other)["gain"] == "250.00"
+    finally:
+        restored.close()
+
+
+def test_legacy_local_cost_without_fx_is_unknown_until_the_trade_day_rate_arrives(book):
+    tid = trade(book, JAN, "", 0, "BTC", 1, kind="opening")
     old = book.require(crypto.KIND, tid)
-    assert old["fixed"]["USD"]["amount"] == "98"
-    prices(book, JAN, USDC="1.01", USD=7)
-    crypto.save(book, {**old, "cny": "700"})
-    corrected = book.require(crypto.KIND, tid)
-    assert corrected["fixed"]["USD"] == old["fixed"]["USD"]
-    assert corrected["fixed"]["CNY"]["amount"] == "700"
-    crypto.save(book, {**corrected, "cny": ""})
-    derived = book.require(crypto.KIND, tid)
-    assert derived["fixed"]["CNY"]["amount"] == "686"
-    crypto.save(book, {**derived, "note": "保持折算关系"})
-    crypto.save(book, {**book.require(crypto.KIND, tid), "usd": "101"})
-    changed = book.require(crypto.KIND, tid)
-    assert changed["fixed"]["USD"]["amount"] == "101"
-    assert changed["fixed"]["CNY"]["amount"] == "707"
-    # The same behavior in the opposite direction with a non-USD fiat leg.
-    prices(book, FEB, SGD="5")
-    other = trade(book, FEB, "SGD", 10, "USDC", 7)
-    prices(book, FEB, SGD="5.5", USD=7)
-    crypto.save(book, {**book.require(crypto.KIND, other), "usd": 7})
-    assert book.require(crypto.KIND, other)["fixed"]["CNY"]["amount"] == "50"
+    old.update(cny="700", fixed={"CNY": {"amount": "700", "source": "手填成本"}})
+    book.put(crypto.KIND, old)
+    prices(book, USD=8, BTC=125)
+    [row] = crypto.overview(book, "main")["rows"]
+    assert row["values"] == {} and view(book)["gain"] is None
+    crypto.save(book, {**row, "note": "改备注"})
+    prices(book, JAN, USD=7)
+    [row] = crypto.overview(book, "main")["rows"]
+    assert row["values"]["USD"]["amount"] == "100"
+    assert view(book)["gain"] == "25.00"
+    crypto.save(book, row)
+    prices(book, JAN, USD=5)
+    assert view(book)["gain"] == "25.00"
+    crypto.save(book, {**row, "usd": "95"})
+    assert view(book)["gain"] == "30.00"
 
 
-def test_preview_preserves_prices_during_background_refresh_and_skips_bad_order(book):
+def test_preview_pins_usd_and_ignores_retired_spreadsheet_columns(book):
     prices(book, JAN, USD=7)
     blob = workbook(
         (
             "投资",
             [
-                crypto_sheet.HEADERS + ("同日顺序",),
-                [JAN, "USD", 100, "USDC", 100, "甲", 20],
-                [JAN, "USD", 200, "USDT", 200, "乙", "错"],
+                crypto_sheet.HEADERS + ("同日顺序", "人民币总额"),
+                [JAN, "CNY", 700, "USDC", 100, "甲", 20, 900],
+                [JAN, "USD", 200, "USDT", 200, "乙", "错", "错"],
             ],
         )
     )
     doc = crypto_sheet.preview(book, "main", crypto_sheet.parse(blob))
-    assert "顺序" in doc["rows"][1]["error"]
-    assert doc["rows"][0]["values"]["CNY"]["amount"] == "700"
+    assert all(not ({"error", "order", "cny", "sameDay"} & row.keys()) for row in doc["rows"])
+    assert doc["rows"][0]["values"]["USD"]["amount"] == "100"
     prices(book, JAN, USD=8)
     key = doc["rows"][0]["key"]
-    with pytest.raises(Issue, match="顺序"):
-        crypto_sheet.commit(book, doc, dict(id=doc["id"], choices={key: dict(order=-1)}))
-    crypto_sheet.commit(book, doc, dict(id=doc["id"], choices={key: {}}))
-    assert view(book)["net"] == "700.00"
-    assert book.all(crypto.KIND)[0]["order"] == 20
+    crypto_sheet.commit(book, doc, dict(id=doc["id"], choices={key: dict(order=-1)}))
+    assert view(book)["net"] == "100.00"
+    [row] = book.all(crypto.KIND)
+    assert not {"sheet", "line", "order", "cny"} & row.keys()
+    assert set(row["fixed"]) == {"USD"}
+
+
+def test_intraday_fills_in_separate_imports_use_execution_time_and_keep_manual_entries(book):
+    def load(clock, legs):
+        blob = workbook(("BTC", [crypto_sheet.HEADERS, [JAN + " " + clock, *legs, "交易所"]]))
+        doc = crypto_sheet.preview(book, "main", crypto_sheet.parse(blob))
+        crypto_sheet.commit(book, doc, dict(id=doc["id"], choices={"BTC!2": {}}))
+
+    prices(book, BTC=140)
+    load("18:00:00", ["BTC", 1, "USD", 150])
+    assert view(book)["gain"] is None
+    load("09:00:00", ["USD", 100, "BTC", 1])
+    assert view(book)["realized"] == "50.00"
+    trade(book, JAN, "USD", 130, "BTC", 1)
+    assert view(book)["gain"] == "60.00"
+    [manual, sale, buy] = crypto.overview(book, "main")["rows"]
+    assert not manual.get("clock")
+    assert sale["clock"] > buy["clock"]
+    crypto.save(book, {**buy, "note": "核对成交时间"})
+    assert view(book)["holdings"][0]["cost"] == "130.00"
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_date_only_import_detects_both_sheet_directions(book, reverse):
+    rows = [
+        [JAN, "USD", 100, "USDT", 100, "交易所", 100],
+        [FEB, "USDT", 100, "BTC", 1, "交易所", 100],
+        [FEB, "BTC", 1, "USDT", 110, "交易所", 110],
+    ]
+    blob = workbook(("现货", [crypto_sheet.HEADERS + ("美元总额",), *(rows[::-1] if reverse else rows)]))
+    doc = crypto_sheet.preview(book, "main", crypto_sheet.parse(blob))
+    crypto_sheet.commit(book, doc, dict(id=doc["id"], choices={row["key"]: {} for row in doc["rows"]}))
+    assert view(book)["realized"] == "10.00"
+    assert all(not r["short"] for r in crypto.overview(book, "main")["rows"])
 
 
 def test_aggregation_conserves_cash_in_many_realizations_and_price_changes(book):
@@ -454,7 +626,7 @@ def test_aggregation_conserves_cash_in_many_realizations_and_price_changes(book)
     prices(book, MAR, USD="7.15", USDT="1.004")
     prices(book, USD="7.07", USDT=".992", BTC="78940.124", ETH="2178.64")
     trade(book, JAN, "USD", "5000", "USDT", "4990")
-    for i in range(28):
+    for _ in range(28):
         coin = rng.choice(["BTC", "ETH"])
         trade(
             book,
@@ -465,7 +637,6 @@ def test_aggregation_conserves_cash_in_many_realizations_and_price_changes(book)
             "0.0012",
             feeUnit=coin,
             fee="0.00007",
-            order=10 + i,
             allowDuplicate=True,
         )
         trade(
@@ -475,12 +646,10 @@ def test_aggregation_conserves_cash_in_many_realizations_and_price_changes(book)
             "0.0008",
             "USDT",
             str(rng.randrange(33, 72)),
-            order=10 + i,
             allowDuplicate=True,
         )
-    trade(book, MAR, "USDT", 500, "USD", 497, order=100)
-    for base in crypto.BASES:
-        snapshot = view(book, base)
-        assert snapshot["pending"] == 0 and not any(r["short"] for r in snapshot["holdings"])
-        assert abs(D(snapshot["realized"]) + D(snapshot["unrealized"]) - D(snapshot["gain"])) <= D("0.01")
-        assert abs(sum(D(p["percent"]) for p in snapshot["distribution"]) - 100) <= D("0.01")
+    trade(book, MAR, "USDT", 500, "USD", 497)
+    snapshot = view(book)
+    assert snapshot["pending"] == 0 and not any(r["short"] for r in snapshot["holdings"])
+    assert abs(D(snapshot["realized"]) + D(snapshot["unrealized"]) - D(snapshot["gain"])) <= D("0.01")
+    assert abs(sum(D(p["percent"]) for p in snapshot["distribution"]) - 100) <= D("0.01")

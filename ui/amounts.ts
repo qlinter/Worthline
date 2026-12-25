@@ -19,6 +19,7 @@ function fixed(n: Amount, digits: number, signed: boolean, prefix = '', suffix =
 }
 
 export const money = (n: Amount, base: Currency, signed = false) => fixed(n, 2, signed, symbols[base])
+export const dollars = (n: Amount, signed = false) => money(n, 'USD', signed)
 export const cash = (n: Amount, signed = false) => money(n, 'CNY', signed)
 export const percentText = (n: Amount, signed = false) => fixed(n, 2, signed, '', '%')
 

@@ -9,10 +9,10 @@ from decimal import localcontext
 from . import books, ledger, markets, pricing, specials
 from .common import ZERO, check, day, dec, money, num, string, today
 
-BASES = ("CNY", "USD")
 FIAT = ("CNY", *markets.FIAT)
 COINS = markets.COINS
-STABLE = {"USDT", "USDC", "XSGD", "XUSD"}
+USD_ESTIMATE = {"USDT", "USDC"}
+STABLE = USD_ESTIMATE | {"XSGD", "XUSD"}
 KIND = "crypto_trade"
 
 
@@ -51,12 +51,10 @@ def currencies(section):
     return set(COINS) | {x["symbol"] for x in section["tokens"]}
 
 
-def normalize(data, owner, default_order, coins=COINS):
+def normalize(data, owner, coins=COINS):
     kind = data.get("kind", "trade")
     check(kind in ("trade", "opening", "transfer", "deposit", "withdraw", "reward"), "请选择交易类型")
     on = day(data["on"])
-    order = data.get("order", default_order)
-    check(type(order) is int and 1 <= order <= 999999, "同日顺序请填写 1 到 999999 的整数")
     buy = data["buy"]
     bought = num(data["bought"], positive=True, label="数量")
     sell, sold = "", ZERO
@@ -85,7 +83,6 @@ def normalize(data, owner, default_order, coins=COINS):
         kind=kind,
         on=on,
         book=owner,
-        order=order,
         sell=sell,
         sold=dec(sold),
         buy=buy,
@@ -95,13 +92,9 @@ def normalize(data, owner, default_order, coins=COINS):
         fee=dec(fee),
         feeUnit=fee_unit,
     )
-    for base in BASES:
-        key = base.lower()
-        # A fiat leg already supplies the exact trade amount, before any fee.
-        value = "" if kind in ("transfer", "reward") or base in (sell, buy) else data.get(key, "")
-        row[key] = (
-            "" if value == "" else dec(num(value, positive=kind != "opening", label=base + " 折算额"))
-        )
+    # A USD leg already supplies the gross consideration, before any fee.
+    usd = "" if kind in ("transfer", "reward") or "USD" in (sell, buy) else data.get("usd", "")
+    row["usd"] = "" if usd == "" else dec(num(usd, positive=kind != "opening", label="美元总额"))
     return row
 
 
@@ -133,73 +126,81 @@ def reference(q):
     return f"{q['symbol']} {q['price']} · {q['source']} {q['at'][:10]}"
 
 
-def amounts(row, prices, fixed=None):
-    """Gross consideration in two independent currencies. No assumed stablecoin peg."""
-    if row["kind"] in ("transfer", "reward"):
-        source = "自有钱包转账" if row["kind"] == "transfer" else "奖励按零成本入账"
-        return {unit: dict(amount="0", source=source) for unit in BASES}
-    # An existing USD leg can acquire CNY from a later backfill of the day's
-    # exchange rate. Keep the original USD consideration even if token quotes changed.
-    known = dict(fixed or {})
-    for base in BASES:
-        if row[base.lower()]:
-            known[base] = dict(
-                amount=row[base.lower()], source="手填成本" if row["kind"] == "opening" else "手填总额"
-            )
-    if row["kind"] in ("trade", "deposit", "withdraw"):
-        legs = (
-            [(row["sell"], D(row["sold"])), (row["buy"], D(row["bought"]))]
-            if row["kind"] == "trade"
-            else [(row["buy"], D(row["bought"]))]
-        )
-        fiat = next(((s, n) for s, n in legs if s in FIAT), None)
-        if fiat:
-            symbol, size = fiat
-            if symbol in BASES:
-                known[symbol] = dict(amount=dec(size), source="法币实数")
-            elif "CNY" not in known and symbol in prices:
+def amounts(row, prices, fixed=None, *, estimate=True):
+    """USD consideration only. Keep the execution basis from older journals."""
+    kind = row["kind"]
+    if kind in ("transfer", "reward"):
+        source = "自有钱包转账" if kind == "transfer" else "奖励按零成本入账"
+        return {"USD": dict(amount="0", source=source)}
+    if fixed and "USD" in fixed:
+        value = fixed["USD"]
+        if value.get("derivedFrom") == "CNY":
+            value = dict(amount=value["amount"], source="成交日汇率 · " + row["on"])
+        return {"USD": value}
+    if row.get("usd"):
+        return {"USD": dict(amount=row["usd"], source="手填成本" if kind == "opening" else "手填总额")}
+
+    legs = []
+    if kind == "trade":
+        legs.append((row["sell"], D(row["sold"])))
+    if kind != "opening":
+        legs.append((row["buy"], D(row["bought"])))
+    fiat = next(((s, n) for s, n in legs if s in FIAT), None)
+    if fiat and fiat[0] == "USD":
+        return {"USD": dict(amount=dec(fiat[1]), source="法币实数")}
+
+    # A legacy book may have only a locked local amount. Never substitute today's FX.
+    local = (fixed or {}).get("CNY", {}).get("amount") or row.get("cny")
+    if not local and fiat:
+        symbol, size = fiat
+        if symbol == "CNY":
+            local = size
+        elif symbol in prices:
+            local = size * D(prices[symbol]["price"])
+    if local is not None and local != "" and "USD" in prices:
+        amount = D(local) / D(prices["USD"]["price"])
+        return {"USD": dict(amount=dec(amount), source="成交日汇率 · " + row["on"])}
+    if not fiat:
+        # Keep any available trade-day rate ahead of an approximation.
+        for symbol, size in sorted(legs, key=lambda leg: leg[0] not in STABLE):
+            if symbol in prices:
                 q = prices[symbol]
-                known["CNY"] = dict(amount=dec(size * D(q["price"])), source=reference(q))
-        elif "USD" not in known and ("CNY" not in known or "USD" not in prices):
-            # Prefer a quoted settlement token, even when it is the bought leg.
-            for symbol, size in sorted(legs, key=lambda leg: leg[0] not in STABLE):
-                if symbol in prices:
-                    q = prices[symbol]
-                    known["USD"] = dict(amount=dec(size * D(q["price"])), source=reference(q))
-                    break
-    if "USD" in prices and len(known) == 1:
-        q = prices["USD"]
-        usd = D(q["price"])
-        base, original = next(iter(known.items()))
-        amount = D(original["amount"])
-        other = "USD" if base == "CNY" else "CNY"
-        known[other] = dict(
-            amount=dec(amount / usd if other == "USD" else amount * usd),
-            source=original["source"] + " · " + reference(q),
-            derivedFrom=base,
-        )
-    return known
+                return {"USD": dict(amount=dec(size * D(q["price"])), source=reference(q))}
+    if estimate:
+        # Gross settlement only. For USDT/USDC swaps use the sold leg once.
+        for symbol, size in legs:
+            if symbol in USD_ESTIMATE:
+                return {"USD": dict(amount=dec(size), source=f"1 {symbol} ≈ 1 USD", estimated=True)}
+    return {}
 
 
 def record(book, row, prices, previous=None, refresh=False):
     fields = ("on", "kind", "sell", "sold", "buy", "bought")
     preserved = None
     if previous:
-        if not refresh and all(row[k] == previous[k] for k in fields):
-            # Filling one currency must not reprice an independent, already saved
-            # execution. Recompute only a conversion that relied on an edited amount.
-            changed = {u for u in BASES if row[u.lower()] != previous[u.lower()]}
-            preserved = {
-                u: entry
-                for u, entry in previous["fixed"].items()
-                if u not in changed and entry.get("derivedFrom") not in changed
-            }
-        if row["on"] == previous["on"] and previous.get("clock"):
-            row["clock"] = previous["clock"]
-        for key in ("id", "sheet", "line", "origin"):
+        if all(row[k] == previous[k] for k in fields) and row["usd"] == previous.get("usd", ""):
+            if not refresh:
+                preserved = previous["fixed"]
+            # Do not discard a legacy manual cost while its exchange rate is missing.
+            if previous.get("cny") and not row["usd"]:
+                row["cny"] = previous["cny"]
+        if row["on"] == previous["on"]:
+            if previous.get("clock"):
+                row["clock"] = previous["clock"]
+            if (
+                "order" in previous
+                and row["book"] == previous["book"]
+                and row["section"] == specials.section_id(previous)
+            ):
+                row["order"] = previous["order"]
+        for key in ("id", "origin"):
             if key in previous:
                 row[key] = previous[key]
-    fixed = amounts(row, prices.get(row["on"]), preserved)
+    # Estimates are computed for the whole journal, including old imports. Do not
+    # lock them as executions or prevent later trade-day quotes from taking over.
+    fixed = amounts(row, prices.get(row["on"]), preserved, estimate=False)
+    if not fixed and preserved and "CNY" in preserved:
+        fixed = {"CNY": preserved["CNY"]}
     return book.put(KIND, {**row, "fixed": fixed})
 
 
@@ -217,8 +218,7 @@ def save(book, data):
         for r in book.all(KIND)
         if specials.section_id(r) == key and r["book"] == owner and r["id"] != data.get("id")
     ]
-    order = min(999999, max((r["order"] for r in rows if r["on"] == data["on"]), default=0) + 10)
-    row = normalize(data, owner, order, currencies(section))
+    row = normalize(data, owner, currencies(section))
     row["section"] = key
     clock = old.get("clock") if old and old["on"] == row["on"] else None
     check(
@@ -271,11 +271,8 @@ def price_text(value):
         return dec(+value)
 
 
-def unit_price(symbol, base, prices):
-    if symbol not in prices or base == "CNY" and "USD" not in prices:
-        return None
-    price = D(prices[symbol]["price"])
-    return price * D(prices["USD"]["price"]) if base == "CNY" else price
+def unit_price(symbol, prices):
+    return D(prices[symbol]["price"]) if symbol in prices else None
 
 
 @dataclass
@@ -313,8 +310,7 @@ class Holding:
 class Portfolio:
     """Each owner's cost pool stays separate, including in the consolidated view."""
 
-    def __init__(self, base):
-        self.base = base
+    def __init__(self):
         self.holdings = defaultdict(Holding)
         self.deposits = self.withdrawals = self.opening = ZERO
         self.pending = 0
@@ -329,7 +325,7 @@ class Portfolio:
             fee = ZERO
         if row["kind"] == "transfer":
             return self.holdings[owner, buy].dispose(fee, ZERO, required=bought + fee) or fee_short
-        entry = row["values"].get(self.base)
+        entry = row["values"].get("USD")
         amount = D(entry["amount"]) if entry else None
         if amount is None:
             self.pending += 1
@@ -364,20 +360,25 @@ class Portfolio:
         return self.holdings[owner, sell].dispose(paid, proceeds) or fee_short
 
     def snapshot(self, prices):
-        value = total(
-            h.value(unit_price(symbol, self.base, prices)) for (_, symbol), h in self.holdings.items()
-        )
+        value = total(h.value(unit_price(symbol, prices)) for (_, symbol), h in self.holdings.items())
         net = (
             None
             if self.deposits is None or self.withdrawals is None
             else self.deposits - self.withdrawals
         )
+        # Keep period cash flow separate. Include opening cost before rounding the
+        # amount shown on the summary and on each point of the trend.
+        invested = total((self.opening, net))
         short = any(h.short for h in self.holdings.values())
         gain = None
-        if not short and not self.pending and None not in (value, net, self.opening):
-            gain = value - net - self.opening
+        if not short and not self.pending and value is not None and invested is not None:
+            gain = value - invested
         return dict(
-            net=display(net), value=display(value), gain=display(gain), opening=display(self.opening)
+            net=display(net),
+            invested=display(invested),
+            value=display(value),
+            gain=display(gain),
+            opening=display(self.opening),
         )
 
     def summarize(self, prices, balances):
@@ -389,12 +390,13 @@ class Portfolio:
             actual = balances.get((owner, symbol))
             difference = None if actual is None else h.size - actual
             mismatches += bool(difference)
-            price = unit_price(symbol, self.base, prices)
+            price = unit_price(symbol, prices)
             value = h.value(price)
-            required = [symbol] + (["USD"] if self.base == "CNY" else [])
             if h.size > 0:
-                missing.update(s for s in required if s not in prices)
-                stale.update(s for s in required if s in prices and prices[s]["stale"])
+                if symbol not in prices:
+                    missing.add(symbol)
+                elif prices[symbol]["stale"]:
+                    stale.add(symbol)
                 if value is not None:
                     distribution[symbol] += value
             unrealized = None if value is None or h.cost is None else value - h.cost
@@ -409,11 +411,11 @@ class Portfolio:
                     short=h.short,
                     average=price_text(h.cost / h.size) if h.size > 0 and h.cost is not None else None,
                     price=price_text(price),
-                    value=display(value),
+                    value=value,
                     cost=display(h.cost),
                     realized=display(h.realized) if not difference else None,
                     unrealized=display(unrealized) if not difference else None,
-                    source=" · ".join(reference(prices[s]) for s in required if s in prices),
+                    source=reference(prices[symbol]) if symbol in prices else "",
                 )
             )
         result = self.snapshot(prices)
@@ -421,7 +423,14 @@ class Portfolio:
             result["gain"] = None
         weights = []
         full_value = sum(distribution.values(), ZERO)
-        if full_value and result["value"] is not None:
+        # The same token can belong to several books. Each row gets its own
+        # weight, while distribution groups the books by token.
+        can_weigh = full_value > 0 and result["value"] is not None
+        for row in rows:
+            value = row["value"]
+            row["percent"] = money(value * 100 / full_value) if can_weigh else None
+            row["value"] = display(value)
+        if can_weigh:
             weights = [
                 dict(unit=s, value=display(v), percent=money(v * 100 / full_value))
                 for s, v in sorted(distribution.items(), key=lambda pair: -pair[1])
@@ -450,8 +459,21 @@ def month_ends(start, on):
         end = end.replace(day=1) - timedelta(days=1)
 
 
-def sequence(row):
-    return row["on"], row["kind"] != "opening", row["order"]
+def chronological(rows):
+    """Keep saved legacy positions and date-only entries stable across edits."""
+    ordered = sorted(rows, key=lambda r: (r["on"], r["kind"] != "opening", r.get("order", float("inf"))))
+    # A later file may supply an earlier fill. Sort only timestamped slots within
+    # each book and day, without moving manual entries or overriding legacy choices.
+    slots = defaultdict(list)
+    for i, row in enumerate(ordered):
+        if row.get("clock") and "order" not in row:
+            slots[row["book"], row["on"]].append(i)
+    for indices in slots.values():
+        if len(indices) > 1:
+            fills = sorted((ordered[i] for i in indices), key=lambda r: r["clock"])
+            for i, fill in zip(indices, fills, strict=True):
+                ordered[i] = fill
+    return ordered
 
 
 def overview(book, scope, section=specials.CRYPTO):
@@ -460,9 +482,8 @@ def overview(book, scope, section=specials.CRYPTO):
     check(scope in catalog["scopes"], "账本无效")
     owners = set(catalog["members"] if scope == "family" else [scope])
     on = today()
-    rows = sorted(
-        (r for r in book.all(KIND) if r["book"] in owners and specials.section_id(r) == section),
-        key=sequence,
+    rows = chronological(
+        r for r in book.all(KIND) if r["book"] in owners and specials.section_id(r) == section
     )
     balances = defaultdict(D)
     excluded = 0
@@ -491,32 +512,27 @@ def overview(book, scope, section=specials.CRYPTO):
                 at=entry["on"],
                 stale=entry["on"] != on,
             )
-    portfolios = {unit: Portfolio(unit) for unit in BASES}
-    history = {unit: [] for unit in BASES}
+    portfolio = Portfolio()
+    history = []
     dates = list(month_ends(rows[0]["on"], on)) if rows else []
-    # Replay once in chronological order. Month-end estimates never become official reports.
     with localcontext() as context:
         context.prec = 144
         for row in rows:
             while dates and dates[-1] < row["on"]:
                 end = dates.pop()
-                for unit, portfolio in portfolios.items():
-                    history[unit].append(dict(on=end, **portfolio.snapshot(prices.get(end))))
+                history.append(dict(on=end, **portfolio.snapshot(prices.get(end))))
             row["section"] = section
-            row.pop("origin", None)
             fixed = row.pop("fixed")
-            row["values"] = dict(fixed)
-            if len(fixed) < 2:
-                for unit, value in amounts(row, prices.get(row["on"]), fixed).items():
-                    if unit not in fixed:
-                        row["values"][unit] = {**value, "source": "后补参考 · " + value["source"]}
-            # Both bases advance even when one of them has missing consideration.
-            shorts = [portfolio.apply(row) for portfolio in portfolios.values()]
-            row["short"] = any(shorts)
-        views = {}
-        for unit, portfolio in portfolios.items():
-            for end in reversed(dates):
-                history[unit].append(dict(on=end, **portfolio.snapshot(prices.get(end))))
-            result = portfolio.summarize(current, balances)
-            views[unit] = dict(**result, history=history[unit] if not result["mismatches"] else [])
-    return dict(rev=book.rev, section=section, rows=rows[::-1], views=views, excluded=excluded)
+            quotes = {} if "USD" in fixed else prices.get(row["on"])
+            row["values"] = amounts(row, quotes, fixed)
+            entry = row["values"].get("USD")
+            if entry and "USD" not in fixed and not entry.get("estimated"):
+                entry["source"] = "后补参考 · " + entry["source"]
+            for field in ("origin", "order", "cny"):
+                row.pop(field, None)
+            row["short"] = portfolio.apply(row)
+        for end in reversed(dates):
+            history.append(dict(on=end, **portfolio.snapshot(prices.get(end))))
+        result = portfolio.summarize(current, balances)
+        result["history"] = history if not result["mismatches"] else []
+    return dict(rev=book.rev, section=section, rows=rows[::-1], views={"USD": result}, excluded=excluded)

@@ -16,8 +16,8 @@ PRESETS = {
 FIELDS = {
     "summary": {"total": "账户合计", "count": "关联账户"},
     "crypto": {
-        "net": "累计净投入",
         "value": "当前市值",
+        "net": "净投入（含期初）",
         "gain": "累计盈亏",
         "distribution": "持仓分布",
         "history": "长期趋势",
@@ -58,7 +58,7 @@ def catalog(book):
         )
         for key, (name, kind, keys) in PRESETS.items()
     }
-    rows[CRYPTO].update(currency="CNY", reconcile="all", accounts=[], tokens=[])
+    rows[CRYPTO].update(reconcile="all", accounts=[], tokens=[])
     for section in book.all("special"):
         if section["removed"]:
             # A deleted preset must override the built-in default even after upgrading.
@@ -127,8 +127,6 @@ def reassign(book, old, new):
 
 
 def investment_settings(book, data, old, trades):
-    currency = data.get("currency", old.get("currency", "CNY"))
-    check(currency in ("CNY", "USD"), "请选择人民币或美元")
     reconcile = data.get("reconcile", old.get("reconcile", "none"))
     check(reconcile in ("all", "selected", "none"), "请选择持仓核对方式")
     accounts = data.get("accounts", old.get("accounts", [])) if reconcile == "selected" else []
@@ -162,7 +160,6 @@ def investment_settings(book, data, old, trades):
     missing = used - set(UNITS) - tokens.keys()
     check(not missing, "已有交易使用 " + "、".join(sorted(missing)) + "，请保留代币代码")
     return dict(
-        currency=currency,
         reconcile=reconcile,
         accounts=list(dict.fromkeys(accounts)),
         tokens=list(tokens.values()),

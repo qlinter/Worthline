@@ -135,6 +135,11 @@ def connect():
 def decode_record(kind, raw):
     row = json.loads(raw)
     # Translate schema fields only. Never rewrite saved snapshots, names or notes.
+    if kind == "crypto_trade":
+        row.pop("sheet", None)
+        row.pop("line", None)
+    if kind == "special" and row.get("kind") == "crypto":
+        row.pop("currency", None)
     if kind in ("position", "position_history"):
         if "region" in row:
             row["region"] = region_name(row["region"])

@@ -1,4 +1,4 @@
-import { qty, money, sumValues } from './amounts'
+import { qty, sumValues } from './amounts'
 import { useRef, useState } from 'react'
 import { FileSpreadsheet, Columns3 } from 'lucide-react'
 import { api, ApiError } from './api'
@@ -13,7 +13,7 @@ import {
   useTask,
   useWindowGuard,
 } from './shared'
-import { type Base, type JournalRow, currencies } from './crypto'
+import { tradeDollars, type JournalRow } from './crypto'
 
 import type { Section } from './specials'
 import { CryptoMapping, type Layout } from './CryptoMapping'
@@ -22,9 +22,8 @@ type Row = JournalRow & {
   key: string
   mixed?: string[]
   duplicate?: boolean
-  sameDay?: boolean
+  sheet: string
   error?: string
-  cny?: string
   usd?: string
 }
 type Preview = {
@@ -36,7 +35,7 @@ type Preview = {
   owner: string
   rows: Row[]
 }
-type Choice = { include: boolean; order: string; sell: string; sold: string; bought: string }
+type Choice = { include: boolean; sell: string; sold: string; bought: string }
 const pageSize = 10
 
 // Show the exact remainder without converting a token amount to a JS float.
@@ -51,7 +50,6 @@ function remainder(total: string, part: string) {
 
 function incomplete(row: Row, choice: Choice) {
   if (!choice.include) return false
-  if (!/^[1-9]\d{0,5}$/.test(choice.order)) return true
   if (!row.mixed) return false
   return (
     !choice.sell ||
@@ -94,12 +92,10 @@ function Split({ row, choice, patch }: { row: Row; choice: Choice; patch: (c: Pa
 
 export function CryptoImport({
   section,
-  base,
   close,
   done,
 }: {
   section: Section
-  base: Base
   close: () => void
   done: () => void
 }) {
@@ -123,17 +119,14 @@ export function CryptoImport({
   const pending = rows.filter((r) => incomplete(r, choices[r.key]))
   const invalid = rows.filter((r) => r.error).length
   const errors = rows.filter((r) => r.error || r.duplicate || r.mixed)
-  const same = rows.filter((r) => r.sameDay)
   const shown =
     filter === 'review'
       ? errors
-      : filter === 'same'
-        ? same
-        : filter === 'pending'
-          ? rows.filter((r) => reviewKeys.has(r.key))
-          : filter === 'selected'
-            ? selected
-            : rows
+      : filter === 'pending'
+        ? rows.filter((r) => reviewKeys.has(r.key))
+        : filter === 'selected'
+          ? selected
+          : rows
   const { items, controls, setPage } = usePagination(shown, pageSize)
   const stale = !!preview && state.rev !== preview.rev
   useWindowGuard(!!preview && !!count)
@@ -168,10 +161,7 @@ export function CryptoImport({
     setFilter('')
     change(
       Object.fromEntries(
-        doc.rows.map((r) => [
-          r.key,
-          { include: !r.duplicate && !r.error, order: String(r.order), sell: '', sold: '', bought: '' },
-        ]),
+        doc.rows.map((r) => [r.key, { include: !r.duplicate && !r.error, sell: '', sold: '', bought: '' }]),
       ),
     )
     show(doc)
@@ -182,12 +172,11 @@ export function CryptoImport({
       present(
         await api<Preview>('crypto/map', {
           id: preview.id,
-          mapping: mapping.map(({ columns, mode, include, utc, ascending }) => ({
+          mapping: mapping.map(({ columns, mode, include, utc }) => ({
             columns,
             mode,
             include,
             utc,
-            ascending,
           })),
         }),
       )
@@ -196,8 +185,8 @@ export function CryptoImport({
     if (!count || pending.length || preview.pending) return
     const accepted = Object.fromEntries(
       selected.map((r) => {
-        const { order, sell, sold, bought } = choices[r.key]
-        return [r.key, { order: Number(order), sell, sold, bought, allowDuplicate: !!r.duplicate }]
+        const { sell, sold, bought } = choices[r.key]
+        return [r.key, { sell, sold, bought, allowDuplicate: !!r.duplicate }]
       }),
     )
     try {
@@ -229,12 +218,7 @@ export function CryptoImport({
     }
   })
   return (
-    <Dialog
-      title="导入 Crypto 交易"
-      desc={section.name + ' · 仅记录交易，账户余额保持不变。'}
-      large
-      close={close}
-    >
+    <Dialog title="导入 Crypto 交易" desc={section.name} large close={close}>
       <form
         className="stack compact cryptoImport"
         onSubmit={submit}
@@ -242,7 +226,7 @@ export function CryptoImport({
           if (
             e.key === 'Enter' &&
             e.target instanceof HTMLInputElement &&
-            ['text', 'number'].includes(e.target.type)
+            ['text', 'number', 'checkbox'].includes(e.target.type)
           )
             e.preventDefault()
         }}
@@ -320,31 +304,24 @@ export function CryptoImport({
                 values={{
                   '': '全部记录',
                   review: '混合、重复或错误 · ' + errors.length,
-                  same: '同日交易 · ' + same.length,
                   pending: '待确认 · ' + pending.length,
                   selected: '已选记录 · ' + selected.length,
                 }}
                 onChange={setFilter}
               />
             </div>
-            {!!same.length && (
-              <small>
-                按日期从早到晚计算，有时间按时间排序。仅有日期时优先处理法币投入，其余按各表设置排序。可以调整同日顺序，数字小的先算。
-              </small>
-            )}
             <div className="cryptoPreview">
               <div className="cryptoPreviewRow cryptoPreviewHead" aria-hidden>
                 <span />
                 <span>日期 · 原表</span>
                 <span>卖出</span>
                 <span>买入</span>
-                <span>路径 / {currencies[base]}折算</span>
-                <span>顺序</span>
+                <span>路径 / 美元折算</span>
               </div>
               {items.map((row) => {
                 const c = choices[row.key]
                 const update = (next: Partial<Choice>) => patch(row.key, next)
-                const valuation = row.values?.[base]
+                const valuation = row.values?.USD
                 return (
                   <div key={row.key} className="cryptoPreviewItem" data-active={c.include}>
                     <div className="cryptoPreviewRow">
@@ -370,7 +347,7 @@ export function CryptoImport({
                         {row.path || '—'}
                         <small title={valuation?.source}>
                           {valuation
-                            ? money(valuation.amount, base)
+                            ? tradeDollars(valuation)
                             : row.mixed
                               ? c.sell
                                 ? c.sell === 'split'
@@ -380,19 +357,6 @@ export function CryptoImport({
                               : '待补折算'}
                         </small>
                       </div>
-                      <label>
-                        <span>顺序</span>
-                        <input
-                          type="number"
-                          aria-label={'同日顺序 ' + row.key}
-                          disabled={!c.include}
-                          min="1"
-                          max="999999"
-                          step="1"
-                          value={c.order}
-                          onChange={(e) => update({ order: e.target.value })}
-                        />
-                      </label>
                     </div>
                     {(row.note || row.fee) && (
                       <small>
@@ -415,7 +379,7 @@ export function CryptoImport({
                             values={{
                               '': '请选择实际币种',
                               ...Object.fromEntries(row.mixed.map((s) => [s, s])),
-                              ...(!row.cny && !row.usd && !row.fee ? { split: '拆分为两笔' } : {}),
+                              ...(!row.usd && !row.fee ? { split: '拆分为两笔' } : {}),
                             }}
                             onChange={(sell) => update({ sell })}
                           />
@@ -434,7 +398,7 @@ export function CryptoImport({
                 <button type="button" className="link" onClick={() => setFilter('pending')}>
                   查看 {pending.length} 行待确认记录
                 </button>
-                <span>　请确认币种、拆分数量或顺序，也可以取消勾选。</span>
+                <span>　请确认币种和拆分数量，或取消勾选。</span>
               </Note>
             ) : (
               <small>
