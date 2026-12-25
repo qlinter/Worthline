@@ -2,7 +2,7 @@
 
 import re
 
-from tools.release_files import ROOT, check_versions, guide, portable_documents
+from tools.release_files import ROOT, check_versions, portable_documents
 from worthline import VERSION
 from worthline.accounts import RULES
 
@@ -16,12 +16,15 @@ def test_portable_release_uses_current_user_sections():
     assert "启动与升级" in notes and "备份与恢复" in notes
     assert "本地开发" not in notes and "docs/" not in notes
     manual = documents["使用说明.txt"].decode("utf-8-sig")
+    assert notes.split("\n\n", 1)[1].strip() in manual
+    assert "设置 → 数据与行情" in notes
+    assert "设置与工具" not in manual and "日常功能" not in manual
     assert manual.startswith(f"# Worthline 使用说明\n\nv{VERSION} ")
     assert manual == (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8")
 
 
 def test_every_rule_has_a_hint_and_an_explanation():
-    manual = guide().decode("utf-8-sig")
+    manual = portable_documents()["使用说明.txt"].decode("utf-8-sig")
     rules = manual.split("\n## 计算规则详解\n")[1].split("\n## ", 1)[0]
     topics = dict(re.findall(r"^### (.+)\n\n([^\n]+)", rules, re.MULTILINE))
     for group in RULES.values():
@@ -40,7 +43,7 @@ def test_readme_links_and_archived_mapping_resolve():
         assert file.exists(), path
         if anchor:
             headings = re.findall(r"^#+ (.+)$", file.read_text(encoding="utf-8"), re.MULTILINE)
-            assert anchor in {h.lower().replace(" ", "-") for h in headings}, target
+            assert [h.lower().replace(" ", "-") for h in headings].count(anchor) == 1, target
     archive = ROOT / "docs" / "Worthline-v1.0.html"
     for link in re.findall(r'href="([^"#]+)', archive.read_text(encoding="utf-8")):
         if "://" not in link:

@@ -50,22 +50,15 @@ def check_versions():
     assert [p["version"] for p in packages if p["name"] == "worthline"] == [VERSION]
 
 
-def guide():
-    return (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8").encode("utf-8-sig")
-
-
-def release_notes():
-    # Keep the archive self-contained without maintaining a duplicate changelog.
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    marker = "\n## 版本说明\n"
-    if readme.count(marker) != 1:
-        raise ValueError("README.md 需要一个版本说明章节")
-    section = readme.split(marker)[1].split("\n## ", 1)[0].strip()
-    if not section:
-        raise ValueError("版本说明不能为空")
-    return f"# Worthline v{VERSION} · Windows x64\n\n{section}\n".encode()
-
-
 def portable_documents():
-    """Both editions ship the same user-facing content from the working tree."""
-    return {"使用说明.txt": guide(), "RELEASE.md": release_notes()}
+    """Build both portable documents from the same manual as in-app help."""
+    manual = (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8")
+    heading = "## 启动与升级"
+    parts = manual.split(f"\n{heading}\n")
+    if len(parts) != 2:
+        raise ValueError("使用说明需要一个启动与升级章节")
+    instructions = parts[1].split("\n## ", 1)[0].strip()
+    if not instructions:
+        raise ValueError("启动与升级不能为空")
+    notes = f"# Worthline v{VERSION} · Windows x64\n\n{heading}\n\n{instructions}\n"
+    return {"使用说明.txt": manual.encode("utf-8-sig"), "RELEASE.md": notes.encode()}
