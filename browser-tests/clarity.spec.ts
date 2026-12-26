@@ -76,6 +76,22 @@ test('special summaries separate the live value and the monthly budget, with key
   expect((await request<{ rev: number }>(page, 'state')).rev).toBe(before.rev)
 })
 
+test('a section change resets settings before the next sidebar action', async ({ page }) => {
+  await openDemo(page)
+  await click(page, '设置')
+  await expect(btn(page, '使用说明')).toBeVisible()
+  const firstView = await btn(page, '专项资产').evaluate(async (link: HTMLButtonElement) => {
+    link.click()
+    // Read both controls as soon as the new page is committed, before another paint.
+    await Promise.resolve()
+    return [document.querySelector('main')?.dataset.page, document.getElementById('settingsList')?.hidden]
+  })
+  expect(firstView).toEqual(['special', true])
+  await click(page, '设置')
+  await click(page, '使用说明')
+  await expect(page.getByRole('dialog', { name: '使用说明' })).toBeVisible()
+})
+
 test('settings disclosure groups tools, moves focus in and out of the drawer and fits small screens', async ({
   page,
 }) => {

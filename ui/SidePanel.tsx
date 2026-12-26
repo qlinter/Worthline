@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import {
   BookOpen,
   BookMarked,
@@ -29,8 +29,8 @@ export function SidePanel({ page, active, navigate, close, launcher }: Props) {
   const { scopes } = state
   const [expanded, setExpanded] = useState(active === 'data')
   const settingsActive = active === 'data' && !expanded
-  // A direct shortcut to prices should also reveal the current page in the sidebar.
-  useEffect(() => setExpanded(active === 'data'), [active])
+  // Settle the menu before the new section is visible, including direct shortcuts to prices.
+  useLayoutEffect(() => setExpanded(active === 'data'), [active])
   const needsMonthEnd =
     state.today === monthEnd(state.today) &&
     !state.reports.some((r) => r.kind === 'month' && r.on === state.today)
