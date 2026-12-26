@@ -1,12 +1,15 @@
 import { defineConfig } from '@playwright/test'
 import { existsSync } from 'node:fs'
 const win = process.platform === 'win32'
+// Actions installs the Chromium build paired with the locked Playwright version.
+// Keep using the local browser on developers' machines, including offline runs.
+const localBrowsers = [
+  String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+  String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+]
 const chrome =
   process.env.CHROME_PATH ||
-  [
-    String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`,
-    String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
-  ].find(existsSync)
+  (process.env.GITHUB_ACTIONS === 'true' ? undefined : localBrowsers.find(existsSync))
 const live = process.env.WL_E2E_LIVE === '1'
 const binary = process.env.WL_E2E_EXE === '1'
 const verifiedFolder = process.env.WL_E2E_ARCHIVE

@@ -7,7 +7,24 @@ export const click = (page: Page, label: string) => btn(page, label).click()
 export const dialog = (page: Page) => page.getByRole('dialog')
 export const field = (page: Page, name: string) => dialog(page).getByLabel(name, { exact: true })
 
+export async function waitForCharts(page: Page) {
+  // ResizeObserver resizes each ECharts canvas after the layout pass.
+  // Assert the new dimensions rather than measuring a previous frame.
+  await page.waitForFunction(
+    () =>
+      Array.from(document.querySelectorAll<HTMLElement>('.drawing')).every((el) => {
+        const svg = el.querySelector('svg')
+        if (!svg) return false
+        const box = svg.getBoundingClientRect()
+        return Math.abs(box.width - el.clientWidth) <= 1 && Math.abs(box.height - el.clientHeight) <= 1
+      }),
+    undefined,
+    { timeout: 3000 },
+  )
+}
+
 export async function expectFits(page: Page, selectors: string, tolerance = 1) {
+  await waitForCharts(page)
   const issues = await page
     .locator(selectors)
     .evaluateAll(

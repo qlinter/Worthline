@@ -10,6 +10,7 @@ import {
   lastMonth,
   pagesWithChecklistLast,
   request,
+  waitForCharts,
 } from './navigation'
 import { demoGallery } from './gallery'
 const gallery = demoGallery()
@@ -141,19 +142,7 @@ test('book names in switching, account purposes, special assets and printed repo
 })
 
 const checkFit = async (page: Page, name: string) => {
-  // ResizeObserver resizes each ECharts canvas after the layout pass.
-  // Assert the new dimensions rather than measuring a previous frame.
-  await page.waitForFunction(
-    () =>
-      Array.from(document.querySelectorAll<HTMLElement>('.drawing')).every((el) => {
-        const svg = el.querySelector('svg')
-        if (!svg) return false
-        const box = svg.getBoundingClientRect()
-        return Math.abs(box.width - el.clientWidth) <= 1 && Math.abs(box.height - el.clientHeight) <= 1
-      }),
-    undefined,
-    { timeout: 3000 },
-  )
+  await waitForCharts(page)
   const problems = await page.evaluate(() => {
     const selectors =
       'html,.topline,.body,.metric,.metricLabel,.metric b,.panel,.tableScroll,.settlement,.monthSave,.dialogBody,.dataTile,.legend,.field,.periodGrid button,.moves,.quickPrices>div,.changeHead,.cashStrip,.headActions,.sectionTabs,.sectionTabs button,.insightStats,.insightStats > div,.stageBox,.budgetStats,.budgetTotals,.paymentRow,.pageTitle,.side nav'
