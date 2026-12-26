@@ -1,6 +1,7 @@
 import { ShieldCheck, RotateCcw } from 'lucide-react'
 import { BackupSettings } from './StoragePanel'
 import { download } from './api'
+import { desktop } from './desktop'
 import { Panel, Tag, time, useBook, useTask } from './shared'
 
 const age = (days: number | null) => (days === null ? '暂无记录' : !days ? '今天' : days + ' 天前')
@@ -107,7 +108,9 @@ export function BackupReminder() {
           {b.filename && (
             <small className="storagePath">
               {b.destination === 'download'
-                ? '浏览器下载'
+                ? desktop
+                  ? '生成的文件'
+                  : '浏览器下载'
                 : state.backups.includes(b.filename)
                   ? '备份文件夹'
                   : '文件名'}{' '}

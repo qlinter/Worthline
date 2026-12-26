@@ -4,7 +4,7 @@ from . import books
 from .common import check, stamp
 
 
-def metadata(book, data, model):
+def metadata(book, data, model, *, months):
     # Capture labels before releasing the lock for the provider request. Never
     # persist the request, prompt, endpoint, credentials or account details.
     scope = data["scope"]
@@ -13,6 +13,7 @@ def metadata(book, data, model):
         scopeName=books.names(book)[scope],
         asOf=data["on"],
         mode=data["mode"],
+        months=months,
         provider=data["provider"],
         model=model,
         rev=book.rev,

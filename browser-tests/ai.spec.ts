@@ -13,6 +13,61 @@ async function fits(page: Page) {
   expect(Math.max(...widths)).toBeLessThanOrEqual(1)
 }
 
+async function reviewHistoryOptions(page: Page) {
+  const { rev } = await request<{ rev: number }>(page, 'state')
+  const { id } = await request<{ id: string }>(page, 'mutate/position', {
+    rev,
+    name: '跨期模拟账户',
+    category: '活期',
+    unit: 'CNY',
+    on: '2022-12-01',
+    value: '1000',
+  })
+  for (let month = 1; month <= 13; month++) {
+    const on = new Date(Date.UTC(2023, month, 0)).toISOString().slice(0, 10)
+    const base = await request<{ rev: number; pin: string }>(page, 'review?scope=main&kind=month&on=' + on)
+    await request(page, 'mutate/freeze', {
+      rev: base.rev,
+      pin: base.pin,
+      on,
+      scope: 'main',
+      kind: 'month',
+      items: { [id]: { mode: 'keep' } },
+    })
+  }
+  await page.reload()
+  await openPage(page, 'AI 分析')
+  const limit = page.getByLabel('发送月报范围')
+  const preview = page.getByRole('dialog', { name: '发送前预览' })
+  await expect(limit).toHaveValue('6')
+  await click(page, '预览分析内容')
+  await expect(preview).toContainText('6 份月报')
+  await expect(preview).toContainText('2023-08-31 至 2024-01-31')
+  await preview.screenshot({ path: 'tmp/screens/ai-preview.jpg', quality: 94 })
+  await click(page, '取消')
+  await limit.selectOption('12')
+  await click(page, '预览分析内容')
+  await expect(preview).toContainText('12 份月报')
+  await preview.locator('summary').filter({ hasText: '2023-02-28 至 2024-01-31' }).click()
+  await expect(preview).not.toContainText('跨期模拟账户')
+  const original = page.viewportSize()!
+  await page.setViewportSize({ width: 320, height: 640 })
+  await fits(page)
+  await page.screenshot({ path: 'tmp/screens/ai-preview-small.jpg', quality: 94 })
+  await page.setViewportSize(original)
+  await click(page, '取消')
+  await expect(limit).toHaveValue('6')
+  await limit.selectOption('0')
+  await click(page, '预览分析内容')
+  await expect(preview).toContainText('不含月报')
+  await expect(preview).not.toContainText('当前较最近月报变化')
+  const current = await request<{ rev: number; today: string }>(page, 'state')
+  await request(page, 'mutate/balance', { id, rev: current.rev, on: current.today, value: '1100' })
+  await expect(btn(page, '确认发送')).toBeDisabled()
+  await expect(preview).toContainText('请返回重新预览')
+  await click(page, '取消')
+}
+
 test('sign-in fills the viewport and short screens keep every action accessible', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('.welcomeCard')).toBeVisible()
@@ -48,7 +103,7 @@ test('sign-in fills the viewport and short screens keep every action accessible'
   }
 })
 
-test('launcher build is hidden at login and available after unlock', async ({ page }) => {
+test('launcher build stays hidden at login and in the sidebar', async ({ page }) => {
   await page.route('**/api/status', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...(await response.json()), launcher: true, build: '50d0b1db' } })
@@ -57,17 +112,18 @@ test('launcher build is hidden at login and available after unlock', async ({ pa
   await expect(btn(page, '退出程序')).toBeVisible()
   await expect(page.locator('.welcome')).not.toContainText(/构建|50d0b1db/)
   await openDemo(page)
-  await expect(page.locator('.sideVersion')).toContainText('构建 50d0b1db')
+  await expect(page.locator('.sideVersion')).toHaveText('退出即清空')
+  await expect(page.locator('.side')).not.toContainText(/构建|50d0b1db/)
 })
 
 test('combined AI analysis and settings fit both themes and demo cannot send', async ({ page }) => {
   await openDemo(page)
   await openPage(page, 'AI 分析')
   await expect(btn(page, '仅比例')).toHaveAttribute('aria-pressed', 'true')
-  await expect(btn(page, '生成分析')).toBeDisabled()
+  await expect(btn(page, '预览分析内容')).toBeDisabled()
   await expect(page.locator('.aiComposer')).toContainText(/资产体检.*现金安排.*月报复盘/)
   await expect(
-    page.getByRole('button', { name: /测试连接|预览|确认发送|资产体检|现金安排|月报复盘/ }),
+    page.getByRole('button', { name: /测试连接|确认发送|资产体检|现金安排|月报复盘/ }),
   ).toHaveCount(0)
   for (const [width, theme] of [
     [1440, 'light'],
@@ -244,7 +300,7 @@ test.describe('local compatible provider', () => {
       await page.getByRole('dialog').getByLabel('账户余额').fill('12345.67')
       await click(page, '保存账户')
       await openPage(page, 'AI 分析')
-      await expect(btn(page, '生成分析')).toBeDisabled()
+      await expect(btn(page, '预览分析内容')).toBeDisabled()
       await click(page, 'AI 设置')
       const config = dialog(page)
       const model = config.getByLabel('模型 ID', { exact: true })
@@ -310,8 +366,23 @@ test.describe('local compatible provider', () => {
       await expect(btn(page, '测试连接')).toHaveCount(0)
       await expect(page.getByLabel('补充问题')).toHaveCount(0)
       await expect(btn(page, '仅比例')).toHaveAttribute('aria-pressed', 'true')
-      // Repeated synchronous clicks must produce just one provider request.
-      await btn(page, '生成分析').evaluate((button: HTMLButtonElement) => {
+      await click(page, '预览分析内容')
+      const review = page.getByRole('dialog', { name: '发送前预览' })
+      await expect(review).toContainText('仅比例')
+      await expect(review).toContainText(url)
+      await expect(review).not.toContainText(/保密账户别名|保密机构别名|12345|synthetic-service/)
+      await review.locator('summary').first().click()
+      await expect(review).toContainText('未来30天')
+      const viewport = page.viewportSize()!
+      await page.setViewportSize({ width: 320, height: 640 })
+      await fits(page)
+      await page.setViewportSize(viewport)
+      await click(page, '取消')
+      await expect(review).toHaveCount(0)
+      expect(calls).toHaveLength(3)
+      await click(page, '预览分析内容')
+      // Repeated synchronous confirmations must produce just one provider request.
+      await btn(page, '确认发送').evaluate((button: HTMLButtonElement) => {
         button.click()
         button.click()
       })
@@ -410,7 +481,10 @@ test.describe('local compatible provider', () => {
       await click(page, '保存并使用')
       await click(page, '金额与比例')
       await expect(page.locator('.aiHint')).toContainText('人民币汇总金额和比例')
-      await click(page, '生成分析')
+      await click(page, '预览分析内容')
+      await expect(review).toContainText('金额与比例')
+      await expect(review).toContainText('12345.67')
+      await click(page, '确认发送')
       await expect(page.locator('.aiResultMeta')).toContainText('金额与比例')
       await expect(answer).toContainText('1.5% 是小数。')
       await expect(answer).toContainText('<span data-ai-sample>原文</span>')
@@ -433,19 +507,21 @@ test.describe('local compatible provider', () => {
         (route) => route.fulfill({ status: 502, json: { error: '模型不可用' } }),
         { times: 1 },
       )
-      await click(page, '生成分析')
+      await click(page, '预览分析内容')
+      await click(page, '确认发送')
       await expect(page.getByRole('alert')).toContainText('模型不可用')
       await expect(page.getByRole('alert')).toBeInViewport()
       await expect(answer).toContainText('1.5% 是小数。')
       await checkHistory(page)
       expect(calls).toHaveLength(7)
-      await expect(btn(page, '生成分析')).toBeEnabled()
+      await expect(btn(page, '预览分析内容')).toBeEnabled()
       await page.route(
         '**/api/ai/analyze',
         (r) => r.fulfill({ json: { unsaved: true, text: '临时结果 <b>保留原文</b>' } }),
         { times: 1 },
       )
-      await click(page, '生成分析')
+      await click(page, '预览分析内容')
+      await click(page, '确认发送')
       await expect(answer).toContainText('临时结果 <b>保留原文</b>')
       await expect(page.locator('.aiOutput')).toContainText('未能写入账本')
       await expect(btn(page, '删除报告')).toHaveCount(0)
@@ -459,11 +535,12 @@ test.describe('local compatible provider', () => {
         model: 'updated-local',
         protocol: 'responses',
       })
-      await click(page, '生成分析')
+      await click(page, '预览分析内容')
       await expect(page.locator('.aiComposer').getByRole('alert')).toContainText('AI 设置已更新')
       await click(page, 'AI 设置')
       await expect(model).toHaveValue('updated-local')
       await click(page, '取消')
+      await reviewHistoryOptions(page)
       expect(calls).toHaveLength(7)
       await click(page, '锁定账本')
       await click(page, '确认锁定')

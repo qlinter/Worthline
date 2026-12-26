@@ -1,6 +1,7 @@
 """Windows launcher checks. Never use the user's data directory or open a browser."""
 
 import sys
+from io import BytesIO
 from unittest.mock import Mock
 
 import pytest
@@ -83,7 +84,8 @@ def test_busy_port_stays_local_and_is_released():
 
 
 def test_no_browser_until_ready_and_reopen_on_demand():
-    ui = Mock(ready=False)
+    ui = Mock(ready=False, desktop=None, profile=None)
+    ui.start_view.side_effect = lambda: launcher.Launcher.start_view(ui)
     ui.pages.expired.return_value = False
     ui.worker.is_alive.return_value = True
     ui.server.should_exit = ui.server.started = False
@@ -104,6 +106,100 @@ def test_no_browser_until_ready_and_reopen_on_demand():
     ui.worker.is_alive.return_value = False
     launcher.Launcher.poll(ui)
     ui.window.destroy.assert_called_once()
+
+
+def test_desktop_owns_lifetime_and_reopen_activates_the_same_window(tmp_path, monkeypatch):
+    window = Mock()
+    start = Mock(return_value=window)
+    monkeypatch.setattr(launcher.desktop, "Window", start)
+    ui = Mock(ready=False, port=32100, profile=tmp_path, desktop=None)
+    ui.start_view.side_effect = lambda: launcher.Launcher.start_view(ui)
+    ui.poll_window.side_effect = lambda requested: launcher.Launcher.poll_window(ui, requested)
+    ui.server.should_exit = False
+    ui.server.started = ui.worker.is_alive.return_value = True
+    ui.reopen.side_effect = [False, False, True, False]
+    window.status.side_effect = ["running", "running", "closed"]
+    for _ in range(4):
+        launcher.Launcher.poll(ui)
+    start.assert_called_once_with(32100, tmp_path)
+    window.activate.assert_called_once()
+    ui.open_page.assert_not_called()
+    ui.pages.expired.assert_not_called()
+    ui.request_exit.assert_called_once()
+
+
+def test_browser_fallback_only_before_a_working_window(tmp_path, monkeypatch):
+    ui = Mock(port=32100, profile=tmp_path, desktop=None)
+    monkeypatch.setattr(launcher.desktop, "Window", Mock(side_effect=OSError()))
+    launcher.Launcher.start_view(ui)
+    ui.open_page.assert_called_once()
+    ui.open_page.reset_mock()
+    ui.desktop = window = Mock()
+    window.status.return_value = "fallback"
+    launcher.Launcher.poll_window(ui, False)
+    window.close.assert_called_once()
+    assert ui.desktop is None
+    ui.open_page.assert_called_once()
+    ui.open_page.reset_mock()
+    ui.desktop = window = Mock()
+    window.status.return_value = "failed"
+    monkeypatch.setattr(launcher.messagebox, "showerror", Mock())
+    launcher.Launcher.poll_window(ui, False)
+    ui.open_page.assert_not_called()
+    ui.request_exit.assert_called_once()
+    launcher.messagebox.showerror.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "signal,code,expected",
+    [
+        (b"", None, "fallback"),
+        (b"", 2, "fallback"),
+        (b"", 0, "closed"),
+        (b"\x01", 2, "failed"),
+        (b"\x01", None, "running"),
+        (b"\x01", 0, "closed"),
+    ],
+)
+def test_window_readiness_timeout_and_exit(tmp_path, monkeypatch, signal, code, expected):
+    desktop = launcher.desktop
+    child = Mock(stdout=BytesIO(signal), stdin=BytesIO())
+    child.poll.return_value = code
+    spawn = Mock(return_value=child)
+    monkeypatch.setattr(desktop.subprocess, "Popen", spawn)
+    for name in (
+        "WEBVIEW2_USER_DATA_FOLDER",
+        "WORTHLINE_TWELVE_KEY",
+        "OPENAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+    ):
+        monkeypatch.setenv(name, "synthetic-only")
+    host = desktop.Window(32123, tmp_path)
+    host.reader.join(1)
+    assert spawn.call_args.args[0][1:] == ["32123", str(tmp_path)]
+    assert "synthetic-only" not in spawn.call_args.kwargs["env"].values()
+    host.deadline = 0
+    assert host.status() == expected
+    if expected == "running":
+        host.activate()
+        assert child.stdin.getvalue() == b"show\n"
+    host.close()
+    assert child.stdin.closed and child.stdout.closed
+    child.kill.assert_not_called()
+
+
+@pytest.mark.parametrize("browser", [True, False])
+def test_launcher_preference_uses_sibling_profile_or_forces_browser(tmp_path, monkeypatch, browser):
+    root = tmp_path / "Worthline"
+    start = Mock()
+    monkeypatch.setattr(launcher, "app_root", lambda: root)
+    monkeypatch.setattr(launcher, "Launcher", start)
+    monkeypatch.setattr(launcher, "make_server", Mock())
+    monkeypatch.setattr(sys, "argv", ["launcher", "--offline"] + (["--browser"] if browser else []))
+    launcher.main()
+    assert start.call_args.kwargs["profile"] == (None if browser else tmp_path / "Worthline.WebView2")
+    assert launcher.make_server.call_args.kwargs["offline"]
+    start.return_value.run.assert_called_once()
 
 
 def test_browser_failure_keeps_the_address_visible(monkeypatch):

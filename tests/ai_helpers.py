@@ -14,6 +14,8 @@ SETTINGS = "/api/ai/settings"
 PROBE = "/api/ai/test"
 MODELS = "/api/ai/models"
 SEND = "/api/ai/analyze"
+PREVIEW = "/api/ai/preview"
+DISCARD = "/api/ai/discard"
 ARCHIVE = "/api/ai/reports"
 
 
@@ -47,7 +49,7 @@ def position(b, name="户名-私密", category="活期", value="12345.67", **ext
     )
 
 
-def analysis_request(http, **extra):
+def analysis_options(http, **extra):
     runtime = http.app.state.runtime
     settings = http.get(SETTINGS).json()
     return (
@@ -55,6 +57,7 @@ def analysis_request(http, **extra):
             requestId=uid(),
             scope="main",
             mode="ratio",
+            months=6,
             provider=settings["active"],
             version=settings["version"],
             rev=runtime.vault.ledger.rev,
@@ -63,6 +66,13 @@ def analysis_request(http, **extra):
         )
         | extra
     )
+
+
+def analysis_request(http, **extra):
+    params = analysis_options(http, **extra)
+    preview = http.post(PREVIEW, json=params)
+    assert preview.is_success, preview.text
+    return dict(params, confirm=True, previewId=preview.json()["previewId"])
 
 
 def form(http, **extra):

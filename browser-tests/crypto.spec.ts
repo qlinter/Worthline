@@ -245,7 +245,8 @@ test('spreadsheet review, automatic sequencing and exact split without posting t
   await expect(dialog(page)).toContainText('已选 4 行')
   await expect(btn(page, '确认导入 4 笔')).toBeDisabled()
   expect((await request<Journal>(page, 'crypto?scope=' + owner)).rows).toHaveLength(0)
-  await expect(dialog(page)).not.toContainText(/同日|顺序|人民币总额/)
+  await expect(dialog(page)).not.toContainText(/同日顺序|人民币总额/)
+  await expect(btn(page, '查看入账顺序')).toBeDisabled()
   await btn(page, '查看 1 行待确认记录').click()
   await field(page, '实际卖出币种 BTC!2').selectOption('split')
   await field(page, 'USDC 卖出数量').fill('15.1')
@@ -303,8 +304,50 @@ test('spreadsheet review, automatic sequencing and exact split without posting t
   await expect(journal(page)).toContainText('≈ $24.90')
 })
 
+test('split timestamps show the actual execution order and preserve selected rows', async ({ page }) => {
+  await prepare(page)
+  await click(page, '导入表格')
+  await field(page, '交易表文件').setInputFiles({
+    name: 'fills.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        '日期,时间,卖出币种,卖出数量,买入币种,买入数量',
+        '2024-04-20,18:00,USD,300,BTC,1',
+        '2024-04-20,09:00,USD,100,BTC,1',
+        '2024-04-20,10:00,BTC,1,USD,150',
+      ].join('\n'),
+    ),
+  })
+  await expect(dialog(page).locator('.cryptoPreviewItem')).toHaveCount(3)
+  await click(page, '调整列对应')
+  await field(page, '单独时间对应列').selectOption('')
+  await click(page, '应用列设置')
+  await expect(dialog(page)).toContainText('时间 列未用于成交时间')
+  await click(page, '调整列对应')
+  await field(page, '单独时间对应列').selectOption('1')
+  await click(page, '应用列设置')
+  await expect(dialog(page)).not.toContainText('列未用于成交时间')
+  await click(page, '查看入账顺序')
+  const fills = dialog(page).locator('.executionRow')
+  await expect(fills).toHaveCount(3)
+  await expect(fills.first()).toContainText('09:00')
+  await expect(fills.last()).toContainText('18:00')
+  await click(page, '返回预览')
+  await expect(dialog(page).getByRole('checkbox', { checked: true })).toHaveCount(3)
+  await click(page, '确认导入 3 笔')
+  await expect(journal(page).locator('.cryptoLine')).toHaveCount(3)
+  await journal(page).locator('.cryptoSummary summary').click()
+  await expect(journal(page).locator('.cryptoFacts')).toContainText('+$50.00')
+})
+
 test('USDT and USDC estimates cover both directions and yield to a manual amount', async ({ page }) => {
+  const details: string[] = []
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === '/api/crypto') details.push(req.url())
+  })
   const owner = await prepare(page)
+  expect(details).toHaveLength(0)
   await click(page, '导入表格')
   await field(page, '交易表文件').setInputFiles({
     name: 'stable.csv',
@@ -348,6 +391,20 @@ test('USDT and USDC estimates cover both directions and yield to a manual amount
   await expect(panel).toContainText('符合条件 2 笔')
   await click(page, '重置筛选')
   await expect(panel.locator('.cryptoLine').nth(1)).toContainText('$149.50')
+  await click(page, '持仓')
+  await expect(panel.locator('.cryptoEstimates')).toContainText('含 2 笔估算')
+  await panel.screenshot({ path: 'tmp/screens/crypto-estimates.jpg', quality: 94 })
+  await panel.locator('.cryptoEstimates').click()
+  await expect(page.getByLabel('交易状态')).toHaveValue('estimated')
+  await expect(panel.locator('.cryptoLine')).toHaveCount(2)
+  const before = details.length
+  await page.getByLabel('筛选专项').selectOption('')
+  await expect(panel.locator('.cryptoEstimates')).toContainText('含 2 笔估算')
+  expect(details).toHaveLength(before)
+  await panel.locator('.cryptoEstimates').click()
+  await expect(page.getByLabel('交易状态')).toHaveValue('estimated')
+  await expect(panel.locator('.cryptoLine')).toHaveCount(2)
+  await expect.poll(() => details.length).toBeGreaterThan(before)
   const saved = await request<Journal>(page, 'crypto?scope=' + owner)
   expect(saved.views.USD.pending).toBe(0)
   expect(saved.rows[1].values.USD).toEqual({ amount: '149.5', source: '手填总额' })
@@ -438,7 +495,9 @@ test('paging 91 synthetic rows cannot submit them, and an outdated review can be
     bought: 1,
     usd: 50000,
   })
-  await click(page, '确认导入 91 笔')
+  // An idle tab checks revisions about every 10 seconds. Allow one full poll and reload.
+  await expect(btn(page, '确认导入 91 笔')).toBeDisabled({ timeout: 15_000 })
+  await expect(dialog(page)).toContainText('账本已更新，请重新预览文件。')
   await expect(btn(page, '重新预览')).toBeVisible()
   expect((await request<Journal>(page, path)).rows).toHaveLength(1)
   await click(page, '重新预览')

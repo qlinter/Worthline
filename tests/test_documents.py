@@ -1,18 +1,29 @@
 """The app, source tree and portable packages share the same documentation."""
 
 import re
+from datetime import date
 
-from tools.release_files import CLI, GUI, ROOT, check_versions, portable_documents
+from tools.release_files import (
+    CLI,
+    GUI,
+    ROOT,
+    check_versions,
+    portable_documents,
+    release_line,
+    source_revision,
+)
 from worthline import VERSION
 from worthline.accounts import RULES
 
 
 def test_portable_release_uses_current_user_sections():
     check_versions()
-    documents = portable_documents()
+    line = release_line("012345abcdef+local", date(2026, 1, 3), "a" * 64)
+    documents = portable_documents(line)
     assert set(documents) == {"使用说明.txt", "RELEASE.md"}
     notes = documents["RELEASE.md"].decode()
     assert notes.startswith(f"# Worthline v{VERSION} · Windows x64")
+    assert "发布日期 2026-01-03 · 源码提交 012345abcdef（含本地修改） · 构建号 aaaaaaaa" in notes
     for edition in (CLI, GUI):
         assert f"{edition.name}.exe" in notes
     assert "启动与升级" in notes and "备份与恢复" in notes
@@ -23,6 +34,18 @@ def test_portable_release_uses_current_user_sections():
     assert "设置与工具" not in manual and "日常功能" not in manual
     assert manual.startswith(f"# Worthline 使用说明\n\nv{VERSION} ")
     assert manual == (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8")
+
+
+def test_build_source_avoids_parent_repository_and_only_discloses_revision(tmp_path, monkeypatch):
+    assert source_revision(tmp_path) == "unknown"
+    (tmp_path / ".git").mkdir()
+    for status, result in [(b"", "abcdef123456"), (b" M private-filename", "abcdef123456+local")]:
+
+        def git(args, *, status=status, **_):
+            return b"abcdef123456" if "rev-parse" in args else status
+
+        monkeypatch.setattr("tools.release_files.subprocess.check_output", git)
+        assert source_revision(tmp_path) == result
 
 
 def test_every_rule_has_a_hint_and_an_explanation():

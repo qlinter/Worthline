@@ -69,6 +69,60 @@
 .aiTarget small {
   margin-top: 3px;
 }
+.aiCoverage select {
+  width: auto;
+  max-width: 100%;
+  min-height: 30px;
+  height: 32px;
+  margin-top: 5px;
+  font-size: var(--type-caption);
+}
+.aiPreview {
+  overflow-wrap: anywhere;
+}
+.aiPreview small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.65;
+  margin-top: 4px;
+}
+.aiPreviewSummary {
+  padding: 14px 16px;
+  background: var(--panel-faint);
+  border-radius: var(--radius);
+}
+.aiPreview summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.65;
+}
+.aiPreviewFields {
+  font-size: var(--type-control);
+  margin-top: 8px;
+}
+.aiPreviewFields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 10px;
+  padding: 5px 0;
+}
+.aiPreviewFields > div b {
+  max-width: 24ch;
+  text-align: right;
+}
+.aiPreviewFields > details {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.aiPreviewFields .aiPreviewFields {
+  padding-left: 12px;
+  border-left: 2px solid var(--soft);
+}
+@media (max-width: 500px) {
+  .aiPreviewFields > div b {
+    max-width: 15ch;
+  }
+}
 .aiOptions {
   margin-top: 20px;
   gap: 16px;

@@ -1,4 +1,5 @@
 import type { Data } from './types'
+import { saveDownload } from './desktop'
 
 const key = 'worthline.session'
 export const sessionToken = () => sessionStorage.getItem(key) || ''
@@ -50,8 +51,7 @@ export async function download(path: string, data?: Data) {
   const a = document.createElement('a')
   a.href = href
   a.download = file
-  a.click()
-  window.setTimeout(() => URL.revokeObjectURL(href), 20000)
+  return saveDownload(a)
 }
 export function errorText(x: unknown) {
   return x instanceof Error ? x.message : '操作失败，请重试'

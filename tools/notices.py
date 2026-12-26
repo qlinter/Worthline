@@ -54,4 +54,15 @@ for name in ("react", "react-dom", "scheduler", "lucide-react", "echarts", "zren
     if (folder / "licenses").is_dir():
         texts.extend(f for f in (folder / "licenses").iterdir() if f.is_file())
     add(name + " " + meta["version"], texts)
+if "--desktop" in sys.argv:
+    from zipfile import Path as ArchivePath
+    from zipfile import ZipFile
+
+    import build_webview
+
+    with ZipFile(build_webview.sdk()) as sdk:
+        add(
+            "Microsoft.Web.WebView2 " + build_webview.VERSION,
+            [ArchivePath(sdk, name) for name in ("LICENSE.txt", "NOTICE.txt")],
+        )
 (ROOT / "release" / "THIRD-PARTY.txt").write_text("".join(out), encoding="utf-8-sig")

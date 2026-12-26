@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { btn, click, openPage } from './navigation'
+import { btn, click, openPage, request } from './navigation'
+import type { Journal } from '../ui/crypto'
 
 test.use({ baseURL: 'http://127.0.0.1:18765' })
 
@@ -71,6 +72,41 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
   await historyPanel.locator('summary').click()
   await expect(historyPanel.locator('.pair').filter({ hasText: '恢复前' })).toHaveCount(0)
   await expect(historyPanel.locator('.pair').filter({ hasText: '绑定用户前' })).toHaveCount(0)
+
+  // This is a real restored, old-order portfolio. No mocked API or external service.
+  await openPage(page, '专项资产')
+  await click(page, '导入表格')
+  await dialog.getByLabel('交易表文件').setInputFiles({
+    name: 'morning.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('日期,时间,卖出,卖出数量,买入,买入数量\n2024-01-02,09:00,USD,300,BTC,1'),
+  })
+  await click(page, '核对同日顺序')
+  const order = dialog.getByLabel('同日成交顺序', { exact: true })
+  const times = dialog.locator('.executionRow > span')
+  await expect(times).toHaveText(['10:00:00', '18:00:00', '09:00:00'])
+  await expect(btn(page, '确认导入 1 笔')).toBeDisabled()
+  await order.selectOption('keep')
+  await expect(btn(page, '确认导入 1 笔')).toBeEnabled()
+  await click(page, '返回预览')
+  await click(page, '核对同日顺序')
+  await expect(order).toHaveValue('')
+  await order.selectOption('time')
+  await expect(times).toHaveText(['09:00:00', '10:00:00', '18:00:00'])
+  await page.setViewportSize({ width: 320, height: 660 })
+  await expect(btn(page, '确认导入 1 笔')).toBeInViewport({ ratio: 1 })
+  await expect(btn(page, '返回预览')).toBeInViewport({ ratio: 1 })
+  await expect(times.last()).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: 'tmp/screens/crypto-order.jpg', quality: 94 })
+  expect(
+    await dialog.locator('.dialogBody').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBeTruthy()
+  await click(page, '确认导入 1 笔')
+  await expect(dialog).toHaveCount(0)
+  const result = (await request<Journal>(page, 'crypto?scope=main')).views.USD
+  expect(result.realized).toBe('-50.00')
+  expect(result.holdings[0].cost).toBe('200.00')
+  await page.setViewportSize({ width: 1440, height: 970 })
 
   await openPage(page, '账户与资产')
   await click(page, '管理分类')

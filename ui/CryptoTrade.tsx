@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ChevronDown } from 'lucide-react'
 import { Actions, Dialog, Field, Note, Select, crypto, useBook, useTask, useWindowGuard } from './shared'
 import { memberOptions } from './accountFields'
-import { tradeDollars, tradeKinds, tradeLabel, type Journal, type Trade } from './crypto'
+import { tradeDollars, tradeKinds, tradeLabel, type Trade } from './crypto'
 
 import type { Section } from './specials'
 
@@ -15,7 +15,7 @@ const tips = {
   withdraw: '转到组合外，按转出时的价值计入回收。',
 }
 export type Editing = {
-  journal: Journal
+  rev: number
   row?: Trade
   remove?: boolean
   initial?: { book: string; unit: string }
@@ -33,7 +33,7 @@ export function TradeDialog({
   done: () => void
 }) {
   const { state, scope, mutate } = useBook()
-  const { row, journal, remove, initial } = selection
+  const { row, rev, remove, initial } = selection
   const { today, owners, members } = state
   const task = useTask()
   const portfolios = state.specialLinks.filter((s) => s.kind === 'crypto')
@@ -68,7 +68,7 @@ export function TradeDialog({
     allow(false)
     set((f) => ({ ...f, ...change }))
   }
-  const stale = state.rev !== journal.rev
+  const stale = state.rev !== rev
   const opening = form.kind === 'opening',
     transfer = form.kind === 'transfer',
     reward = form.kind === 'reward',
@@ -85,11 +85,7 @@ export function TradeDialog({
   }, [invalidFeeUnit, task.error])
   const save = task.submit(async () => {
     if (remove && row) {
-      await mutate(
-        'crypto_delete',
-        { rev: journal.rev, section: section.id, id: row.id, confirm: true },
-        '投资记录已删除',
-      )
+      await mutate('crypto_delete', { rev, section: section.id, id: row.id, confirm: true }, '投资记录已删除')
     } else {
       await mutate(
         'crypto_trade',
@@ -97,7 +93,7 @@ export function TradeDialog({
           ...form,
           section: section.id,
           id: row?.id,
-          rev: journal.rev,
+          rev,
           allowDuplicate: duplicate,
           fee: opening || reward ? '' : form.fee,
           feeUnit,

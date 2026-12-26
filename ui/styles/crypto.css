@@ -48,6 +48,11 @@
 .cryptoNav .cryptoActions {
   margin-left: auto;
 }
+.cryptoJournal .cryptoEstimates {
+  align-self: flex-start;
+  margin-top: -8px;
+  font-variant-numeric: tabular-nums;
+}
 .cryptoSummary {
   margin: 0;
   background: var(--surface);
@@ -519,6 +524,29 @@
   padding: 0;
   font-size: 14px;
 }
+.cryptoFile[hidden] {
+  display: none;
+}
+.executionRow {
+  display: grid;
+  grid-template-columns: 3ch minmax(9ch, auto) 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+}
+.executionRow + .executionRow {
+  border-top: 1px solid var(--line);
+}
+@container (max-width: 540px) {
+  .executionRow {
+    grid-template-columns: 3ch minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 6px 10px;
+  }
+  .executionRow b {
+    grid-area: 2 / 2 / 3 / -1;
+  }
+}
 .cryptoPreviewRow {
   display: grid;
   grid-template-columns: 22px 1fr 1.15fr 1.15fr 1.25fr;
@@ -879,18 +907,18 @@
   .tradeLeg {
     grid-template-columns: minmax(82px, 1fr) minmax(0, 1.5fr);
   }
-  .cryptoImport:not(:has(.mapping)) .actions {
+  .cryptoImport:not(:has(.mapping, .executionRow)) .actions {
     position: static;
   }
-  .cryptoImport:has(.mapping) .actions {
+  .cryptoImport:has(.mapping, .executionRow) .actions {
     gap: 6px;
   }
-  .cryptoImport:has(.mapping) .actions button {
+  .cryptoImport:has(.mapping, .executionRow) .actions button {
     font-size: 13px;
     min-width: 0;
     padding-inline: 7px;
   }
-  .cryptoImport:has(.mapping) .actions .link {
+  .cryptoImport:has(.mapping, .executionRow) .actions .link {
     padding-inline: 0;
   }
 

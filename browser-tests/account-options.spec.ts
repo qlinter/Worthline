@@ -137,6 +137,7 @@ test('select one category to get the matching unit, fields and default calculati
   await manager.getByLabel('选择分类').selectOption('定存')
   await manager.getByRole('button', { name: '确认并使用' }).click()
   await expect(form.getByLabel('存款余额')).toBeVisible()
+  page.once('dialog', (d) => d.accept())
   await click(page, '取消')
 })
 
@@ -464,6 +465,7 @@ test('region labels and rule notes stay aligned with their own controls', async 
   await editor.locator('.optionalAccount > summary').click()
   await expect(region).toHaveValue('Offshore')
   await expect(renew).toBeChecked()
+  page.once('dialog', (d) => d.accept())
   await click(page, '取消')
   await click(page, '管理分类')
   await dialog.getByLabel('选择分类').selectOption('定存')

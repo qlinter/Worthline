@@ -9,6 +9,7 @@ import {
   openPage as checkPage,
   lastMonth,
   pagesWithChecklistLast,
+  request,
 } from './navigation'
 import { demoGallery } from './gallery'
 const gallery = demoGallery()
@@ -117,6 +118,7 @@ test('book names in switching, account purposes, special assets and printed repo
   await expect(share).toHaveCount(0)
   await owner.selectOption('main')
   await expect(share).toHaveValue('100')
+  page.once('dialog', (d) => d.accept())
   await click(page, '取消')
   await picker.selectOption({ label: '教育基金' })
   await expect(page.locator('.switcher strong')).toHaveText('教育基金')
@@ -380,6 +382,45 @@ async function widths(page: Page) {
       .toBeLessThanOrEqual(width)
   }
 }
+test('funding groups show their own shares even with the same title', async ({ page }) => {
+  await openDemo(page)
+  const { rev } = await request<{ rev: number }>(page, 'state')
+  const owner = await request<{ id: string; rev: number }>(page, 'mutate/book', {
+    name: '模拟账户组',
+    included: true,
+    rev,
+  })
+  const rename = await request<{ rev: number }>(page, 'mutate/book', {
+    id: 'edu',
+    name: '自由',
+    included: true,
+    rev: owner.rev,
+  })
+  await request(page, 'mutate/position', {
+    book: owner.id,
+    name: '模拟存款',
+    category: '活期',
+    unit: 'CNY',
+    on: '2024-01-01',
+    value: '1000',
+    share: '25',
+    rev: rename.rev,
+  })
+  await page.reload()
+  await page.getByLabel('切换账本', { exact: true }).selectOption(owner.id)
+  await checkPage(page, '资产分析')
+  await page.getByLabel('分布维度').selectOption('资金限制')
+  const groups = page.locator('.bucket').filter({ hasText: '模拟存款' })
+  await expect(groups).toHaveCount(2)
+  for (const [i, amount] of ['750.00', '250.00'].entries()) {
+    const bucket = groups.nth(i)
+    await expect(bucket.locator('summary')).toContainText(amount)
+    await bucket.locator('summary').click()
+    await expect(bucket.locator('.bucketItem b')).toHaveText(new RegExp(amount + '$'))
+  }
+  await expect(groups.last().locator('summary')).toContainText('自由（划拨）')
+})
+
 test('market default, fixed comparison, frozen version and drill down by currency/location', async ({
   page,
 }) => {

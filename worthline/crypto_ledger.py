@@ -33,10 +33,13 @@ class ExecutionIndex:
 
     def __init__(self, book, section, owner, *, exclude=None):
         self.times = defaultdict(set)
+        self.legacy_days = set()
         for row in specials.portfolio_trades(book, section, {owner}):
             if row["id"] == exclude:
                 continue
             clock = row.get("clock")
+            if clock and "order" in row:
+                self.legacy_days.add(row["on"])
             self.add(identity(row), clock)
             if row.get("origin"):
                 self.add(row["origin"], clock)
@@ -104,9 +107,9 @@ def normalize(data, owner, coins=COINS):
 class DailyPrices:
     """Index local quotes once. Never back-project a spot price onto an earlier trade."""
 
-    def __init__(self, book):
+    def __init__(self, book, *, quotes=None):
         self.book = book
-        self.quotes = book.all("quote")
+        self.quotes = book.all("quote") if quotes is None else quotes
         self.days = defaultdict(list)
         self.cache = {}
         for q in self.quotes:
@@ -456,14 +459,14 @@ def month_ends(start, on):
         end = previous_month_end(end)
 
 
-def chronological(rows):
+def chronological(rows, *, by_time=False):
     """Keep saved legacy positions and date-only entries stable across edits."""
     ordered = sorted(rows, key=lambda r: (r["on"], r["kind"] != "opening", r.get("order", float("inf"))))
     # A later file may supply an earlier fill. Sort only timestamped slots within
     # each book and day, without moving manual entries or overriding legacy choices.
     slots = defaultdict(list)
     for i, row in enumerate(ordered):
-        if row.get("clock") and "order" not in row:
+        if row.get("clock") and row["kind"] != "opening" and (by_time or "order" not in row):
             slots[row["book"], row["on"]].append(i)
     for indices in slots.values():
         if len(indices) > 1:
@@ -473,27 +476,22 @@ def chronological(rows):
     return ordered
 
 
-def overview(book, scope, section=specials.CRYPTO):
-    settings = specials.require(book, section, "crypto")
-    owners = books.scope_owners(book, scope)
-    on = today()
-    rows = chronological(specials.portfolio_trades(book, section, owners))
+def _analyze(settings, entries, accounts, on, prices, spot, *, compact):
+    """Use the same cost pools and reconciliations in the wall and the journal."""
+    rows = chronological(entries)
     balances = defaultdict(D)
     excluded = 0
     mode = settings["reconcile"]
     selected = set(settings["accounts"])
-    for p, _, size in ledger.editable_balances(book, on) if mode != "none" else []:
+    for p, size in accounts if mode != "none" else ():
         if mode == "selected" and p["id"] not in selected:
-            continue
-        if p["book"] not in owners:
             continue
         if p["unit"] in COINS:
             balances[p["book"], p["unit"]] += size
         elif p["category"] == "crypto":
             excluded += 1
 
-    prices = DailyPrices(book)
-    current = pricing.latest(book, on, quotes=prices.quotes)
+    current = spot.copy()
     # User-defined quotes are private to the portfolio, and never backfill history.
     for entry in settings["tokens"]:
         if entry["price"]:
@@ -507,25 +505,101 @@ def overview(book, scope, section=specials.CRYPTO):
             )
     portfolio = Portfolio()
     history = []
-    dates = list(month_ends(rows[0]["on"], on)) if rows else []
+    estimated = short = 0
+    dates = list(month_ends(rows[0]["on"], on)) if rows and not compact else []
     with localcontext() as context:
         context.prec = 144
         for row in rows:
             while dates and dates[-1] < row["on"]:
                 end = dates.pop()
                 history.append(dict(on=end, **portfolio.snapshot(prices.get(end))))
-            row["section"] = section
-            fixed = row.pop("fixed")
+            fixed = row["fixed"]
             quotes = {} if "USD" in fixed else prices.get(row["on"])
             row["values"] = amounts(row, quotes, fixed)
             entry = row["values"].get("USD")
-            if entry and "USD" not in fixed and not entry.get("estimated"):
-                entry["source"] = "后补参考 · " + entry["source"]
-            for field in ("origin", "order", "cny"):
-                row.pop(field, None)
+            estimated += bool(entry and entry.get("estimated"))
             row["short"] = portfolio.apply(row)
+            short += row["short"]
+            if not compact:
+                row["section"] = settings["id"]
+                if entry and "USD" not in fixed and not entry.get("estimated"):
+                    entry["source"] = "后补参考 · " + entry["source"]
+                for field in ("fixed", "origin", "order", "cny"):
+                    row.pop(field, None)
         for end in reversed(dates):
             history.append(dict(on=end, **portfolio.snapshot(prices.get(end))))
         result = portfolio.summarize(current, balances)
-        result["history"] = history if not result["mismatches"] else []
-    return dict(rev=book.rev, section=section, rows=rows[::-1], views={"USD": result}, excluded=excluded)
+    if compact:
+        holdings = result["holdings"]
+        return dict(
+            count=len(rows),
+            estimated=estimated,
+            short=short,
+            view={
+                key: result[key]
+                for key in (
+                    "value",
+                    "invested",
+                    "opening",
+                    "gain",
+                    "missing",
+                    "stale",
+                    "mismatches",
+                    "pending",
+                )
+            },
+            holdingCount=len(holdings),
+            first={k: holdings[0][k] for k in ("book", "unit")} if holdings and not rows else None,
+        )
+    result["history"] = history if not result["mismatches"] else []
+    return dict(
+        section=settings["id"],
+        rows=rows[::-1],
+        views={"USD": result},
+        excluded=excluded,
+        estimated=estimated,
+    )
+
+
+def overview(book, scope, section=specials.CRYPTO):
+    settings = specials.require(book, section, "crypto")
+    owners = books.scope_owners(book, scope)
+    on = today()
+    entries = specials.portfolio_trades(book, section, owners)
+    accounts = (
+        ((p, size) for p, _, size in ledger.editable_balances(book, on) if p["book"] in owners)
+        if settings["reconcile"] != "none"
+        else ()
+    )
+    prices = DailyPrices(book)
+    spot = pricing.latest(book, on, quotes=prices.quotes)
+    result = _analyze(settings, entries, accounts, on, prices, spot, compact=False)
+    return dict(rev=book.rev, **result)
+
+
+def populate_sections(book, sections, scope, lines, on, quotes, spot):
+    """Read each trade once even with several portfolios. Editors only need counts."""
+    portfolios = {s["id"]: s for s in sections if s["kind"] == "crypto"}
+    if not portfolios:
+        return
+    owners = set(books.scope_owners(book, scope)) if scope is not None else set()
+    groups = defaultdict(list)
+    for section in portfolios.values():
+        section.update(trades=0, tradeBooks={})
+    for row in book.all(KIND):
+        key = specials.section_id(row)
+        if key not in portfolios:
+            continue
+        section = portfolios[key]
+        section["trades"] += 1
+        counts = section["tradeBooks"]
+        owner = row["book"]
+        counts[owner] = counts.get(owner, 0) + 1
+        if owner in owners:
+            groups[key].append(row)
+    if scope is None:
+        return
+    prices = DailyPrices(book, quotes=quotes)
+    accounts = [(p, D(p["base"])) for p in lines if p["book"] in owners]
+    for key, section in portfolios.items():
+        section["summary"] = _analyze(section, groups[key], accounts, on, prices, spot, compact=True)

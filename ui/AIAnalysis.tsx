@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Clock3, History, LoaderCircle, PieChart, Settings2, ShieldCheck, Sparkles } from 'lucide-react'
 import { api, ApiError } from './api'
 import { AIHistory, modes, type Mode } from './AIHistory'
+import { AIPreview, type Preview, type PendingAnalysis } from './AIPreview'
 import { providers, ServiceDialog, type Settings } from './AISettings'
 import { Module, PageLayout } from './PageLayout'
-import { Loading, Note, Panel, useBook, useTask } from './shared'
+import { Loading, Note, Panel, Select, useBook, useTask } from './shared'
 import { recentMonths } from './reports'
 import { useResource } from './useResource'
 
@@ -70,12 +71,21 @@ function AnalysisForm({
   const [editing, edit] = useState(false)
   const [justSaved, showSaved] = useState(false)
   const [mode, setMode] = useState<Mode>('ratio')
+  const [limit, setLimit] = useState('6')
+  const [pending, review] = useState<PendingAnalysis>()
   const task = useTask()
   const active = settings.providers[settings.active]
   const view = state.current
   const scope = state.bookNames[view.scope]
   const service = providers[settings.active] + ' · ' + active.model
   const months = recentMonths(state).length
+  const stale =
+    !!pending &&
+    (pending.request.rev !== state.rev ||
+      pending.request.market !== state.market.revision ||
+      pending.request.on !== view.on ||
+      pending.request.version !== settings.version ||
+      pending.request.scope !== view.scope)
   // The rounded overview can display zero for a real, fractional holding.
   const hasValue = (sign: number) => view.lines.some((p) => p.sign === sign && p.cny && Number(p.cny) !== 0)
   const hasAssets = hasValue(1)
@@ -104,26 +114,49 @@ function AnalysisForm({
       edit(true)
     })
   }
-  function generate() {
+  async function updated(error: unknown): Promise<never> {
+    if (error instanceof ApiError && error.status === 409) setSettings(await api<Settings>('ai/settings'))
+    throw error
+  }
+  function preview() {
     if (blocked) return
     void task.run(async () => {
       showSaved(false)
+      const request = {
+        requestId: crypto.randomUUID(),
+        provider: settings.active,
+        version: settings.version,
+        mode,
+        scope: view.scope,
+        rev: state.rev,
+        on: view.on,
+        market: state.market.revision,
+        months: months ? Number(limit) : 0,
+      }
+      const data = await api<Preview>('ai/preview', request).catch(updated)
+      review({ ...data, request })
+    })
+  }
+  function cancel() {
+    if (!pending) return
+    review(undefined)
+    if (limit === '12') setLimit('6')
+    void api('ai/discard', { previewId: pending.previewId }).catch(() => {})
+  }
+  function confirm() {
+    if (!pending || stale) return
+    void task.run(async () => {
+      review(undefined)
       send(true)
+      setMode('ratio')
+      if (limit === '12') setLimit('6')
       try {
         const reply = await api<AnalysisReply>('ai/analyze', {
-          requestId: crypto.randomUUID(),
-          provider: settings.active,
-          version: settings.version,
-          mode,
-          scope: view.scope,
-          rev: state.rev,
-          on: view.on,
-          market: state.market.revision,
-        })
+          ...pending.request,
+          previewId: pending.previewId,
+          confirm: true,
+        }).catch(updated)
         generated(reply)
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 409) setSettings(await api<Settings>('ai/settings'))
-        throw e
       } finally {
         send(false)
       }
@@ -155,7 +188,21 @@ function AnalysisForm({
             <History aria-hidden />
             <span>
               <b>月报复盘</b>
-              <small>{months ? '最近 ' + months + ' 份已确认月报' : '暂无已确认月报'}</small>
+              {months ? (
+                <Select
+                  name="发送月报范围"
+                  value={limit}
+                  onChange={setLimit}
+                  disabled={task.pending}
+                  values={{
+                    '0': '不含月报',
+                    '6': '最近 ' + Math.min(months, 6) + ' 份',
+                    ...(months > 6 ? { '12': '最近 ' + months + ' 份' } : {}),
+                  }}
+                />
+              ) : (
+                <small>暂无已确认月报</small>
+              )}
             </span>
           </div>
         </div>
@@ -223,14 +270,24 @@ function AnalysisForm({
           <button
             className="btn primary"
             disabled={task.pending || !!blocked}
-            onClick={generate}
+            onClick={preview}
             aria-describedby="ai-disclosure"
           >
             {sending ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={17} />}
-            {sending ? '正在分析' : '生成分析'}
+            {sending ? '正在分析' : '预览分析内容'}
           </button>
         </div>
       </Panel>
+      {pending && (
+        <AIPreview
+          data={pending}
+          scope={scope}
+          settings={settings}
+          stale={stale}
+          cancel={cancel}
+          confirm={confirm}
+        />
+      )}
       {editing && (
         <ServiceDialog
           settings={settings}

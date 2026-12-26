@@ -20,17 +20,19 @@ FILES = (
     "index.html",
     "vite.config.ts",
     "tsconfig.json",
-    "playwright.config.ts",
     "tools/build_windows.py",
+    "tools/build_webview.py",
+    "tools/DesktopWindow.cs",
     "tools/release_files.py",
     "tools/icon.mjs",
     "docs/使用说明.md",
     "docs/legacy-cells.csv",
 )
+# The private build's tsconfig includes only files present in this snapshot.
+# Browser tests and Playwright remain part of the full checkout's npm run check.
 TREES = {
     "worthline": {".py"},
     "ui": {".tsx", ".ts", ".css", ".svg", ".png", ".woff2"},
-    "browser-tests": {".ts"},
     "public": {".svg", ".ico", ".png", ".woff2", ".webp"},
 }
 
@@ -82,6 +84,7 @@ def build(src, cache, progress):
         PYTHONNOUSERSITE="1",
         WORTHLINE_TWELVE_KEY="",
         UV_PROJECT_ENVIRONMENT=str(cache / ".venv"),
+        WORTHLINE_SDK_CACHE=str(cache / "sdk"),
         PYINSTALLER_CONFIG_DIR=str(cache / "installer"),
     )
     for var in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "NODE_OPTIONS"):
@@ -197,11 +200,14 @@ def main():
                 raise RuntimeError("正在构建")
             print(prepare(ROOT, CACHE, print))
         return 0
+    import ctypes
     import queue
     import threading
     import tkinter as tk
     from tkinter import messagebox, ttk
 
+    # Sample Shift before a potentially long build. Existing root stubs only forward --offline.
+    browser = "--browser" in sys.argv or bool(ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000)
     window = tk.Tk()
     window.withdraw()
     window.title("Worthline · 更新")
@@ -257,6 +263,8 @@ def main():
                     return 2
                 result = current[1]
             args = ["--offline"] if "--offline" in sys.argv else []
+            if browser:
+                args.append("--browser")
             subprocess.Popen([result, *args], cwd=ROOT)
             return 0
 

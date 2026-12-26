@@ -1,6 +1,7 @@
 """Round trips with synthetic account metadata, precision, old templates and duplicate protections."""
 
 from io import BytesIO
+from zipfile import ZipFile
 
 import openpyxl
 import pytest
@@ -37,6 +38,55 @@ def accounts(book, vault):
         ledger.close_position(book, add("已关闭", "现金", "CNY", 0))
         book.put("card_budget", {"budget": "6666666", "month": today()[:7]})
     return ids
+
+
+@pytest.mark.parametrize("current", [True, False])
+@pytest.mark.parametrize("exact", ["0.123456789123456789", "9007199254740993.21", "123.45"])
+def test_numeric_quantity_keeps_the_digits_stored_by_a_spreadsheet_writer(book, vault, current, exact):
+    if current:
+        accounts(book, vault)
+        wb = openpyxl.load_workbook(BytesIO(current_sheet.generate(book)))
+        wb["当前账户"]["D6"] = 123.45
+    else:
+        wb = openpyxl.Workbook()
+        wb.active.append(["账户名称", "分类", "单位", "余额或数量"])
+        wb.active.append(["模拟", "crypto", "BTC", 123.45])
+    output = BytesIO()
+    with ZipFile(BytesIO(render(wb))) as src, ZipFile(output, "w") as dst:
+        for name in src.namelist():
+            raw = src.read(name)
+            if name.endswith("/sheet1.xml"):
+                assert b"<v>123.45</v>" in raw
+                raw = raw.replace(b"<v>123.45</v>", f"<v>{exact}</v>".encode())
+            dst.writestr(name, raw)
+    doc = migration.preview(book, "holdings.xlsx", output.getvalue())
+    [row] = doc["rows"]
+    assert row["value"] == exact
+    if not current:
+        wb.active["D2"] = exact
+        assert read(wb, book)["rows"][0]["value"] == exact
+        csv = f"账户名称,分类,单位,余额或数量\n模拟,crypto,BTC,{exact}"
+        assert migration.preview(book, "holdings.csv", csv.encode())["rows"][0]["value"] == exact
+    with vault.change():
+        migration.commit(
+            book, doc, dict(on=today(), confirmBalances=True, choices={row["source"]: {"revise": True}})
+        )
+    assert book.all("observation")[-1]["value"] == exact
+
+
+def test_missing_cell_address_cannot_silently_round_a_decimal(book):
+    wb = openpyxl.Workbook()
+    wb.active.append(["账户名称", "分类", "单位", "余额或数量"])
+    wb.active.append(["模拟", "crypto", "BTC", 0.125])
+    output = BytesIO()
+    with ZipFile(BytesIO(render(wb))) as src, ZipFile(output, "w") as dst:
+        for name in src.namelist():
+            raw = src.read(name)
+            if name.endswith("/sheet1.xml"):
+                raw = raw.replace(b'r="D2"', b"").replace(b"<v>0.125</v>", b"<v>0.123456789123456789</v>")
+            dst.writestr(name, raw)
+    with pytest.raises(Issue, match="原始小数"):
+        migration.preview(book, "holdings.xlsx", output.getvalue())
 
 
 def test_current_accounts_round_trip_updates_one_physical_balance_and_can_undo(book, vault):

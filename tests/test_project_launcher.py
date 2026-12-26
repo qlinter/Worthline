@@ -53,6 +53,24 @@ def test_fingerprint_and_reuse(workspace):
     assert prepare(workspace) != third
 
 
+def test_only_application_inputs_trigger_local_rebuilds(workspace):
+    root, _ = workspace
+    first = prepare(workspace)
+    (root / "browser-tests").mkdir()
+    (root / "tests").mkdir()
+    for path in ("playwright.config.ts", "browser-tests/navigation.ts", "tests/test_launcher.py"):
+        (root / path).write_text("test only")
+    assert prepare(workspace, lambda *_: pytest.fail("tests do not ship")) == first
+    (root / "docs/使用说明.md").write_text("new in-app help")
+    second = prepare(workspace)
+    assert second != first
+    (root / "tools/DesktopWindow.cs").write_text("updated window")
+    third = prepare(workspace)
+    assert third != second
+    (root / "tools/build_webview.py").write_text("updated SDK pin")
+    assert prepare(workspace) != third
+
+
 def test_interrupted_or_stale_build_cannot_replace_last_good(workspace):
     root, cache = workspace
     first = prepare(workspace)

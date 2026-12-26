@@ -14,6 +14,7 @@ type Header = {
   scope: string
   scopeName: string
   asOf: string
+  months?: number
   created: string
   rev: number
   market: number
@@ -85,6 +86,7 @@ function SavedReport({ report, text }: { report: Header; text: string }) {
         <span className="aiMode">{modes[report.mode]}</span>
         <span>
           {report.scopeName} · 截至 {report.asOf}
+          {report.months !== undefined && (report.months ? ' · ' + report.months + ' 份月报' : ' · 不含月报')}
         </span>
         <span>
           {providers[report.provider]} · {report.model}
@@ -98,7 +100,7 @@ function SavedReport({ report, text }: { report: Header; text: string }) {
       ) : (
         <>
           {changed && <Note>账本或行情已更新。定位明细已刷新，分析正文仍为生成时的结果。</Note>}
-          <ReportLookup showAmount={report.mode === 'amount'}>
+          <ReportLookup showAmount={report.mode === 'amount'} months={report.months}>
             {(link) => <AIReport text={text} link={link} />}
           </ReportLookup>
         </>

@@ -6,7 +6,7 @@ import { useDark } from './Theme'
 import { CryptoImport } from './CryptoImport'
 import { Holdings, Trades, type Filter } from './CryptoTables'
 import { TradeDialog, type Editing } from './CryptoTrade'
-import type { Journal, Portfolio, Trade } from './crypto'
+import type { CryptoSummary, Journal, Portfolio, Trade } from './crypto'
 import { Loading, Note, Select, Tabs, tone, useBook, usePagination } from './shared'
 import { useResource, valuationRevision } from './useResource'
 import { FlatAction } from './FlatAction'
@@ -19,52 +19,43 @@ export function CryptoInvestment({
   compact,
   section,
   defaults,
+  summary,
+  rev: wallRev,
 }: {
   compact: boolean
   section: Section
   defaults: Record<string, string>
-}) {
-  const { state, scope } = useBook()
-  const { data, error } = useResource<Journal>(
-    'crypto?scope=' + encodeURIComponent(scope) + '&section=' + encodeURIComponent(section.id),
-    valuationRevision(state),
-  )
-  if (!data) return <Loading error={error} />
-  return (
-    <JournalPanel
-      key={scope}
-      journal={data}
-      compact={compact}
-      section={section}
-      fields={fieldMetrics(section, defaults)}
-    />
-  )
-}
-
-function JournalPanel({
-  journal,
-  compact,
-  section,
-  fields,
-}: {
-  section: Section
-  fields: Columns
-  journal: Journal
-  compact: boolean
+  summary: CryptoSummary
+  rev: number
 }) {
   const { state, scope, go } = useBook()
+  const fields = fieldMetrics(section, defaults)
+  const { data: journal, error } = useResource<Journal>(
+    compact
+      ? null
+      : 'crypto?scope=' + encodeURIComponent(scope) + '&section=' + encodeURIComponent(section.id),
+    valuationRevision(state),
+  )
   const [tab, show] = useState('holdings')
   const [filter, apply] = useState<Filter>({})
   const [listVersion, resetList] = useState(0)
   const [selection, edit] = useState<Editing>()
   const [upload, importing] = useState(false)
-  const { rows, views, excluded } = journal
-  const view = views.USD
+  if (!compact && !journal) return <Loading error={error} />
+  const rev = journal?.rev ?? wallRev
+  const full = journal?.views.USD
+  const view = full ?? summary.view
   const ready = scope !== 'family' || !!state.members.length
-  const hasTrades = rows.length > 0
-  const warnings =
-    rows.some((r) => r.short) ||
-    !!(view.mismatches || view.missing.length || view.pending || view.stale.length)
+  const count = journal?.rows.length ?? summary.count
+  const estimated = journal?.estimated ?? summary.estimated
+  const hasTrades = count > 0
+  const warnings = !!(
+    (journal ? journal.rows.some((r) => r.short) : summary.short) ||
+    view.mismatches ||
+    view.missing.length ||
+    view.pending ||
+    view.stale.length
+  )
   function details(target: string, initial: Filter = {}) {
     apply(initial)
     show(target)
@@ -78,12 +69,12 @@ function JournalPanel({
   }
   function opening(book: string, unit: string) {
     if (compact) details('holdings')
-    edit({ journal, initial: { book, unit } })
+    edit({ rev, initial: { book, unit } })
   }
-  const first = view.holdings[0]
+  const first = full ? full.holdings[0] : summary.first
   const start = ready && !hasTrades && (
     <div className="cryptoStart">
-      <span>{first ? view.holdings.length + ' 项持仓可核对' : '暂无交易'}</span>
+      <span>{first ? (full?.holdings.length ?? summary.holdingCount) + ' 项持仓可核对' : '暂无交易'}</span>
       {first && (
         <button className="quietAction" onClick={() => opening(first.book, first.unit)}>
           补记期初
@@ -108,7 +99,7 @@ function JournalPanel({
         disabled={!ready}
         onClick={() => {
           if (compact) details('trades')
-          edit({ journal })
+          edit({ rev })
         }}
       >
         <Plus size={16} />
@@ -136,14 +127,23 @@ function JournalPanel({
           state.scopes[scope] +
           ' · ' +
           (scope === 'family' ? state.members.length + ' 个账本 · ' : '') +
-          rows.length +
+          count +
           ' 笔记录 · USD'
         }
       />
       {compact && <div className="cryptoHeading">{actions}</div>}
       {!hasTrades && !!section.trades && <OtherBooks section={section} />}
-      {hasTrades && <Metrics compact={compact} fields={fields} view={view} />}
-      {compact ? (
+      {hasTrades && <Metrics fields={fields} view={view} full={full} />}
+      {estimated > 0 && (compact || tab === 'holdings') && (
+        <button
+          type="button"
+          className="quietAction cryptoEstimates"
+          onClick={() => details('trades', { status: 'estimated' })}
+        >
+          ≈ 含 {estimated} 笔估算 <ArrowRight size={14} />
+        </button>
+      )}
+      {!journal || !full ? (
         <>
           {start}
           <SpecialExtras row={section} />
@@ -164,26 +164,32 @@ function JournalPanel({
         <>
           {navigation(
             first && (
-              <small className="cryptoCount">{new Set(view.holdings.map((h) => h.unit)).size} 个币种</small>
+              <small className="cryptoCount">{new Set(full.holdings.map((h) => h.unit)).size} 个币种</small>
             ),
           )}
           {start}
           {hasTrades && warnings && (
-            <ReviewLinks section={section} view={view} rows={rows} details={details} />
+            <ReviewLinks section={section} view={full} rows={journal.rows} details={details} />
           )}
           {first && (
-            <Holdings section={section} view={view} excluded={excluded} filter={byCoin} opening={opening} />
+            <Holdings
+              section={section}
+              view={full}
+              excluded={journal.excluded}
+              filter={byCoin}
+              opening={opening}
+            />
           )}
-          {hasTrades && <Charts fields={fields} view={view} today={state.today} filter={byCoin} />}
+          {hasTrades && <Charts fields={fields} view={full} today={state.today} filter={byCoin} />}
           <SpecialExtras row={section} />
         </>
       ) : (
         <Trades
           key={listVersion}
           navigation={navigation}
-          rows={rows}
+          rows={journal.rows}
           initial={filter}
-          edit={(row, remove) => edit({ journal, row, remove })}
+          edit={(row, remove) => edit({ rev, row, remove })}
         />
       )}
       {selection && (
@@ -215,8 +221,12 @@ function OtherBooks({ section }: { section: Section }) {
 function Metrics({
   view: v,
   fields: { hidden, labels },
-  compact,
-}: Analysis & { fields: Columns; compact: boolean }) {
+  full,
+}: {
+  fields: Columns
+  view: CryptoSummary['view']
+  full?: Portfolio
+}) {
   const value = !hidden.includes('value')
   const net = !hidden.includes('net')
   const gain = !hidden.includes('gain')
@@ -249,7 +259,7 @@ function Metrics({
       )}
     </div>
   )
-  if (compact) return metrics
+  if (!full) return metrics
   if (!net && !gain) return <div className="cryptoSummary">{metrics}</div>
   return (
     <details className="cryptoSummary">
@@ -266,11 +276,11 @@ function Metrics({
             </div>
             <div>
               <dt>累计投入</dt>
-              <dd>{dollars(v.deposits)}</dd>
+              <dd>{dollars(full.deposits)}</dd>
             </div>
             <div>
               <dt>累计回收</dt>
-              <dd>{dollars(v.withdrawals)}</dd>
+              <dd>{dollars(full.withdrawals)}</dd>
             </div>
           </>
         )}
@@ -278,11 +288,11 @@ function Metrics({
           <>
             <div>
               <dt>已实现盈亏</dt>
-              <dd>{dollars(v.realized, true)}</dd>
+              <dd>{dollars(full.realized, true)}</dd>
             </div>
             <div>
               <dt>浮动盈亏</dt>
-              <dd>{dollars(v.unrealized, true)}</dd>
+              <dd>{dollars(full.unrealized, true)}</dd>
             </div>
           </>
         )}

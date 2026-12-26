@@ -1,7 +1,7 @@
 """Synthetic USD portfolios, spreadsheet review and vault isolation."""
 
 import json
-from datetime import datetime
+from datetime import date, datetime, time
 from decimal import Decimal as D
 from io import BytesIO
 from zipfile import ZipFile
@@ -29,6 +29,47 @@ def prices(book, on=None, **values):
 
 def view(book, scope="main"):
     return crypto.overview(book, scope)["views"]["USD"]
+
+
+def test_wall_reads_once_and_matches_each_book_without_returning_the_journal(book, monkeypatch):
+    sections = [specials.CRYPTO]
+    for name in ("组合甲", "组合乙"):
+        sections.append(specials.manage(book, {"name": name, "kind": "crypto"}, {})["id"])
+    prices(book, BTC=70000, USDT=1)
+    for section in sections:
+        trade(book, JAN, "USD", 100, "BTC", ".002", section=section, note="只在详情读取")
+        trade(book, FEB, "BTC", ".001", "USDT", 65, section=section)
+        trade(book, MAR, "USD", 80, "BTC", ".001", book="edu", section=section)
+    ledger.position(book, dict(name="对账", category="crypto", unit="BTC", value="1", on=JAN))
+    read = book.all
+    for scope in ("main", "edu", "family"):
+        expected = {key: crypto.overview(book, scope, key) for key in sections}
+        calls = []
+
+        def counted(kind, calls=calls):
+            calls.append(kind)
+            return read(kind)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(book, "all", counted)
+            data = reports.special_assets(book, today(), scope=scope)
+        assert calls.count(crypto.KIND) == calls.count("quote") == 1
+        wall = {s["id"]: s for s in data["sections"] if s["kind"] == "crypto"}
+        assert set(wall) == set(sections)
+        assert "只在详情读取" not in str(wall)
+        for key, section in wall.items():
+            assert section["tradeBooks"] == {"main": 2, "edu": 1}
+            summary, full = section["summary"], expected[key]
+            view = full["views"]["USD"]
+            assert summary["count"] == len(full["rows"])
+            assert summary["estimated"] == full["estimated"] == int(scope != "edu")
+            assert summary["holdingCount"] == len(view["holdings"])
+            assert summary["short"] == sum(row["short"] for row in full["rows"])
+            assert not {"holdings", "distribution", "history", "rows"} & summary["view"].keys()
+            assert summary["view"] == {k: view[k] for k in summary["view"]}
+    assert not any("summary" in s for s in reports.special_assets(book, today())["sections"])
+    with pytest.raises(Issue):
+        reports.special_assets(book, today(), scope="unavailable")
 
 
 def test_original_fiat_sale_to_stablecoin_and_usd_history(book):
@@ -597,6 +638,80 @@ def test_preview_pins_usd_and_ignores_retired_spreadsheet_columns(book):
     [row] = book.all(crypto.KIND)
     assert not {"sheet", "line", "order", "cny"} & row.keys()
     assert set(row["fixed"]) == {"USD"}
+
+
+@pytest.mark.parametrize(
+    ("decision", "realized", "cost"), [("time", "-50.00", "200.00"), ("keep", "50.00", "300.00")]
+)
+def test_legacy_same_day_backfill_requires_order_review_and_survives_restore(
+    book, vault, decision, realized, cost
+):
+    from worthline.store import Vault
+
+    with vault.change():
+        prices(book, BTC=400)
+        buy = trade(book, JAN, "USD", 100, "BTC", 1)
+        sale = trade(book, JAN, "BTC", 1, "USD", 150)
+        for key, clock, order in [(buy, "10:00:00.000000", 10), (sale, "18:00:00.000000", 20)]:
+            book.put(crypto.KIND, dict(book.require(crypto.KIND, key), order=order, clock=clock))
+        other = trade(book, FEB, "USD", 1, "USDT", 1)
+    before = book.all(crypto.KIND)
+    sheet = workbook(("成交", [crypto_table.HEADERS, [JAN + " 09:00", "USD", 300, "BTC", 1, "模拟"]]))
+    doc = preview_workbook(book, sheet)
+    data = dict(id=doc["id"], choices={"成交!2": {}})
+    assert doc["legacyDays"] == [JAN]
+    [day] = crypto_sheet.order_preview(book, doc, data)
+    assert day["byTime"] == [2, 0, 1]
+    assert [r["incoming"] for r in day["rows"]] == [False, False, True]
+    for decisions in ({}, {JAN: "unknown"}, {JAN: decision, FEB: "time"}):
+        with pytest.raises(Issue, match="同日成交顺序"):
+            crypto_sheet.commit(book, doc, dict(data, orders=decisions))
+    assert book.all(crypto.KIND) == before
+    with vault.change():
+        crypto_sheet.commit(book, doc, dict(data, orders={JAN: decision}))
+    assert book.require(crypto.KIND, other) == before[-1]
+    for key in (buy, sale):
+        assert book.require(crypto.KIND, key)["fixed"] == next(
+            r["fixed"] for r in before if r["id"] == key
+        )
+    copy = Vault.load(None, vault.bytes("simulation-only"), "simulation-only", vault.username)
+    try:
+        for b in (book, copy.ledger):
+            value = view(b)
+            assert value["realized"] == realized
+            assert next(r["cost"] for r in value["holdings"] if r["unit"] == "BTC") == cost
+    finally:
+        copy.close()
+
+
+def test_separate_date_and_time_columns_normalize_before_deduplication(book):
+    csv = (
+        "日期,时间 (UTC),卖出,卖出数量,买入,买入数量\n"
+        "2024-01-01,17:00,USD,100,BTC,1\n"
+        "2024-01-01,18:00,USD,100,BTC,1\n"
+        "2024-01-01,18:00,USD,100,BTC,1\n"
+        "2024-01-01,39:00,USD,100,BTC,1\n"
+        "2024-01-01,,USD,100,BTC,1"
+    )
+    doc = crypto_sheet.mapped_preview(
+        book, "main", specials.CRYPTO, crypto_table.read(csv.encode(), "csv")
+    )
+    a, b, c, d, e = doc["rows"]
+    assert a["on"] == b["on"] == JAN
+    assert a["clock"] == "01:00:00.000000" and b["clock"] == "02:00:00.000000"
+    assert not a["duplicate"] and not b["duplicate"] and c["duplicate"]
+    assert "时间" in d["error"] and "时间" in e["error"]
+    sheet = workbook(
+        (
+            "成交",
+            [
+                ["Time", "Date", "卖出", "卖出数量", "买入", "买入数量"],
+                [time(9, 30, 5), date(2024, 1, 2), "USD", 100, "BTC", 1],
+            ],
+        )
+    )
+    [fill] = preview_workbook(book, sheet)["rows"]
+    assert (fill["on"], fill["clock"]) == (JAN, "09:30:05.000000")
 
 
 def test_intraday_fills_in_separate_imports_use_execution_time_and_keep_manual_entries(book):

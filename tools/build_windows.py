@@ -5,8 +5,10 @@ import hashlib
 import os
 import subprocess
 import sys
-from zipfile import ZIP_DEFLATED, ZipFile
+from datetime import datetime
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+import build_webview
 from release_files import (
     GUI,
     OUTPUT,
@@ -14,9 +16,12 @@ from release_files import (
     VERSION,
     Edition,
     add_targets,
+    binary_revision,
     check_versions,
     editions,
     portable_documents,
+    release_line,
+    source_revision,
 )
 
 
@@ -26,6 +31,7 @@ def run(*cmd):
 
 def build(edition: Edition):
     launcher = edition is GUI
+    desktop = build_webview.build() if launcher else []
     parts = tuple(int(i) for i in VERSION.split(".")) + (0,)
     name = edition.name
     vf = ROOT / "build" / ("launcher-version.txt" if launcher else "version.txt")
@@ -34,6 +40,7 @@ def build(edition: Edition):
     StringFileInfo([StringTable('040904B0',[
     StringStruct('FileDescription','Worthline - Personal Finance'),StringStruct('FileVersion','{VERSION}'),
     StringStruct('InternalName','{name}'),StringStruct('OriginalFilename','{name}.exe'),
+    StringStruct('SourceRevision','{source_revision()}'),
     StringStruct('ProductName','Worthline'),StringStruct('ProductVersion','{VERSION}')])]),
     VarFileInfo([VarStruct('Translation',[1033,1200])])])""",
         encoding="utf-8",
@@ -64,6 +71,7 @@ def build(edition: Edition):
         str(ROOT / "dist") + os.pathsep + "dist",
         "--add-data",
         str(ROOT / "docs" / "legacy-cells.csv") + os.pathsep + "docs",
+        *(arg for path in desktop for arg in ("--add-data", str(path) + os.pathsep + "desktop")),
         "--hidden-import",
         "uvicorn.logging",
         "--hidden-import",
@@ -89,20 +97,22 @@ def release(edition: Edition):
         result = subprocess.run([exe, "--version"], check=True, capture_output=True, text=True)
         assert result.stdout.strip() == VERSION, result.stdout
 
-    documents = portable_documents()
+    released = datetime.now()
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    documents = portable_documents(release_line(binary_revision(exe), released.date(), digest))
     with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=6) as package:
         package.write(exe, exe.name)
         for name, content in documents.items():
-            package.writestr(name, content)
+            info = ZipInfo(name, released.timetuple()[:6])
+            package.writestr(info, content, compress_type=ZIP_DEFLATED, compresslevel=6)
         package.write(OUTPUT / "THIRD-PARTY.txt", "THIRD-PARTY.txt")
     with ZipFile(archive) as package:
         assert package.testzip() is None
         assert package.read(exe.name) == exe.read_bytes()
         for name, content in documents.items():
             assert package.read(name) == content, name
-    hashes = "".join(
-        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in (exe, archive)
-    )
+    archive_digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    hashes = f"{digest}  {exe.name}\n{archive_digest}  {archive.name}\n"
     (OUTPUT / edition.manifest).write_text(hashes, encoding="utf-8")
     print(hashes, end="")
 
@@ -122,6 +132,10 @@ if __name__ == "__main__":
         for edition in variants:
             build(edition)
     if not flags.exe_only:
-        run(sys.executable, str(ROOT / "tools" / "notices.py"))
+        run(
+            sys.executable,
+            str(ROOT / "tools" / "notices.py"),
+            *(["--desktop"] if GUI in variants else []),
+        )
         for edition in variants:
             release(edition)

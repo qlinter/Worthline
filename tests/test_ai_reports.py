@@ -65,6 +65,7 @@ def test_history_scoped_ordered_and_private_after_unlock(http, generated):
     result = history(http)
     assert [r["mode"] for r in result["items"]] == ["amount", "ratio"]
     latest, oldest = result["items"]
+    assert latest["months"] == oldest["months"] == 0
     assert oldest["id"] == first["id"] and latest["id"] != first["id"]
     assert result["answer"] == dict(id=latest["id"], text="模拟报告 2")
     assert history(http, selected=first["id"])["answer"] == first

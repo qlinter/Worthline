@@ -5,7 +5,9 @@ import hashlib
 import os
 import socket
 import sys
+import tempfile
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from contextlib import contextmanager
@@ -13,6 +15,7 @@ from functools import cache
 from pathlib import Path
 from tkinter import messagebox
 
+from worthline import desktop
 from worthline.__main__ import DEFAULT_PORT, exclusive, make_server
 from worthline.api import app_root
 from worthline.browser_pages import BrowserPages
@@ -67,7 +70,7 @@ def wait_for_previous(name, marker):
     )
     tk.Label(
         body,
-        text="另一个版本的 Worthline 仍在运行。\n请先保存修改，再在原窗口选择「退出程序」，\n或关闭所有 Worthline 标签页。退出后将自动打开新版。",
+        text="另一个版本的 Worthline 仍在运行。\n请先保存修改，再关闭原窗口或所有 Worthline 标签页。\n退出后将自动打开新版。",
         font=(font, 10),
         bg="white",
         fg="#405372",
@@ -154,7 +157,7 @@ def local_socket(port=DEFAULT_PORT):
 
 
 class Launcher:
-    def __init__(self, server, sock, reopen):
+    def __init__(self, server, sock, reopen, *, profile=None):
         self.server = server
         # Only the desktop launcher offers a browser-side exit. The CLI keeps its own lifetime.
         server.config.app.state.exit_launcher = self.request_exit
@@ -162,7 +165,10 @@ class Launcher:
         self.pages = BrowserPages()
         server.config.app.state.pages = self.pages
         self.reopen = reopen
-        self.url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        self.port = sock.getsockname()[1]
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.profile = profile
+        self.desktop = None
         self.worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, name="Worthline")
         self.ready = False
         self.window = w = tk.Tk()
@@ -226,6 +232,33 @@ class Launcher:
         self.window.withdraw()
         self.pages.prompt_closed()
 
+    def start_view(self):
+        self.ready = True
+        self.open_button.configure(state="normal")
+        if self.profile is not None:
+            try:
+                self.desktop = desktop.Window(self.port, self.profile)
+                return
+            except OSError:
+                pass
+        self.open_page()
+
+    def poll_window(self, requested):
+        status = self.desktop.status()
+        if status == "running":
+            if requested:
+                self.desktop.activate()
+        elif status == "fallback":
+            self.desktop.close()
+            self.desktop = None
+            self.open_page()
+        else:
+            self.request_exit()
+            if status == "failed":
+                messagebox.showerror(
+                    TITLE, "桌面窗口已意外关闭，请重新启动 Worthline。", parent=self.window
+                )
+
     def open_page(self):
         self.pages.opening()
         try:
@@ -261,9 +294,11 @@ class Launcher:
             return
         if self.server.started and not self.server.should_exit:
             requested = self.reopen()
-            if not self.ready or requested:
-                self.ready = True
-                self.open_button.configure(state="normal")
+            if not self.ready:
+                self.start_view()
+            elif self.desktop is not None:
+                self.poll_window(requested)
+            elif requested:
                 self.open_page()
             elif self.pages.expired():
                 self.request_exit()
@@ -276,21 +311,50 @@ class Launcher:
             self.window.mainloop()
         finally:
             self.request_exit()
-            self.worker.join()
+            try:
+                if self.desktop is not None:
+                    self.desktop.close()
+            finally:
+                self.worker.join()
+
+
+def check_build(*, window=False):
+    """Isolated release probe. Never fall back to a browser or touch the regular profile."""
+    bundle = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    if not (bundle / "dist/index.html").is_file():
+        raise RuntimeError("应用构建不完整")
+    desktop.check_build()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, local_socket(0) as sock:
+        port = sock.getsockname()[1]
+        server = make_server(Path(folder) / "data", port, offline=True)
+        if not window:
+            return
+        server.config.app.state.exit_launcher = lambda: setattr(server, "should_exit", True)
+        worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
+        worker.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                if not worker.is_alive() or time.monotonic() >= deadline:
+                    raise SystemExit(3)
+                time.sleep(0.05)
+            host = desktop.Window(port, Path(folder) / "WebView2")
+            try:
+                while not host.ready.wait(0.1):
+                    if host.status() != "running":
+                        raise SystemExit(4)
+            finally:
+                host.close()
+            if host.process.returncode:
+                raise SystemExit(5)
+        finally:
+            server.should_exit = True
+            worker.join()
 
 
 def main():
-    if "--check-build" in sys.argv:
-        # Only the local build tool supplies this flag. Never open the normal profile.
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as folder:
-            server = make_server(Path(folder), DEFAULT_PORT, offline=True)
-            if (
-                not server.config.app.state.runtime
-                or not (Path(sys._MEIPASS) / "dist/index.html").is_file()
-            ):
-                raise RuntimeError("应用构建不完整")
+    if "--check-build" in sys.argv or "--check-window" in sys.argv:
+        check_build(window="--check-window" in sys.argv)
         return
     root = app_root()
     try:
@@ -299,7 +363,8 @@ def main():
                 return
             with exclusive(root), local_socket() as sock:
                 server = make_server(root, sock.getsockname()[1], offline="--offline" in sys.argv)
-                Launcher(server, sock, reopen).run()
+                profile = None if "--browser" in sys.argv else root.with_name("Worthline.WebView2")
+                Launcher(server, sock, reopen, profile=profile).run()
     except SystemExit as exc:
         messagebox.showinfo(TITLE, str(exc))
     except OSError:

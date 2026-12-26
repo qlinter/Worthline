@@ -128,7 +128,7 @@ export function PageLayout({
       else localStorage.removeItem(key)
       msg(draft.length ? '已保存本页布局' : '已恢复本页默认布局')
     } catch {
-      msg('浏览器未允许保存布局，本次调整仅在当前页面有效。', true)
+      msg('无法保存布局，本次调整仅在当前页面有效。', true)
     }
   }
   function move(id: string, to: number) {

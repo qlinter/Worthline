@@ -178,6 +178,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await click(page, '关闭')
   await openPage(page, '总览')
   await expect(page.locator('.profileSwitch')).toHaveAttribute('title', second + ' · 切换用户')
+  await expect(page.locator('.sideVersion')).toHaveText('本地加密')
   await openSettings(page)
   await expect(picker).toHaveValue('system')
   await expect(page.getByLabel('切换账本')).not.toContainText('甲的专项储蓄')

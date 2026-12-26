@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { download } from './api'
+import { desktop } from './desktop'
 import { Actions, Dialog, Note, Tabs, useBook, useTask } from './shared'
 
 type ExportProps =
@@ -17,10 +18,12 @@ export function ExportDialog(props: ExportProps) {
       <form
         className="stack"
         onSubmit={task.submit(async () => {
-          if (props.budget) await download('card-budget/export', { full, section: props.section })
-          else await download('export', { format, full, scope, snapshot: props.id })
+          const saved = props.budget
+            ? await download('card-budget/export', { full, section: props.section })
+            : await download('export', { format, full, scope, snapshot: props.id })
+          if (!saved) return
           close()
-          msg(props.budget ? '预算与消费文件已生成' : '文件已生成')
+          msg((props.budget ? '预算与消费文件' : '文件') + (desktop ? '已保存' : '已生成'))
         })}
       >
         {!props.budget && (

@@ -7,7 +7,8 @@ from . import insights, ledger, reports
 from .accounts import CATEGORIES, RULES, UNITS, calculation, counts_as_cash, education_share
 from .common import ONE, REGIONS, ZERO, check, day, dec, money, previous_month_end, region_name, today
 
-MONTH_LIMIT = 12
+MONTH_LIMIT = 6
+HISTORY_OPTIONS = (0, MONTH_LIMIT, 12)
 METRICS = {"assets": "总资产", "debts": "总负债", "net": "净资产", "cash": "自由现金"}
 
 
@@ -122,8 +123,8 @@ def _cash(book, view, totals, amount):
     if view["scope"] == "edu":
         return {"现金安排": "划拨账本不计入自由现金，不做个人现金缺口预测。"}
     available = insights.availability_totals(view)
-    exact = {**view, "cash": dec(totals["cash"])}
-    flows = reports.cash_outlook(exact, book.all("plan"), format_value=dec)["liquidity"]
+    # The cash calendar and outgoing summary must agree even at a half-cent boundary.
+    flows = reports.cash_outlook(view, book.all("plan"))["liquidity"]
     result = {}
     for flow in flows:
         days = flow["days"]
@@ -149,7 +150,7 @@ def _cash(book, view, totals, amount):
             "预计流入": amount(income),
             "预计流出": amount(expense),
             "预计净流入": amount(income - expense),
-            "期初自由现金覆盖流出（%）": _percent(totals["cash"], expense),
+            "期初自由现金覆盖流出（%）": _percent(D(flow["initial"]), expense),
             "预计期末现金": amount(flow["end"]),
             "预计最低现金": amount(flow["low"]),
             "首次到达低点日期": day(low_on, future=True),
@@ -184,12 +185,14 @@ def _change_sources(before, after, previous, current, amount):
     return {label: amount(comparison["parts"][key]) for key, label in labels.items()}
 
 
-def _history(book, view, inputs, totals, amount):
+def _history(book, view, inputs, totals, amount, limit):
+    if not limit:
+        return {"已确认月报": [], "月报复盘": "本次不包含月报。"}
     months = [
         r
         for r in reports.catalog(book)
         if r["scope"] == view["scope"] and r["kind"] == "month" and r["current"]
-    ][:MONTH_LIMIT]
+    ][:limit]
     series = []
     previous = None
     latest = None
@@ -240,9 +243,10 @@ def _history(book, view, inputs, totals, amount):
     return result
 
 
-def summarize(book, scope, mode):
+def summarize(book, scope, mode, *, months=MONTH_LIMIT):
     """Use one valuation and one unrounded denominator for the entire report."""
     check(mode in ("ratio", "amount"), "请选择数据范围")
+    check(type(months) is int and months in HISTORY_OPTIONS, "请选择月报范围")
     inputs = ledger.ValuationInputs(book)
     view = ledger.valuation(book, today(), scope, inputs=inputs)
     check(view["count"], "当前账本没有可分析的账户")
@@ -270,5 +274,5 @@ def summarize(book, scope, mode):
     }
     summary.update(_portfolio(book, view, inputs, totals, amount, mode == "amount"))
     summary.update(_cash(book, view, totals, amount))
-    summary.update(_history(book, view, inputs, totals, amount))
+    summary.update(_history(book, view, inputs, totals, amount, months))
     return summary

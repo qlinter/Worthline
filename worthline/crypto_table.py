@@ -3,7 +3,6 @@
 import re
 from datetime import UTC, date, datetime, time
 
-from defusedxml import ElementTree as ET
 from openpyxl.styles.numbers import is_datetime
 
 from . import sheets
@@ -14,21 +13,38 @@ HEADERS = ("日期", "卖出", "卖出数量", "买入", "买入数量", "路径
 ALIASES = {
     "on": (
         "日期",
-        "时间",
-        "成交时间",
         "交易日期",
-        "交易时间",
-        "时间UTC",
-        "成交时间UTC",
+        "成交日期",
+        "日期utc",
+        "交易日期utc",
+        "成交日期utc",
         "date",
         "dateutc",
-        "time",
-        "timeutc",
+        "tradedate",
         "datetime",
         "datetimeutc",
         "timestamp",
         "createdat",
+    ),
+    "clock": (
+        "时间",
+        "成交时间",
+        "成交时刻",
+        "交易时刻",
+        "交易时间",
+        "时分秒",
+        "时间utc",
+        "成交时间utc",
+        "交易时间utc",
+        "time",
+        "timeutc",
         "tradetime",
+        "tradetimeutc",
+        "filltime",
+        "filltimeutc",
+        "executiontime",
+        "executiontimeutc",
+        "clock",
     ),
     "sell": (
         "卖出",
@@ -171,14 +187,7 @@ def symbol(raw):
 
 def excel_rows(sheet, archive):
     check((sheet.max_row or 0) <= 5001 and (sheet.max_column or 0) <= 64, sheet.title + " 超出行列范围")
-    # Read exact decimal strings before openpyxl converts numeric cells to floats.
-    numbers = {}
-    with archive.open(sheet._worksheet_path) as stream:
-        for _, node in ET.iterparse(stream):
-            if node.tag.endswith("}c"):
-                if node.get("t", "n") == "n":
-                    numbers[node.get("r")] = node.findtext("{*}v")
-                node.clear()
+    numbers = sheets.exact_numbers(sheet, archive)
     for cells in sheet.iter_rows(max_col=sheet.max_column or 64):
         values = []
         for c in cells:
@@ -188,7 +197,7 @@ def excel_rows(sheet, archive):
             )
             if c.value is None:
                 values.append("")
-            elif isinstance(c.value, (date, datetime)):
+            elif isinstance(c.value, (date, time)):
                 # Excel also returns a datetime at midnight for a calendar-only cell.
                 stamp = c.value
                 if (
@@ -199,7 +208,7 @@ def excel_rows(sheet, archive):
                     stamp = stamp.date()
                 values.append(stamp.isoformat())
             else:
-                values.append(str(numbers.get(c.coordinate) or c.value).strip())
+                values.append(str(sheets.cell_value(c, numbers)).strip())
         yield values
 
 
@@ -273,8 +282,11 @@ def suggest(tab):
     if len(headers) > 6 and not headers[6] and tuple(headers[:6]) == HEADERS:
         columns.setdefault("note", 6)
     mode = "pair" if "pair" in columns and not set(LEGS) <= columns.keys() else "legs"
-    clock = columns.get("on")
-    utc = clock is not None and "utc" in headers[clock].lower()
+    # A single "Time" column often contains a full timestamp. When both
+    # columns exist we must combine them before converting time zones.
+    if "on" not in columns and "clock" in columns:
+        columns["on"] = columns.pop("clock")
+    utc = any("utc" in headers[i].lower() for k, i in columns.items() if k in ("on", "clock"))
     return dict(mode=mode, columns=columns, utc=utc, include=True)
 
 
@@ -306,6 +318,14 @@ def describe(tables, choices=None):
                 sample=[x[:50] for x in sample],
                 mode=layout["mode"],
                 columns=active,
+                unusedTimes=[
+                    header
+                    for i, header in enumerate(headers)
+                    if i not in (active.get("on"), active.get("clock"))
+                    and (
+                        LOOKUP.get(label(header)) == "clock" or re.search(r"时间|时刻|time", header, re.I)
+                    )
+                ],
                 utc=layout.get("utc") is True,
                 include=layout.get("include", True) is True,
             )
@@ -313,12 +333,21 @@ def describe(tables, choices=None):
     return result
 
 
-def trade_time(raw, utc):
+def trade_time(raw, utc, clock=None):
     clean = raw.strip().replace("/", "-").replace("年", "-").replace("月", "-").replace("日", "")
     fields = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})(.*)", clean)
     if fields:
         yyyy, m, d, rest = fields.groups()
         clean = f"{yyyy}-{int(m):02}-{int(d):02}{rest}"
+    if clock is not None:
+        check(clock, "时间列为空，请补齐成交时间或取消时间列对应")
+        check(
+            re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ]00:00(?::00(?:\.0+)?)?)?", clean),
+            "日期列已有时间或日期无效，请检查日期和时间列对应",
+        )
+        clock = re.sub(r"^(\d):", r"0\1:", clock)
+        check(re.match(r"^\d{2}:\d{2}", clock), "时间请使用时:分或时:分:秒")
+        clean = clean[:10] + "T" + clock
     try:
         dt = datetime.fromisoformat(clean)
         if dt.tzinfo:
@@ -326,7 +355,7 @@ def trade_time(raw, utc):
         elif utc:
             dt = dt.replace(tzinfo=UTC).astimezone(CN)
     except (ValueError, OverflowError):
-        raise Issue("日期请使用年、月、日顺序") from None
+        raise Issue("成交时间无效" if clock is not None else "日期请使用年、月、日顺序") from None
     clock = dt.strftime("%H:%M:%S.%f") if len(clean) > 10 else ""
     return day(dt.date().isoformat()), clock
 
@@ -397,7 +426,8 @@ def records(tables, layouts, coins):
                 path=raw.get("path", ""),
             )
             try:
-                row["on"], row["clock"] = trade_time(row["on"], layout["utc"])
+                clock = raw.get("clock", "") if "clock" in columns else None
+                row["on"], row["clock"] = trade_time(row["on"], layout["utc"], clock)
                 if layout["mode"] == "pair":
                     row["sell"], sold, row["buy"], bought = convert_pair(raw, coins)
                 else:

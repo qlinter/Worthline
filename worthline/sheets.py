@@ -6,6 +6,7 @@ from io import BytesIO, StringIO
 from zipfile import ZipFile
 
 import openpyxl
+from defusedxml import ElementTree as ET
 
 from .common import check
 
@@ -26,6 +27,29 @@ def csv_rows(blob, *, detect_delimiter=False):
     first = next((s for s in source.splitlines() if s.strip()), "")
     delimiter = max((",", "\t", ";"), key=first.count)
     return csv.reader(StringIO(source), delimiter=delimiter, strict=True)
+
+
+def exact_numbers(sheet, archive):
+    """Use the stored decimal text for amounts, while keeping Excel date/time decoding."""
+    numbers = {}
+    with archive.open(sheet._worksheet_path) as stream:
+        for _, node in ET.iterparse(stream):
+            if node.tag.endswith("}c"):
+                if node.get("t", "n") == "n" and (value := node.findtext("{*}v")):
+                    numbers[node.get("r")] = value
+                node.clear()
+    return numbers
+
+
+def cell_value(cell, numbers):
+    if cell.data_type == "n" and cell.value is not None:
+        if cell.coordinate in numbers:
+            return numbers[cell.coordinate]
+        check(
+            not isinstance(cell.value, float),
+            f"{cell.coordinate} 无法读取原始小数，请将数字改为文本后重试",
+        )
+    return cell.value
 
 
 @contextmanager

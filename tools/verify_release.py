@@ -6,11 +6,11 @@ import argparse
 import hashlib
 import os
 import subprocess
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-import pefile
 from release_files import (
     GUI,
     OUTPUT,
@@ -18,24 +18,12 @@ from release_files import (
     VERSION,
     Edition,
     add_targets,
+    binary_revision,
     check_versions,
     editions,
     portable_documents,
+    release_line,
 )
-
-
-def verify_version(exe: Path):
-    # Read the GUI resource without launching a browser against the user's profile.
-    with pefile.PE(str(exe), fast_load=True) as pe:
-        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
-        info = pe.VS_FIXEDFILEINFO[0]
-        version = (
-            info.FileVersionMS >> 16,
-            info.FileVersionMS & 0xFFFF,
-            info.FileVersionLS >> 16,
-            info.FileVersionLS & 0xFFFF,
-        )
-        assert version == (*map(int, VERSION.split(".")), 0), version
 
 
 def verify(work: Path, edition: Edition):
@@ -46,10 +34,11 @@ def verify(work: Path, edition: Edition):
     assert len(manifest) == 2 and set(hashes) == {exe_name, archive}
     for name, digest in hashes.items():
         assert hashlib.sha256((OUTPUT / name).read_bytes()).hexdigest() == digest
-    documents = portable_documents()
-    expected = {exe_name, "THIRD-PARTY.txt", *documents}
-
     with ZipFile(OUTPUT / archive) as package:
+        released = date(*package.getinfo("RELEASE.md").date_time[:3])
+        line = release_line(binary_revision(OUTPUT / exe_name), released, hashes[exe_name])
+        documents = portable_documents(line)
+        expected = {exe_name, "THIRD-PARTY.txt", *documents}
         assert package.testzip() is None
         assert set(package.namelist()) == expected and len(package.namelist()) == len(expected)
         for name in expected:
@@ -61,12 +50,15 @@ def verify(work: Path, edition: Edition):
             if name == "THIRD-PARTY.txt":
                 assert "Python 3." in data.decode("utf-8-sig") and len(data) > 20000
                 assert str(ROOT).encode() not in data
+                if edition is GUI:
+                    assert b"Microsoft.Web.WebView2 " in data
             (work / name).write_bytes(data)
     exe = work / exe_name
-    verify_version(exe)
     if edition is not GUI:
         out = subprocess.check_output([exe, "--version"], cwd=work, timeout=30)
         assert out.strip().decode() == VERSION
+    else:
+        subprocess.run([exe, "--check-build"], cwd=work, check=True, timeout=60)
     print(f"{archive} verified (SHA256, {len(expected)} files, v{VERSION})", flush=True)
 
 
@@ -89,9 +81,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     add_targets(parser)
     parser.add_argument("--browser", action="store_true", help="Run Playwright against the packaged CLI")
+    parser.add_argument(
+        "--window", action="store_true", help="Open and close a temporary offline WebView2"
+    )
     flags = parser.parse_args()
     if flags.browser and flags.launcher:
         parser.error("--browser requires the CLI archive, use --both to also check the launcher")
+    if flags.window and not (flags.launcher or flags.both):
+        parser.error("--window requires --launcher or --both")
     check_versions()
     tmp = ROOT / "tmp"
     tmp.mkdir(exist_ok=True)
@@ -101,5 +98,13 @@ if __name__ == "__main__":
             target = work / "图形版" if edition is GUI else work
             target.mkdir(exist_ok=True)
             verify(target, edition)
+            if flags.window and edition is GUI:
+                subprocess.run(
+                    [target / (edition.name + ".exe"), "--check-window"],
+                    cwd=target,
+                    check=True,
+                    timeout=75,
+                )
+                print("WebView2 opened the offline interface and exited cleanly", flush=True)
         if flags.browser:
             browser(work)

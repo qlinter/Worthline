@@ -19,6 +19,7 @@ import {
   Empty,
   Note,
   useTask,
+  useEditGuard,
   tone,
   balance,
 } from './shared'
@@ -44,6 +45,11 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
           amount: '',
           income: false,
         },
+  )
+  const [initial] = useState(form)
+  const base = original ? planFields(original) : initial
+  const { dismiss } = useEditGuard(
+    !cancel && (Object.keys(base) as (keyof typeof base)[]).some((key) => form[key] !== base[key]),
   )
   const latest = original && state.plans.find((p) => p.id === original.id)
   const stale =
@@ -105,6 +111,7 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
       <Actions
         label={cancelling ? '确认取消计划' : original ? '保存计划' : '添加计划'}
         cancelLabel={cancelling ? '保留计划' : undefined}
+        cancel={dismiss}
         disabled={task.pending || stale || unavailable}
       />
     </>
@@ -130,6 +137,7 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
   return (
     <Dialog
       title={original ? '编辑收支计划' : '新增收支计划'}
+      close={dismiss}
       desc={original ? '仅调整余额预测，不会修改账户余额。' : '已入账的应收应付无需重复添加。'}
     >
       <form onSubmit={submit}>

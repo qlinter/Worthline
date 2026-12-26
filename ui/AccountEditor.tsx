@@ -5,7 +5,19 @@ import { Plus } from 'lucide-react'
 import { BookManager } from './BookManager'
 import { Categories, type OptionKind } from './AccountOptions'
 import { entryMethod } from './categoryMethods'
-import { useBook, Field, Dialog, Actions, Note, Select, isCoin, debts, UnitAmount, useTask } from './shared'
+import {
+  useBook,
+  Field,
+  Dialog,
+  Actions,
+  Note,
+  Select,
+  isCoin,
+  debts,
+  UnitAmount,
+  useTask,
+  useEditGuard,
+} from './shared'
 import {
   allocationPurpose,
   categoryKey,
@@ -134,6 +146,9 @@ export function EditAccount({
   const edited = (k: EditField) => value(form, k) !== value(original, k)
   const changed = fields.some(edited)
   const hasAmount = !!form.value.trim()
+  const { dismiss, saved } = useEditGuard(
+    changed || hasAmount || !!form.basis.trim() || form.on !== original.on,
+  )
   // Compare the opened account, not the whole vault: creating an option inside
   // the editor or editing another account should not invalidate this draft.
   const incoming = p
@@ -280,6 +295,7 @@ export function EditAccount({
     <>
       <Dialog
         title={p ? '编辑与核对' : '添加账户'}
+        close={dismiss}
         desc={
           held
             ? '请填账户全额，' + state.bookNames.edu + '按比例分配。'
@@ -313,6 +329,8 @@ export function EditAccount({
               },
               p ? '账户已更新' : '已添加 ' + form.name,
             )
+            // A successful save may switch books before React unmounts the editor.
+            saved()
             if (
               (!p || p.book !== form.book) &&
               (scope === 'family' ? !state.members.includes(form.book) : scope !== form.book) &&
@@ -637,6 +655,7 @@ export function EditAccount({
           )}
           <Actions
             label={p ? '保存修改' : '保存账户'}
+            cancel={dismiss}
             disabled={
               task.pending ||
               !!unavailable ||

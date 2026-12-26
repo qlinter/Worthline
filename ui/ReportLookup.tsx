@@ -125,15 +125,17 @@ const primary = ['未填机构', '本月未核对', '缺价', '报价延迟', '3
 
 export function ReportLookup({
   showAmount = true,
+  months,
   initial = '',
   children,
 }: {
   showAmount?: boolean
+  months?: number
   initial?: string
   children?: (link: (text: string) => ReactNode) => ReactNode
 }) {
   const { state } = useBook()
-  const groups = useMemo(() => reportSources(state), [state])
+  const groups = useMemo(() => reportSources(state, months), [state, months])
   const [selected, select] = useState(initial)
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {

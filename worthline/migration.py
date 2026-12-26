@@ -451,9 +451,10 @@ def parse_file(filename, blob, options=None, purposes=None, custodies=None, owne
             )
 
             def values():
+                numbers = sheets.exact_numbers(ws, archive)
                 for row in ws.iter_rows(max_col=ws.max_column or 32):
                     check(not any(c.data_type == "f" for c in row), "标准导入不接受公式，请先粘贴为数值")
-                    yield [c.value for c in row]
+                    yield [sheets.cell_value(c, numbers) for c in row]
 
             return (
                 current_sheet.parse(values())
@@ -482,11 +483,9 @@ def match_account(existing, row):
 
 def preview(book, filename, blob):
     digest = hashlib.sha256(blob).hexdigest()
-    duplicate = next(
-        (r for r in book.all("import") if r["digest"] == digest and not r.get("undone")), None
-    )
+    duplicate = book.active_import(digest)
     if duplicate:
-        return {"duplicate": duplicate["id"], "on": duplicate["on"]}
+        return duplicate
     catalogs = option_catalogs(book)
     options = catalogs["category"]
     info = books.scope_info(book)
@@ -526,7 +525,7 @@ def commit(book, doc, data):
     on = day(data["on"])
     check(doc["rev"] == book.rev, "预览后账本已改变，请重新预览", 409)
     check(
-        not any(x["digest"] == doc["digest"] and not x.get("undone") for x in book.all("import")),
+        not book.active_import(doc["digest"]),
         "已导入",
         409,
     )

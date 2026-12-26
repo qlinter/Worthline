@@ -8,13 +8,13 @@ from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
-from worthline import checklist, evidence, ledger, reports
+from worthline import checklist, crypto_ledger, evidence, ledger, reports
 from worthline.store import Vault
 
 PASSWORD = "synthetic-legacy-password"
 
 
-def legacy_blob(password=PASSWORD, *, with_backup=False):
+def legacy_blob(password=PASSWORD, *, with_backup=False, with_trades=False):
     vault = Vault.create(None)
     try:
         with vault.change("合成旧版测试") as book:
@@ -32,6 +32,16 @@ def legacy_blob(password=PASSWORD, *, with_backup=False):
             )
             reports.freeze(book, dict(scope="main", on="2025-01-31", items={pos["id"]: {"mode": "keep"}}))
             checklist.save(book, dict(on="2025-02-01", items={pos["id"]: "1234.56"}), draft=True)
+            if with_trades:
+                for order, sell, sold, buy, bought in [
+                    (10, "USD", 100, "BTC", 1),
+                    (18, "BTC", 1, "USD", 150),
+                ]:
+                    row = crypto_ledger.normalize(
+                        dict(on="2024-01-02", sell=sell, sold=sold, buy=buy, bought=bought), "main"
+                    )
+                    row.update(order=order, clock=f"{order}:00:00.000000")
+                    crypto_ledger.record(book, row, crypto_ledger.DailyPrices(book))
         if with_backup:
             vault.ledger.put(
                 "independent_backup",
@@ -56,4 +66,4 @@ if __name__ == "__main__":
         raise SystemExit("Use a new directory under tmp")
     home.mkdir(parents=True, exist_ok=False)
     with (home / "worthline.wlv").open("xb") as stream:
-        stream.write(legacy_blob())
+        stream.write(legacy_blob(with_trades=True))

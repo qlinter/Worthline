@@ -14,7 +14,7 @@ import {
   useWindowGuard,
 } from './shared'
 import { memberOptions } from './accountFields'
-import { tradeDollars, type JournalRow } from './crypto'
+import { tradeDollars, tradeLabel, type JournalRow, type Trade } from './crypto'
 
 import type { Section } from './specials'
 import { CryptoMapping, type Layout } from './CryptoMapping'
@@ -35,9 +35,96 @@ type Preview = {
   rev: number
   owner: string
   rows: Row[]
+  legacyDays: string[]
 }
 type Choice = { include: boolean; sell: string; sold: string; bought: string }
 const pageSize = 10
+
+type DayOrder = {
+  on: string
+  rows: (Pick<Trade, 'kind' | 'clock' | 'sell' | 'sold' | 'buy' | 'bought'> & { incoming: boolean })[]
+  byTime: number[] | null
+}
+
+function OrderReview({
+  days,
+  decisions,
+  decide,
+}: {
+  days: DayOrder[]
+  decisions: Record<string, string>
+  decide: (next: Record<string, string>) => void
+}) {
+  const [on, pick] = useState(() => (days.find((d) => d.byTime) || days[0]).on)
+  const day = days.find((d) => d.on === on)!
+  const mode = decisions[on] || ''
+  const sequence = mode === 'time' && day.byTime ? day.byTime.map((i) => day.rows[i]) : day.rows
+  const { items, offset, controls, setPage } = usePagination(sequence, pageSize)
+  const unresolved = days.filter((d) => d.byTime && !decisions[d.on])
+  return (
+    <section className="stack compact" aria-label="入账顺序">
+      <div className="row wrap spaced">
+        <b>入账顺序{days.length === 1 ? ' · ' + on : ''}</b>
+        {days.length > 1 && !!unresolved.length && (
+          <button
+            className="link"
+            type="button"
+            onClick={() => {
+              pick(unresolved[0].on)
+              setPage(0)
+            }}
+          >
+            还有 {unresolved.length} 天待选择
+          </button>
+        )}
+      </div>
+      {(days.length > 1 || day.byTime) && (
+        <div className="formGrid">
+          {days.length > 1 && (
+            <Field label="交易日期">
+              <Select
+                name="核对交易日期"
+                value={on}
+                values={Object.fromEntries(
+                  days.map((d) => [d.on, d.on + (d.byTime && !decisions[d.on] ? ' · 待选择' : '')]),
+                )}
+                onChange={(v) => {
+                  pick(v)
+                  setPage(0)
+                }}
+              />
+            </Field>
+          )}
+          {day.byTime && (
+            <Field label="同日成交顺序">
+              <Select
+                name="同日成交顺序"
+                value={mode}
+                values={{ '': '请选择 · 当前展示原顺序', time: '按成交时间重排', keep: '保留旧版顺序' }}
+                onChange={(v) => {
+                  decide({ ...decisions, [on]: v })
+                  setPage(0)
+                }}
+              />
+            </Field>
+          )}
+        </div>
+      )}
+      {day.byTime && <Note warn>旧版顺序与成交时间不同，可能影响成本和已实现盈亏。仅重排有时间的成交。</Note>}
+      <div className="cryptoPreview">
+        {items.map((row, i) => (
+          <div className="executionRow" key={i}>
+            <small>{offset + i + 1}</small>
+            <span>{row.clock?.replace(/\.0+$/, '') || '无时间'}</span>
+            <b>{tradeLabel(row)}</b>
+            <small>{row.incoming ? '本次导入' : '已有记录'}</small>
+          </div>
+        ))}
+      </div>
+      {controls}
+    </section>
+  )
+}
 
 // Show the exact remainder without converting a token amount to a JS float.
 function remainder(total: string, part: string) {
@@ -107,6 +194,8 @@ export function CryptoImport({
   const [owner, pick] = useState(Object.keys(owners)[0])
   const [preview, show] = useState<Preview>()
   const [mapping, configure] = useState<Layout[]>()
+  const [order, reviewOrder] = useState<DayOrder[]>()
+  const [decisions, decide] = useState<Record<string, string>>({})
   const [choices, change] = useState<Record<string, Choice>>({})
   const [filter, select] = useState('')
   const task = useTask()
@@ -115,6 +204,8 @@ export function CryptoImport({
   const [reviewKeys, review] = useState(new Set<string>())
   const rows = preview?.rows || []
   const selected = rows.filter((r) => choices[r.key].include)
+  const checkOrder = !order && selected.some((r) => r.clock && preview?.legacyDays.includes(r.on))
+  const missingOrder = order?.some((day) => day.byTime && !decisions[day.on])
   const count = selected.length + selected.filter((r) => choices[r.key].sell === 'split').length
   const pending = rows.filter((r) => incomplete(r, choices[r.key]))
   const invalid = rows.filter((r) => r.error).length
@@ -136,6 +227,8 @@ export function CryptoImport({
     if (next === 'pending') review(new Set(pending.map((r) => r.key)))
   }
   function reset() {
+    reviewOrder(undefined)
+    decide({})
     show(undefined)
     configure(undefined)
     change({})
@@ -166,7 +259,7 @@ export function CryptoImport({
     )
     show(doc)
   }
-  const submit = task.submit(async () => {
+  async function apply(viewOrder = false) {
     if (!preview || stale) return
     if (mapping) {
       present(
@@ -182,7 +275,7 @@ export function CryptoImport({
       )
       return
     }
-    if (!count || pending.length || preview.pending) return
+    if (!count || pending.length || preview.pending || missingOrder) return
     const accepted = Object.fromEntries(
       selected.map((r) => {
         const { sell, sold, bought } = choices[r.key]
@@ -190,12 +283,19 @@ export function CryptoImport({
       }),
     )
     try {
-      const result = await mutate('crypto_import', {
+      const data = {
         section: section.id,
         id: preview.id,
         rev: preview.rev,
         choices: accepted,
-      })
+      }
+      if (viewOrder || checkOrder) {
+        const days = await api<DayOrder[]>('crypto/order', data)
+        reviewOrder(days)
+        decide({})
+        return
+      }
+      const result = await mutate('crypto_import', { ...data, orders: decisions })
       if (!result.warning) msg('已将 ' + result.count + ' 笔交易导入「' + section.name + '」')
       done()
     } catch (error) {
@@ -214,12 +314,17 @@ export function CryptoImport({
       }
       throw error
     }
-  })
+  }
   return (
-    <Dialog title="导入 Crypto 交易" desc={section.name} large close={close}>
+    <Dialog
+      title="导入 Crypto 交易"
+      desc={order ? section.name + ' · ' + owners[owner] : section.name}
+      large
+      close={close}
+    >
       <form
         className="stack compact cryptoImport"
-        onSubmit={submit}
+        onSubmit={task.submit(() => apply())}
         onKeyDown={(e) => {
           if (
             e.key === 'Enter' &&
@@ -229,7 +334,7 @@ export function CryptoImport({
             e.preventDefault()
         }}
       >
-        <div className="cryptoFile">
+        <div className="cryptoFile" hidden={!!order}>
           <Field label="导入账本">
             <Select
               name="导入账本"
@@ -265,13 +370,15 @@ export function CryptoImport({
               <p>买卖明细　日期、卖出币种、卖出数量、买入币种、买入数量</p>
               <p>交易所成交　时间、交易对、方向、成交数量、成交价或成交额</p>
               <small>
-                首行填写列名，可另加路径、备注和手续费等。可多表导入，合计最多 2,000 行、5
+                日期和时间可合列或分列，可另加路径、备注和手续费。可多表导入，合计最多 2,000 行、5
                 MB。疑似重复会跳过，确认前不会写入账本。
               </small>
             </div>
           </div>
         ) : mapping ? (
           <CryptoMapping layouts={mapping} change={configure} initial={preview.pending} />
+        ) : order ? (
+          <OrderReview days={order} decisions={decisions} decide={decide} />
         ) : (
           <>
             <div className="cryptoImportBar">
@@ -296,6 +403,16 @@ export function CryptoImport({
                 <Columns3 size={15} />
                 调整列对应
               </button>
+              {!checkOrder && (
+                <button
+                  type="button"
+                  className="link"
+                  disabled={!count || !!pending.length || stale || task.pending}
+                  onClick={() => void task.run(() => apply(true))}
+                >
+                  查看入账顺序
+                </button>
+              )}
               <Select
                 name="筛选预览行"
                 value={filter}
@@ -308,7 +425,14 @@ export function CryptoImport({
                 onChange={setFilter}
               />
             </div>
-            <div className="cryptoPreview">
+            {preview.mapping
+              .filter((m) => m.include && m.unusedTimes.length > 0)
+              .map((m) => (
+                <Note key={m.sheet} warn>
+                  「{m.sheet}」的 {m.unusedTimes.join('、')} 列未用于成交时间。需要时请调整列对应。
+                </Note>
+              ))}
+            <div className="cryptoPreview" inert={task.pending}>
               <div className="cryptoPreviewRow cryptoPreviewHead" aria-hidden>
                 <span />
                 <span>日期 · 原表</span>
@@ -412,25 +536,30 @@ export function CryptoImport({
               ? '处理中…'
               : mapping
                 ? '应用列设置'
-                : preview
-                  ? '确认导入 ' + count + ' 笔'
-                  : '确认导入'
+                : checkOrder
+                  ? '核对同日顺序'
+                  : preview
+                    ? '确认导入 ' + count + ' 笔'
+                    : '确认导入'
           }
           disabled={
             !preview ||
+            !!missingOrder ||
             (mapping ? !mapping.some((t) => t.include) : !count || !!pending.length) ||
             stale ||
             task.pending
           }
           cancel={close}
         >
-          {mapping && !preview?.pending && (
+          {(mapping || order) && !preview?.pending && (
             <button
               type="button"
               className="link"
               disabled={task.pending}
               onClick={() => {
                 configure(undefined)
+                reviewOrder(undefined)
+                decide({})
                 task.fail('')
               }}
             >

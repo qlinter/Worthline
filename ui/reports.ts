@@ -15,10 +15,10 @@ export function currentReports(state: State) {
   return state.reports.filter((r) => r.scope === state.current.scope && r.current)
 }
 
-export function recentMonths(state: State) {
+export function recentMonths(state: State, limit = 12) {
   return currentReports(state)
     .filter((r) => r.kind === 'month')
-    .slice(0, 12)
+    .slice(0, limit)
 }
 
 export function reportLabel(r: Report) {

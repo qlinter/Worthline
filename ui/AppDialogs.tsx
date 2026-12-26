@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { errorText } from './api'
+import { desktop } from './desktop'
 import { Dialog, useBook } from './shared'
 import type { Auth, Modal } from './types'
 import { BookManager } from './BookManager'
@@ -81,7 +82,9 @@ export function AppDialogs({ modal, launcher, exit, auth }: Props): ReactElement
             {state.demo
               ? '退出后清空演示内容，正式账本不受影响。'
               : launcher
-                ? '关闭最后一个账本页面会自动退出。'
+                ? desktop
+                  ? '锁定后可重新登录。关闭窗口将退出程序。'
+                  : '关闭最后一个账本页面会自动退出。'
                 : '再次进入需要用户名和密码。'}
           </p>
           <div className="actions">

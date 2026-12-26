@@ -6,6 +6,7 @@ import { FolderBrowser, StoragePanel } from './StoragePanel'
 import { useBook, Note, Tag, Actions, Dialog, Field, LoginName, Select, time, useTask } from './shared'
 import { reportBookName } from './reports'
 import { api, download } from './api'
+import { desktop } from './desktop'
 import type { Auth, Report } from './types'
 import { AccountTemplate } from './ImportSheet'
 import { EvidenceArchive } from './Evidence'
@@ -117,11 +118,11 @@ export function Backup() {
             } else if (local) {
               await api('backup', { password: passwordForCopy, exportFolder: destination.trim() })
             } else {
-              await download('backup', { password: passwordForCopy })
+              if (!(await download('backup', { password: passwordForCopy }))) return
             }
             open(null)
             msg(
-              mode === 'download'
+              mode === 'download' && !desktop
                 ? '请确认下载完成，再验证下载的文件'
                 : '备份已保存，可在「验证或恢复备份」检查文件',
             )
@@ -131,7 +132,11 @@ export function Backup() {
           <Field label="保存位置">
             <Select
               disabled={task.pending}
-              values={{ folder: '备份文件夹（默认）', local: '另选文件夹（仅本次）', download: '浏览器下载' }}
+              values={{
+                folder: '备份文件夹（默认）',
+                local: '另选文件夹（仅本次）',
+                download: desktop ? '另存为…' : '浏览器下载',
+              }}
               value={mode}
               onChange={selectMode}
             />
@@ -203,7 +208,7 @@ export function Backup() {
           )}
           {task.alert}
           <Actions
-            label={mode === 'download' ? '下载 .wlb' : '保存 .wlb'}
+            label={mode === 'download' && !desktop ? '下载 .wlb' : '保存 .wlb'}
             disabled={task.pending || (local && !destination.trim())}
             cancel={() => {
               if (!task.pending) open(null)

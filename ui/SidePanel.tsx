@@ -21,11 +21,10 @@ type Props = {
   active: Page
   navigate: (target: Page) => void
   close: () => void
-  build?: string
   launcher?: boolean
 }
 
-export function SidePanel({ page, active, navigate, close, build, launcher }: Props) {
+export function SidePanel({ page, active, navigate, close, launcher }: Props) {
   const { state, scope, setScope, open, busy, lockUser } = useBook()
   const { scopes } = state
   const [expanded, setExpanded] = useState(active === 'data')
@@ -130,7 +129,7 @@ export function SidePanel({ page, active, navigate, close, build, launcher }: Pr
       </div>
       <small className="sideVersion">
         <ShieldCheck size={12} />
-        {state.demo ? '退出即清空' : '本地加密'} · {build ? '构建 ' + build : 'v' + state.version}
+        {state.demo ? '退出即清空' : '本地加密'}
       </small>
     </>
   )

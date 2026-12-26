@@ -7,6 +7,7 @@ from decimal import Decimal as D
 import httpx
 import pytest
 
+from worthline import commands
 from worthline import ledger as L
 from worthline import markets as M
 from worthline import pricing as P
@@ -233,6 +234,33 @@ def test_t12_historical_cutoff_and_trace(book, monkeypatch):
     P.set_override(book, dict(on="2025-01-31", symbol="USD", price=7, reason="合成"))
     R.record_estimate(book, "2025-01-31")
     assert book.all("estimate")[0]["net"] == "52500.00"
+
+
+@pytest.mark.parametrize("other", [False, True])
+def test_removed_quote_preserves_only_former_estimate_days(book, other):
+    on, later = "2024-01-31", "2024-02-01"
+    pos = L.position(book, dict(name="美元", unit="USD", category="活期", value="100", on=on))
+    if other:
+        L.position(book, dict(name="人民币", unit="CNY", category="活期", book="edu", value=50, on=on))
+    price = dict(on=on, until=later, symbol="USD", price="7", reason="模拟")
+    commands.set_price(book, price)
+    frozen = R.freeze(book, dict(scope="main", on=on, kind="month", items={pos["id"]: {"mode": "keep"}}))
+    R.record_estimate(book, on)
+    commands.set_price(book, {**price, "price": "7.5"})
+    assert book.require("estimate", "main:" + on)["net"] == "750.00"
+    commands.set_price(book, {**price, "remove": True})
+    assert not book.get("estimate", "main:" + on)
+    assert bool(book.get("estimate_gap", on)) is not other
+    R.refresh_estimates(book, on)
+    R.record_estimate(book, later)
+    assert not book.get("estimate_gap", later)
+    commands.set_price(book, {**price, "price": "8"})
+    assert book.require("estimate", "main:" + on)["net"] == "800.00"
+    assert book.require("estimate", "family:" + on)["net"] == ("850.00" if other else "800.00")
+    assert not book.all("estimate_gap")
+    assert book.require("snapshot", frozen["id"]) == frozen
+    if not other:
+        assert not book.get("estimate", "main:" + later)
 
 
 def test_revaluation_reuses_raw_inputs_but_selects_each_days_balance_and_price(book, monkeypatch):

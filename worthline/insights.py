@@ -275,10 +275,18 @@ def institution(p):
 def distribution(view):
     groups = defaultdict(dict)
 
-    def add(dim, key, p, amount, unit=""):
+    def add(dim, name, p, amount, unit="", *, purpose=None):
+        key = purpose if purpose is not None else name
         bucket = groups[dim].setdefault(
-            key, dict(name=key, amount=ZERO, unit=unit, quantity=ZERO, ids=[], missing=0)
+            key, dict(name=name, amount=ZERO, unit=unit, quantity=ZERO, ids=[], missing=0)
         )
+        if purpose is not None:
+            # Display the change in the rounded subtotal, so fractional cents
+            # never make the expanded lines disagree with the group total.
+            before = bucket["amount"]
+            part = None if amount is None else money(D(money(before + amount)) - D(money(before)))
+            bucket.setdefault("parts", {})[p["id"]] = part
+            bucket["key"] = purpose
         bucket["ids"].append(p["id"])
         if unit:
             bucket["quantity"] += D(p["value"])
@@ -300,14 +308,17 @@ def distribution(view):
         share = education_share(p, view["scope"])
         if share:
             destination = view.get("bookNames", {}).get("edu", "教育基金")
-            education = p.get("useLabel", destination) if p["use"] == "教育基金" else destination
-            add("资金限制", education, p, None if amount is None else amount * share)
+            education = p["use"] == "教育基金"
+            name = p.get("useLabel", destination) if education else destination
+            key = ledger.option_key(p, "use") if education else "教育基金"
+            add("资金限制", name, p, None if amount is None else amount * share, purpose=key)
         if share < ONE:
             add(
                 "资金限制",
                 p.get("useLabel", p["use"]),
                 p,
                 None if amount is None else amount * (ONE - share),
+                purpose=ledger.option_key(p, "use"),
             )
         if p["category"] == "crypto":
             unit = p["unit"]
@@ -320,7 +331,7 @@ def distribution(view):
         total = sum((b["amount"] for b in rows), ZERO)
         result[dim] = [
             dict(
-                **{k: r[k] for k in ("name", "ids", "unit", "missing")},
+                **{k: r[k] for k in ("name", "ids", "unit", "missing", "key", "parts") if k in r},
                 amount=money(r["amount"]),
                 quantity=dec(r["quantity"]),
                 percent=dec(r["amount"] * 100 / total) if total else "0",

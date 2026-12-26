@@ -1,11 +1,12 @@
 """Explicit user actions only. No ledger data in model discovery or connection tests."""
 
 import re
+from hashlib import sha256
 
 import httpx
 
 from . import ai_analysis, ai_provider, ai_reports, ai_settings
-from .common import check, dump, today
+from .common import check, dump, today, uid
 
 INSTRUCTIONS = (
     "你是 Worthline 的只读账本分析助手，只使用给出的汇总数据，用简体中文写一份综合分析。"
@@ -31,40 +32,12 @@ class AnalysisSession:
     def __init__(self):
         self.running = False
         self.recent = {}
+        self.pending = None
         self.revision = 0
 
-    def begin(self, vault, data, operation, *, offline, market):
-        check(vault.root, "演示账本无法调用 AI 服务，请登录正式用户", 409)
-        check(not self.running, "上一条 AI 请求仍在进行，请稍后再试", 409)
-        if operation == "analyze":
-            check(
-                set(data) == {"requestId", "provider", "mode", "scope", "rev", "market", "on", "version"},
-                "请从 AI 分析页面生成分析",
-            )
-            request_id = data["requestId"]
-            check(
-                isinstance(request_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{16,64}", request_id),
-                "请求编号无效",
-            )
-            check(request_id not in self.recent, "这次分析已发送，请勿重复提交", 409)
-            check(
-                vault.ledger.rev == data["rev"] and today() == data["on"],
-                "账本有更新，请刷新后再生成分析",
-                409,
-            )
-            check(market == data["market"], "行情已变化，请刷新后再生成分析", 409)
-            settings = ai_settings.read(vault)
-            check(
-                settings["version"] == data["version"] and settings["active"] == data["provider"],
-                "AI 设置已更新，请核对后重新生成分析",
-                409,
-            )
-        else:
-            check(operation in ("models", "test"), "未知 AI 操作")
-            settings = ai_settings.draft(vault, data, require_model=operation == "test")
-
-        provider = settings["active"]
-        item = settings["providers"][provider]
+    @staticmethod
+    def _service(settings, offline):
+        item = settings["providers"][settings["active"]]
         check(ai_settings.can_connect(item), "请填写 API 密钥。本机服务可留空。")
         if offline:
             check(
@@ -72,20 +45,87 @@ class AnalysisSession:
                 "当前为离线模式，仅可连接本机回环地址",
                 409,
             )
+        return item
 
+    def _analysis(self, vault, request, offline, market):
+        check(vault.root, "演示账本无法调用 AI 服务，请登录正式用户", 409)
+        check(not self.running, "上一条 AI 请求仍在进行，请稍后再试", 409)
+        check(
+            set(request)
+            == {"requestId", "provider", "mode", "scope", "rev", "market", "on", "version", "months"},
+            "请先预览本次分析",
+        )
+        request_id = request["requestId"]
+        check(
+            isinstance(request_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{16,64}", request_id),
+            "请求编号无效",
+        )
+        check(request_id not in self.recent, "这次分析已发送，请勿重复提交", 409)
+        check(
+            vault.ledger.rev == request["rev"] and today() == request["on"],
+            "账本有更新，请重新预览",
+            409,
+        )
+        check(market == request["market"], "行情已变化，请重新预览", 409)
+        settings = ai_settings.read(vault)
+        check(
+            settings["version"] == request["version"] and settings["active"] == request["provider"],
+            "AI 设置已更新，请重新预览",
+            409,
+        )
+        item = self._service(settings, offline)
+        check(ai_settings.ready(item), "请先在 AI 设置中填写模型 ID")
+        summary = ai_analysis.summarize(
+            vault.ledger, request["scope"], request["mode"], months=request["months"]
+        )
+        check(summary["当前估值日期"] == request["on"], "日期已变化，请重新预览", 409)
+        return item, summary
+
+    def preview(self, vault, data, *, offline, market):
+        _, summary = self._analysis(vault, data, offline, market)
+        token = uid()
+        # Only metadata and a fingerprint live in this login, not the summary or key.
+        self.pending = (token, data.copy(), sha256(dump(summary).encode()).digest())
+        return dict(previewId=token, summary=summary, instructions=INSTRUCTIONS)
+
+    def discard(self, token):
+        check(isinstance(token, str) and token, "缺少预览编号")
+        if self.pending and self.pending[0] == token:
+            self.pending = None
+
+    def begin(self, vault, data, operation, *, offline, market):
         body = header = None
-        if operation == "test":
-            body = ai_provider.body_for(
-                provider, item, "只回答连接测试，不生成其他信息。", "请只回复「连接正常」。", test=True
+        if operation == "analyze":
+            request = {k: v for k, v in data.items() if k not in ("previewId", "confirm")}
+            item, summary = self._analysis(vault, request, offline, market)
+            check(data.get("confirm") is True, "请确认发送本次预览")
+            prompt = dump(summary)
+            check(
+                self.pending == (data.get("previewId"), request, sha256(prompt.encode()).digest()),
+                "预览已失效或内容发生变化，请重新预览",
+                409,
             )
-        elif operation == "analyze":
-            check(ai_settings.ready(item), "请先在 AI 设置中填写模型 ID")
-            summary = ai_analysis.summarize(vault.ledger, data["scope"], data["mode"])
-            check(summary["当前估值日期"] == data["on"], "日期已变化，请刷新后再生成分析", 409)
-            body = ai_provider.body_for(provider, item, INSTRUCTIONS, dump(summary))
-            header = ai_reports.metadata(vault.ledger, data, item["model"])
-            self.recent[request_id] = None
+            body = ai_provider.body_for(data["provider"], item, INSTRUCTIONS, prompt)
+            header = ai_reports.metadata(
+                vault.ledger, request, item["model"], months=len(summary["已确认月报"])
+            )
+            self.pending = None
+            self.recent[data["requestId"]] = None
             if len(self.recent) > 128:
                 self.recent.pop(next(iter(self.recent)))
+        else:
+            check(vault.root, "演示账本无法调用 AI 服务，请登录正式用户", 409)
+            check(not self.running, "上一条 AI 请求仍在进行，请稍后再试", 409)
+            check(operation in ("models", "test"), "未知 AI 操作")
+            settings = ai_settings.draft(vault, data, require_model=operation == "test")
+            item = self._service(settings, offline)
+            if operation == "test":
+                body = ai_provider.body_for(
+                    settings["active"],
+                    item,
+                    "只回答连接测试，不生成其他信息。",
+                    "请只回复「连接正常」。",
+                    test=True,
+                )
         self.running = True
         return item, body, header

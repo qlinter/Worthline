@@ -6,6 +6,7 @@ export type Layout = {
   sheet: string
   headers: string[]
   sample: string[]
+  unusedTimes: string[]
   count: number
   columns: Record<string, number>
   mode: 'legs' | 'pair'
@@ -141,7 +142,7 @@ export function CryptoMapping({
               : '按实际支付和收到的两个币种填写，两边的数量均使用正数。'}{' '}
             日期按年、月、日排列。
           </small>
-          {fields({ on: '日期或时间', ...(row.mode === 'pair' ? pair : legs) })}
+          {fields({ on: '日期或时间', clock: '单独时间', ...(row.mode === 'pair' ? pair : legs) })}
           <details>
             <summary>选填列 · 手续费、路径、备注与折算</summary>
             {fields(extra)}

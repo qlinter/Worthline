@@ -15,6 +15,7 @@ import tempfile
 import time
 import unicodedata
 from contextlib import contextmanager
+from copy import deepcopy
 from datetime import timedelta
 from pathlib import Path
 
@@ -30,6 +31,7 @@ LEGACY_MAGIC = b"WORTHLINE\x01"
 MAGIC = b"WORTHLINE\x02"
 MAX_SIZE = 96 * 1024 * 1024
 SCHEMA = 1
+IMPORT_FIELDS = ("id", "filename", "format", "count", "verified", "at", "on", "undone", "comparison")
 
 # The existing daily file tracks the last saved state of the day. Fixed periods
 # are separate snapshots and never overwrite that file on a change of schedule.
@@ -164,10 +166,42 @@ class Ledger:
     def __init__(self, db: sqlite3.Connection):
         self.db = db
         self._snapshot_headers = {}
+        self._imports = None
 
     def close(self):
         self._snapshot_headers.clear()
+        self._imports = None
         self.db.close()
+
+    def recent_audit(self):
+        rows = self.db.execute("SELECT body FROM records WHERE kind='audit' ORDER BY rowid DESC LIMIT 30")
+        return [decode_record("audit", body) for (body,) in rows]
+
+    def _import_index(self):
+        """Keep only committed summaries for this unlock. Full batches load on demand."""
+        if self._imports is not None:
+            return self._imports
+        fields = (*IMPORT_FIELDS, "digest")
+        paths = ",".join(f"'$.{field}'" for field in fields)
+        rows = self.db.execute(
+            f"SELECT json_extract(body,{paths}) FROM records WHERE kind='import' ORDER BY rowid"
+        )
+        index = [dict(zip(fields, json.loads(data), strict=True)) for (data,) in rows]
+        if not self.db.in_transaction:
+            self._imports = index
+        return index
+
+    def import_headers(self):
+        return [
+            {field: deepcopy(row[field]) for field in IMPORT_FIELDS}
+            for row in reversed(self._import_index())
+        ]
+
+    def active_import(self, digest):
+        for row in self._import_index():
+            if row["digest"] == digest and not row["undone"]:
+                return {"duplicate": row["id"], "on": row["on"]}
+        return None
 
     def snapshot_headers(self):
         """Read the immutable report index in insertion order, scoped to this unlock."""
@@ -222,6 +256,8 @@ class Ledger:
         return [decode_record(kind, row[0]) for row in rows]
 
     def put(self, kind, data, *, key=None):
+        if kind == "import":
+            self._imports = None
         k = key or data.get("id") or uid()
         row = {**data, "id": k}
         if kind in {"snapshot", "audit"}:
@@ -235,6 +271,8 @@ class Ledger:
         return row
 
     def remove(self, kind, key):
+        if kind == "import":
+            self._imports = None
         check(kind not in {"snapshot", "audit"}, "不能删除已确认的版本或操作历史")
         # Deserializing a vault or rolling back a write resets connection pragmas.
         # Clear discarded content before serializing the next encrypted image.

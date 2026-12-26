@@ -184,7 +184,7 @@ export function matchesSource(s: Source, term: string) {
   return s.label === term || !!s.aliases?.includes(term)
 }
 
-export function reportSources(state: State): Source[] {
+export function reportSources(state: State, months?: number): Source[] {
   const sources = accountSources(state)
   const { current: view, analysis } = state
   const index = new Map(view.lines.map((p) => [p.id, p]))
@@ -267,7 +267,7 @@ export function reportSources(state: State): Source[] {
       )
     }
   }
-  const reports = recentMonths(state).map((item) => ({
+  const reports = recentMonths(state, months).map((item) => ({
     item,
     note: [item.review ? '待复核' : '', item.delayedQuotes ? '使用延迟报价' : ''].filter(Boolean).join(' · '),
   }))

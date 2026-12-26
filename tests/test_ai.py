@@ -10,12 +10,15 @@ from ai_helpers import (
     ADDRESS,
     ARCHIVE,
     CREDENTIAL,
+    DISCARD,
     MODELS,
+    PREVIEW,
     PROBE,
     PW,
     SEND,
     SETTINGS,
     USER,
+    analysis_options,
     analysis_request,
     config,
     form,
@@ -160,7 +163,11 @@ def test_latest_twelve_confirmed_months_only_without_notes_or_duplicate_versions
             saved = reports.record_snapshot(b, view, key, "month", [], [], "月报-私密", "")
             if n == 14:
                 reports.record_snapshot(b, view, key, "month", [saved], [], "说明-私密", "修订原因-私密")
-    result = ai_analysis.summarize(v.ledger, "main", "ratio")
+    default = ai_analysis.summarize(v.ledger, "main", "ratio")
+    assert len(default["已确认月报"]) == 6
+    omitted = ai_analysis.summarize(v.ledger, "main", "ratio", months=0)
+    assert not omitted["已确认月报"] and "当前较最近月报变化" not in omitted
+    result = ai_analysis.summarize(v.ledger, "main", "ratio", months=12)
     assert "私密" not in str(result) and "12345" not in str(result)
     records = result["已确认月报"]
     assert (
@@ -170,7 +177,7 @@ def test_latest_twelve_confirmed_months_only_without_notes_or_duplicate_versions
     assert result["当前较最近月报变化"]["净资产"] == "0.00"
 
 
-def test_one_click_generates_all_sections_and_rejects_duplicate_or_custom_payload(http, monkeypatch):
+def test_only_confirmed_preview_can_generate_once_and_cannot_be_replaced(http, monkeypatch):
     calls = []
 
     async def complete(item, body):
@@ -182,9 +189,26 @@ def test_one_click_generates_all_sections_and_rejects_duplicate_or_custom_payloa
     with state.vault.change() as b:
         position(b)
     config(http)
-    packet = analysis_request(http)
+    params = analysis_options(http)
+    assert http.post(SEND, json=params).status_code == 422
+    assert http.post(SEND, json=dict(params, confirm=True, previewId="stale")).status_code == 409
+    canceled = analysis_request(http)
+    assert http.post(DISCARD, json={"previewId": canceled["previewId"]}).is_success
+    assert http.post(SEND, json=canceled).status_code == 409
+    older = analysis_request(http)
+    preview = http.post(PREVIEW, json=params).json()
+    assert "私密" not in str(preview)
+    packet = dict(params, confirm=True, previewId=preview["previewId"])
+    assert http.post(SEND, json=older).status_code == 409
+    assert http.post(DISCARD, json={"previewId": older["previewId"]}).is_success
+    for changed in (dict(months=12), dict(months=0), dict(mode="amount"), dict(scope="family")):
+        assert http.post(SEND, json=packet | changed).status_code == 409
     for wrong in (
         {"topic": "test"},
+        {"confirm": False},
+        {"confirm": 1},
+        {"months": 7},
+        {"months": True},
         {"url": ADDRESS + "/other"},
         {"body": "外来输入"},
         {"question": "未授权内容"},
@@ -192,13 +216,15 @@ def test_one_click_generates_all_sections_and_rejects_duplicate_or_custom_payloa
         {"requestId": ""},
     ):
         assert http.post(SEND, json=packet | wrong).status_code == 422
-    assert http.post("/api/ai/preview", json={}).status_code == 404
-    assert http.post("/api/ai/discard", json={}).status_code == 404
+    assert http.post(PREVIEW, json={}).status_code == 422
+    assert http.post(DISCARD, json={}).status_code == 422
     assert not calls
     assert http.post(SEND, json=packet).json() == {"text": "模拟答复"}
     assert http.post(SEND, json=packet).status_code == 409
     assert len(calls) == 1 and state.vault.ledger.rev == 1
     instruction, prompt = calls[0]["messages"]
+    assert instruction["content"] == preview["instructions"]
+    assert json.loads(prompt["content"]) == preview["summary"]
     assert all(x in instruction["content"] for x in ("资产体检", "现金安排", "月报复盘"))
     assert json.loads(prompt["content"]) == ai_analysis.summarize(state.vault.ledger, "main", "ratio")
 
@@ -228,9 +254,11 @@ def test_changed_data_settings_and_pending_requests_never_send(http, monkeypatch
     for path, data in ((SEND, packet), (MODELS, old), (PROBE, old)):
         assert http.post(path, json=data).status_code == 409
     runtime.ai.running = True
-    for path in (SEND, PROBE, MODELS):
+    for path in (SEND, PREVIEW, PROBE, MODELS):
         assert (
-            http.post(path, json=analysis_request(http) if path == SEND else form(http)).status_code
+            http.post(
+                path, json=analysis_options(http) if path in (SEND, PREVIEW) else form(http)
+            ).status_code
             == 409
         )
     runtime.ai.running = False
@@ -243,8 +271,8 @@ def test_demo_and_offline_cannot_send_external_requests(http):
         url, protocol, model = ai_settings.PRESETS[service]
         config(http, provider=service, model=model, protocol=protocol, url=url, key=CREDENTIAL)
         data = form(http, provider=service, model=model, protocol=protocol, url=url)
-        for path in (PROBE, MODELS, SEND):
-            response = http.post(path, json=analysis_request(http) if path == SEND else data)
+        for path in (PROBE, MODELS, PREVIEW, SEND):
+            response = http.post(path, json=analysis_options(http) if path in (SEND, PREVIEW) else data)
             assert (
                 response.status_code == 409
                 and "离线" in response.text
@@ -254,7 +282,7 @@ def test_demo_and_offline_cannot_send_external_requests(http):
     sign_in(http, "demo", PW, "demo")
     assert not http.get(SETTINGS).json()["providers"]["openai"]["keySet"]
     assert http.post(SETTINGS, json={"provider": "openai"}).status_code == 422
-    for path in (SEND, MODELS, PROBE):
+    for path in (SEND, PREVIEW, MODELS, PROBE):
         assert "演示" in http.post(path, json={}).text
 
 
@@ -494,6 +522,21 @@ def test_ratios_are_derived_before_currency_rounding_and_history_uses_same_base(
     assert info["关键比例（%）"]["最大单一账户占资产"] == "100.00"
     assert info["当前估值"]["总资产"] == info["已确认月报"][0]["总资产"] == "100.00"
     assert info["当前较最近月报变化"]["净资产"] == "0.00"
+
+
+def test_forecast_and_ai_summary_use_the_same_per_payment_rounding(book):
+    position(book, "可用", value="7.01")
+    for name in ("外币甲", "外币乙"):
+        position(book, name, "借款", "0.50", unit="USD", due=today())
+    pricing.set_override(book, dict(on=today(), symbol="USD", price="7.01", reason="模拟"))
+    timeline = reports.cash_outlook(ledger.valuation(book, today()), [])["liquidity"]
+    for days, flow in zip((30, 90), timeline, strict=True):
+        amounts = ai_analysis.summarize(book, "main", "amount")[f"未来{days}天"]
+        ratios = ai_analysis.summarize(book, "main", "ratio")[f"未来{days}天"]
+        assert amounts["预计流出"] == "7.02"
+        assert amounts["预计期末现金"] == flow["end"] == "-0.01"
+        assert amounts["预计缺口"] == flow["gap"] == "0.01"
+        assert ratios["首次缺口日期"] == amounts["首次缺口日期"] == flow["first"] == today()
 
 
 def test_combined_asset_cash_and_month_metrics_use_same_scope(book):

@@ -24,6 +24,62 @@ def create(http):
     return sign_in(http, USER, PW)
 
 
+def test_state_reads_only_recent_audits_and_public_batch_summaries(http, monkeypatch):
+    create(http)
+    vault = http.app.state.runtime.vault
+    with vault.change() as book:
+        for n in range(45):
+            book.audit(str(n))
+        for n in range(2):
+            book.put(
+                "import",
+                dict(
+                    filename=f"{n}.csv",
+                    digest=f"digest{n}",
+                    on="2025-01-01",
+                    comparison={"main": {"diff": "1.00"}},
+                    rows=[{"name": "detail only"}],
+                ),
+                key=f"batch{n}",
+            )
+    original = book.all
+
+    def no_full_scan(kind):
+        assert kind not in ("audit", "import")
+        return original(kind)
+
+    monkeypatch.setattr(book, "all", no_full_scan)
+    data = http.get("/api/state").json()
+    assert [a["action"] for a in data["audit"]] == [str(n) for n in range(44, 14, -1)]
+    assert [r["filename"] for r in data["imports"]] == ["1.csv", "0.csv"]
+    assert all("rows" not in r and "digest" not in r for r in data["imports"])
+    assert data["imports"][0]["verified"] is None
+    assert data["imports"][0]["comparison"]["main"] == {"diff": "1.00"}
+    assert http.get("/api/batch/batch1").json()["rows"] == [{"name": "detail only"}]
+
+
+def test_batch_index_ignores_uncommitted_changes_and_refreshes_after_undo(vault):
+    book = vault.ledger
+    assert book.import_headers() == []
+    with vault.change():
+        batch = book.put("import", dict(digest="same", on=today(), comparison={"a": [1]}))
+    book.import_headers()[0]["comparison"]["a"].clear()
+    assert book.import_headers()[0]["comparison"] == {"a": [1]}
+    with book.preview():
+        book.put("import", {**batch, "undone": "test"})
+        assert not book.active_import("same")
+        assert book.import_headers()[0]["undone"] == "test"
+    assert book.active_import("same") == {"duplicate": batch["id"], "on": today()}
+    assert book.import_headers()[0]["undone"] is None
+    with vault.change():
+        book.put("import", {**batch, "undone": "applied"})
+    assert not book.active_import("same")
+    assert book.import_headers()[0]["undone"] == "applied"
+    with vault.change():
+        book.remove("import", batch["id"])
+    assert not book.import_headers()
+
+
 def put(http, on=None):
     data = {
         "rev": 0,

@@ -258,11 +258,15 @@ function Distribution({ digital = false }: { digital?: boolean }) {
         const focus = missingField(dim, r.name)
         const zero = focus ? r.ids.filter((id) => !hasAssetValue(index.get(id)!)).length : 0
         return (
-          <details className="bucket" key={dim + r.name}>
+          <details className="bucket" key={dim + (r.key ?? r.name)}>
             <summary>
               <div className="row spaced wrap">
                 <b>
-                  {r.name} · {r.ids.length - zero}
+                  {r.name}
+                  {r.key === '教育基金' && rows.some((item) => item !== r && item.name === r.name)
+                    ? '（划拨）'
+                    : ''}{' '}
+                  · {r.ids.length - zero}
                   {zero > 0 && <span className="muted"> · 另有 {zero} 项零余额</span>}
                 </b>
                 <span>{r.unit && <UnitAmount value={r.quantity} unit={r.unit} />}</span>
@@ -295,7 +299,7 @@ function Distribution({ digital = false }: { digital?: boolean }) {
                           .join(' · ')}
                       </small>
                     </span>
-                    <b>{cash(p.cny)}</b>
+                    <b>{cash(r.parts ? r.parts[id] : p.cny)}</b>
                   </button>
                   {focus && !p.transit && (
                     <button className="link" onClick={() => open({ type: 'position', id, focus })}>

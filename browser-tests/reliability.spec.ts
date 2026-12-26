@@ -4,6 +4,32 @@ import type { State } from '../ui/types'
 import { expectFits, btn, click, openDemo, openPage, request } from './navigation'
 
 const state = (page: Page) => request<State>(page, 'state')
+
+test('desktop file dialogs only report success after the matching save finishes', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' WorthlineDesktop/1' })
+    const port = Object.assign(new EventTarget(), { postMessage: () => {} })
+    Object.defineProperty(Reflect.get(window, 'chrome'), 'webview', { value: port })
+    const outcomes = ['cancelled', 'failed', 'saved']
+    HTMLAnchorElement.prototype.click = function () {
+      port.dispatchEvent(new MessageEvent('message', { data: 'saved|blob:another' }))
+      port.dispatchEvent(new MessageEvent('message', { data: outcomes.shift() + '|' + this.href }))
+    }
+  })
+  await openDemo(page)
+  await openPage(page, '数据管理')
+  await click(page, '导出当前估值')
+  const dialog = page.getByRole('dialog')
+  await click(page, '脱敏导出')
+  await expect(btn(page, '脱敏导出')).toBeEnabled()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await click(page, '脱敏导出')
+  await expect(dialog.getByRole('alert')).toContainText('文件未保存')
+  await click(page, '脱敏导出')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('文件已保存', { exact: true })).toBeVisible()
+})
+
 async function write(page: Page, cmd: string, data: object) {
   const { rev } = await state(page)
   return request<{ id: string; rev: number }>(page, 'mutate/' + cmd, { rev, ...data })
@@ -13,6 +39,71 @@ async function refresh(page: Page) {
   await page.bringToFront()
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 }
+
+test('login defers the chart engine until there is a chart to render', async ({ page }) => {
+  const charts: string[] = []
+  page.on('request', (req) => {
+    if (/\/assets\/chartCore-.*\.js$/.test(req.url())) charts.push(req.url())
+  })
+  await page.goto('/')
+  await expect(page.locator('.welcome')).toBeVisible()
+  expect(charts).toHaveLength(0)
+  await openDemo(page)
+  await expect(page.locator('.drawing svg').first()).toBeVisible()
+  expect(charts).toHaveLength(1)
+})
+
+test('protect account and plan changes on window close, Escape and cancel, but allow clean exits', async ({
+  page,
+}) => {
+  await openDemo(page)
+  const editor = page.getByRole('dialog')
+  const guarded = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+  await openPage(page, '账户与资产')
+  await click(page, '添加账户')
+  expect(await guarded()).toBe(false)
+  const name = editor.getByLabel('账户名称', { exact: true })
+  await name.click()
+  await name.fill('尚未保存的账户')
+  const closing = page.waitForEvent('dialog', { timeout: 5000 })
+  await page.close({ runBeforeUnload: true })
+  const warning = await closing
+  expect(warning.type()).toBe('beforeunload')
+  await warning.dismiss()
+  await expect(name).toHaveValue('尚未保存的账户')
+  page.once('dialog', (d) => d.dismiss())
+  await page.keyboard.press('Escape')
+  await expect(editor).toBeVisible()
+  await name.clear()
+  expect(await guarded()).toBe(false)
+  await click(page, '关闭')
+  await click(page, '编辑 日常账户')
+  await name.fill('新名称')
+  expect(await guarded()).toBe(true)
+  await click(page, '保存修改')
+  await expect(editor).toHaveCount(0)
+  expect(await guarded()).toBe(false)
+  await openPage(page, '资金安排')
+  await click(page, '添加计划')
+  const amount = editor.getByLabel('金额 CNY')
+  await amount.fill('258')
+  expect(await guarded()).toBe(true)
+  page.once('dialog', (d) => d.dismiss())
+  await click(page, '取消')
+  await expect(amount).toHaveValue('258')
+  page.once('dialog', (d) => d.accept())
+  await click(page, '关闭')
+  await expect(editor).toHaveCount(0)
+  expect(await guarded()).toBe(false)
+  await click(page, '编辑计划 年度保费')
+  await amount.fill('888')
+  expect(await guarded()).toBe(true)
+  await amount.fill('3800')
+  expect(await guarded()).toBe(false)
+  await page.keyboard.press('Escape')
+  await expect(editor).toHaveCount(0)
+})
 
 test('correct and delete individual dated checks with a live balance and stale edit protection', async ({
   page,
@@ -400,6 +491,7 @@ test('edit, reschedule, cancel and restore a plan without posting or duplicating
   await dialog.getByRole('button', { name: '添加计划' }).click()
   await expect(dialog.getByRole('alert')).toContainText('精确到分')
   expect((await state(page)).rev).toBe(before.rev)
+  page.once('dialog', (d) => d.accept())
   await click(page, '取消')
   await click(page, '编辑计划 年度保费')
   await expect(amount).toHaveValue('3800')

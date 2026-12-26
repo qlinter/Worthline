@@ -73,15 +73,28 @@ export type Portfolio = Snapshot & {
   history: (Snapshot & { on: string })[]
 }
 
+export type CryptoSummary = {
+  count: number
+  estimated: number
+  short: number
+  view: Pick<
+    Portfolio,
+    'value' | 'invested' | 'opening' | 'gain' | 'missing' | 'stale' | 'mismatches' | 'pending'
+  >
+  first: Pick<Holding, 'unit' | 'book'> | null
+  holdingCount: number
+}
+
 export type Journal = {
   section: string
+  estimated: number
   rev: number
   rows: Trade[]
   views: { USD: Portfolio }
   excluded: number
 }
 
-export function tradeLabel(row: Trade) {
+export function tradeLabel(row: Pick<Trade, 'kind' | 'sell' | 'sold' | 'buy' | 'bought'>) {
   const quantity = qty(row.bought) + ' ' + row.buy
   if (row.kind === 'opening') return '期初 ' + quantity
   if (row.kind !== 'trade') return tradeKinds[row.kind] + ' ' + quantity

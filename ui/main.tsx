@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { watchLauncher } from './launcher'
+import { desktop } from './desktop'
 import {
   PanelLeftClose,
   PanelLeftOpen,
@@ -58,8 +59,17 @@ function App() {
   const [stopped, setStopped] = useState(false)
   useProfileTheme(state?.storage?.backupTag, !!state?.demo)
   useEffect(() => {
-    if (status?.launcher && !stopped) return watchLauncher()
+    if (!status?.launcher || stopped) return
+    if (desktop) desktop.postMessage('ready')
+    else return watchLauncher()
   }, [status?.launcher, stopped])
+  useLayoutEffect(() => {
+    if (!desktop || !busy) return
+    document.documentElement.dataset.saving = 'true'
+    return () => {
+      delete document.documentElement.dataset.saving
+    }
+  }, [busy])
   const sequence = useRef(0),
     timer = useRef(0),
     touch = useRef(Date.now()),
@@ -71,7 +81,7 @@ function App() {
     timer.current = window.setTimeout(() => setToast(null), err ? 7000 : 3600)
   }, [])
   function leave() {
-    return !document.documentElement.dataset.editing || window.confirm('还有未保存的对账内容，确定离开吗？')
+    return !document.documentElement.dataset.editing || window.confirm('还有未保存的内容，确定离开吗？')
   }
   async function exit() {
     if (busy || !leave()) return
@@ -394,7 +404,6 @@ function App() {
             active={section.page}
             navigate={navigate}
             close={closeDrawer}
-            build={status?.build}
             launcher={status?.launcher}
           />
         </aside>

@@ -1,5 +1,15 @@
 import { cash, qty } from './amounts'
-import { createContext, useContext, useEffect, useRef, useState, ReactNode, FormEvent } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  ReactNode,
+  FormEvent,
+} from 'react'
 import {
   ArrowRight,
   ArrowUp,
@@ -14,20 +24,36 @@ import type { Ctx, Entry, Line, Position, Quote } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
 export const useBook = () => useContext(Context)!
+// An editor can sit above an unfinished worksheet. Closing one must not clear the other.
+const editors = new Set<symbol>()
+function warnBeforeLeaving(e: BeforeUnloadEvent) {
+  e.preventDefault()
+  e.returnValue = ''
+}
 export function useWindowGuard(dirty: boolean) {
-  useEffect(() => {
+  const [id] = useState(() => Symbol())
+  const release = useCallback(() => {
+    if (!editors.delete(id) || editors.size) return
+    window.removeEventListener('beforeunload', warnBeforeLeaving)
+    delete document.documentElement.dataset.editing
+  }, [id])
+  useLayoutEffect(() => {
     if (!dirty) return
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', guard)
+    editors.add(id)
+    window.addEventListener('beforeunload', warnBeforeLeaving)
     document.documentElement.dataset.editing = 'true'
-    return () => {
-      window.removeEventListener('beforeunload', guard)
-      delete document.documentElement.dataset.editing
-    }
-  }, [dirty])
+    return release
+  }, [dirty, id, release])
+  return release
+}
+
+export function useEditGuard(dirty: boolean) {
+  const { busy, open } = useBook()
+  const saved = useWindowGuard(dirty)
+  const dismiss = () => {
+    if (!busy && (!dirty || window.confirm('有未保存的修改，确定放弃吗？'))) open(null)
+  }
+  return { dismiss, saved }
 }
 
 export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']

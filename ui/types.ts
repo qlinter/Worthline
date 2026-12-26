@@ -299,6 +299,8 @@ export type ChangeDetail = {
   delayed: boolean
 }
 type Distribution = {
+  key?: string
+  parts?: Record<string, string | null>
   name: string
   amount: string
   quantity: string

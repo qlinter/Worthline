@@ -289,24 +289,8 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 if v.root
                 else None,
                 "warning": v.warning,
-                "audit": b.all("audit")[-30:][::-1],
-                "imports": [
-                    {
-                        k: r.get(k)
-                        for k in (
-                            "id",
-                            "filename",
-                            "format",
-                            "count",
-                            "verified",
-                            "at",
-                            "on",
-                            "undone",
-                            "comparison",
-                        )
-                    }
-                    for r in b.all("import")
-                ][::-1],
+                "audit": b.recent_audit(),
+                "imports": b.import_headers(),
             }
 
     @app.get("/api/tree-year")
@@ -336,6 +320,17 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         with session(request) as (vault, _):
             ai_reports.delete(vault, data["scope"], report_id)
             runtime.ai.revision += 1
+            return {"ok": True}
+
+    @app.post("/api/ai/preview")
+    def ai_preview(request: Request, data: dict):
+        with session(request) as (vault, _):
+            return runtime.ai.preview(vault, data, offline=runtime.offline, market=runtime.market_rev)
+
+    @app.post("/api/ai/discard")
+    def ai_discard(request: Request, data: dict):
+        with session(request):
+            runtime.ai.discard(data.get("previewId"))
             return {"ok": True}
 
     @app.post("/api/ai/{operation}")
@@ -394,10 +389,10 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             return insights.monthly(b, data)
 
     @app.get("/api/special")
-    def special(request: Request):
+    def special(request: Request, scope: str | None = None):
         with session(request) as (_, b):
             on = today()
-            data = reports.special_assets(b, on)
+            data = reports.special_assets(b, on, scope=scope)
             # Spending is only displayed alongside holdings, never included in financial reports.
             for section in data["sections"]:
                 if section["kind"] == "budget":
@@ -428,6 +423,11 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             doc = crypto_sheet.remap(b, runtime.previews.get("crypto_import"), data)
             runtime.previews["crypto_import"] = doc
             return crypto_sheet.public(doc)
+
+    @app.post("/api/crypto/order")
+    def crypto_order(request: Request, data: dict):
+        with session(request) as (_, b):
+            return crypto_sheet.order_preview(b, runtime.previews.get("crypto_import"), data)
 
     @app.get("/api/changes")
     def changes(request: Request, scope: str, start: str = "", end: str = ""):

@@ -1,70 +1,20 @@
 import { cash, axisAmount } from './amounts'
-import { useEffect, useRef } from 'react'
-import * as echarts from 'echarts/core'
-import { LineChart, PieChart } from 'echarts/charts'
-import { TooltipComponent, GridComponent } from 'echarts/components'
-import { SVGRenderer } from 'echarts/renderers'
+import { lazy, Suspense, type ComponentProps } from 'react'
 import { monthNumber, type Point } from './reports'
 import { shortDate } from './shared'
 import { useDark } from './Theme'
-echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
+const ChartCanvas = lazy(() => import('./ChartCanvas'))
 const palette = ['#255ddd', '#65b4ed', '#e9ac54', '#637eb7', '#9a84ef', '#d88185', '#47b7ab', '#879bb4']
 export function sliceColor(index: number) {
   return palette[index] ?? 'hsl(' + ((index * 137.508) % 360) + ', 52%, 54%)'
 }
 type Slice = { name: string; value: number }
-export function Draw({
-  option,
-  label,
-  select,
-}: {
-  option: echarts.EChartsCoreOption
-  label: string
-  select?: (i: number) => void
-}) {
-  const dark = useDark()
-  const el = useRef<HTMLDivElement>(null)
-  const chart = useRef<echarts.ECharts | null>(null)
-  const handler = useRef(select)
-  handler.current = select
-  useEffect(() => {
-    if (!el.current) return
-    const c = echarts.init(el.current, undefined, { renderer: 'svg' })
-    chart.current = c
-    c.on('click', (e) => {
-      if (typeof e.dataIndex === 'number') handler.current?.(e.dataIndex)
-    })
-    const ro = new ResizeObserver(() => {
-      if (!c.isDisposed()) c.resize()
-    })
-    ro.observe(el.current)
-    return () => {
-      ro.disconnect()
-      c.dispose()
-      chart.current = null
-    }
-  }, [])
-  useEffect(() => {
-    if (!el.current) return
-    const style = getComputedStyle(el.current)
-    chart.current?.setOption(
-      {
-        animation: false,
-        ...option,
-        textStyle: { fontFamily: style.fontFamily },
-        tooltip: {
-          confine: true,
-          renderMode: 'richText',
-          ...(option.tooltip as object),
-          backgroundColor: dark ? '#182641' : '#fff',
-          borderColor: dark ? '#3c5070' : '#dee6f2',
-          textStyle: { fontFamily: style.fontFamily, color: dark ? '#e7efff' : '#142746' },
-        },
-      },
-      true,
-    )
-  }, [option, dark])
-  return <div className="drawing" ref={el} role="img" aria-label={label} />
+export function Draw(props: ComponentProps<typeof ChartCanvas>) {
+  return (
+    <Suspense fallback={<div className="drawing" aria-busy="true" />}>
+      <ChartCanvas {...props} />
+    </Suspense>
+  )
 }
 export function Donut({ data, dimension }: { data: Slice[]; dimension: string }) {
   const rows = data.map((d, i) => ({ ...d, itemStyle: { color: sliceColor(i) } }))
@@ -169,10 +119,17 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
         data: array.map((p) => (p && !p.current && !p.estimated ? p.value : null)),
         symbolSize: points.length > 60 ? 3 : 7,
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(56,119,255,.23)' },
-            { offset: 1, color: 'rgba(105,158,255,0)' },
-          ]),
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(56,119,255,.23)' },
+              { offset: 1, color: 'rgba(105,158,255,0)' },
+            ],
+          },
         },
       },
       {

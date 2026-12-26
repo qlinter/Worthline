@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 from itertools import groupby
 
-from . import books, insights, specials, targets
+from . import books, crypto_ledger, insights, specials, targets
 from .accounts import DEBT, calculation, category_key, free_share
 from .common import ONE, ZERO, check, day, dec, is_month_end, money, num, stamp, string, today
 from .ledger import (
@@ -22,9 +22,11 @@ from .ledger import (
 from .pricing import latest
 
 
-def special_assets(book, on):
+def special_assets(book, on, *, scope=None):
     """Classify full physical holdings by category IDs, independently of ownership."""
-    lines = [r for r in all_accounts(book, on)["lines"] if not r.get("transit") and not r.get("closed")]
+    inputs = ValuationInputs(book)
+    view = all_accounts(book, on, inputs=inputs)
+    lines = [r for r in view["lines"] if not r.get("transit") and not r.get("closed")]
     entries = {}
     for row in book.all("return_entry"):
         if row["on"] <= on:
@@ -32,12 +34,9 @@ def special_assets(book, on):
     sections = []
     options = category_options(book)
     catalog = specials.catalog(book)
-    counts = {}
-    if any(row["kind"] == "crypto" for row in catalog.values()):
-        for trade in book.all("crypto_trade"):
-            key = specials.section_id(trade)
-            by_owner = counts.setdefault(key, {})
-            by_owner[trade["book"]] = by_owner.get(trade["book"], 0) + 1
+    crypto_ledger.populate_sections(
+        book, catalog.values(), scope, lines, on, inputs.quotes, view["prices"]
+    )
     for section in catalog.values():
         section["categories"] = [k for k in section["categories"] if k in options]
         sections.append(section)
@@ -47,10 +46,7 @@ def special_assets(book, on):
             total = money(sum((D(p["cny"]) * p["sign"] for p in matches), ZERO))
         section["total"] = total
         section["lines"] = matches
-        if section["kind"] == "crypto":
-            section["tradeBooks"] = counts.get(section["id"], {})
-            section["trades"] = sum(section["tradeBooks"].values())
-        elif section["kind"] == "goal":
+        if section["kind"] == "goal":
             section["plan"] = targets.progress(book, total, section["id"])
         elif section["kind"] == "returns":
             section["lines"] = [targets.store(p, entries.get(p["id"], [])) for p in matches]
@@ -393,14 +389,14 @@ def plan_payment(book, data):
     )
 
 
-def cash_outlook(view, plans, *, windows=insights.CASH_WINDOWS, format_value=money):
+def cash_outlook(view, plans, *, windows=insights.CASH_WINDOWS):
     """Select one book's plans and sort its cash events once for both horizons."""
     check(all(days in insights.CASH_WINDOWS for days in windows), "仅支持 30 天或 90 天")
     owners = view.get("members", ["main"]) if view["scope"] == "family" else [view["scope"]]
     selected = [p for p in plans if p.get("book", "main") in owners]
     on = date.fromisoformat(view["on"])
     limits = {days: (on + timedelta(days=days)).isoformat() for days in windows}
-    schedule, unknown = _cash_schedule(view, selected, max(limits.values()), format_value)
+    schedule, unknown = _cash_schedule(view, selected, max(limits.values()))
     return {
         "plans": selected,
         "liquidity": [
@@ -409,7 +405,6 @@ def cash_outlook(view, plans, *, windows=insights.CASH_WINDOWS, format_value=mon
                 days,
                 [r for r in schedule if r["due"] <= end],
                 [r for r in unknown if not r["due"] or r["due"] <= end],
-                format_value,
             )
             for days, end in limits.items()
         ],
@@ -420,7 +415,7 @@ def liquidity(view, plans, days=30):
     return cash_outlook(view, plans, windows=(days,))["liquidity"][0]
 
 
-def _cash_schedule(view, plans, end, format_value):
+def _cash_schedule(view, plans, end):
     on = view["on"]
     schedule = []
     unknown = []
@@ -453,7 +448,7 @@ def _cash_schedule(view, plans, end, format_value):
                 due=p["due"],
                 book=p["book"],
                 position=p["id"],
-                cny=format_value(D(p["cny"]) * factor * p["sign"]),
+                cny=money(D(p["cny"]) * factor * p["sign"]),
                 unit=p["unit"],
                 value=dec(D(p["value"]) * factor),
             )
@@ -479,14 +474,14 @@ def _cash_schedule(view, plans, end, format_value):
                     book=p.get("book", "main"),
                     planId=p.get("id"),
                     value=p["amount"],
-                    cny=format_value(D(p["amount"]) * (1 if p["income"] else -1)),
+                    cny=money(D(p["amount"]) * (1 if p["income"] else -1)),
                 )
             )
     schedule.sort(key=lambda r: r["due"])
     return schedule, unknown
 
 
-def _cash_window(view, days, schedule, unknown, format_value):
+def _cash_window(view, days, schedule, unknown):
     on = view["on"]
     cash = D(view["cash"])
     low = cash
@@ -495,17 +490,17 @@ def _cash_window(view, days, schedule, unknown, format_value):
     # Due dates are sorted, so overdue items and today's items form one group.
     for d, payments in groupby(schedule, key=lambda r: max(r["due"], on)):
         cash += sum((D(r["cny"]) for r in payments), ZERO)
-        timeline.append({"on": d, "cash": format_value(cash)})
+        timeline.append({"on": d, "cash": money(cash)})
         low = min(low, cash)
         if cash < 0 and not first:
             first = d
     return dict(
         days=days,
         initial=view["cash"],
-        end=format_value(cash),
-        low=format_value(low),
+        end=money(cash),
+        low=money(low),
         first=first,
-        gap=format_value(max(-low, ZERO)),
+        gap=money(max(-low, ZERO)),
         schedule=schedule,
         unknown=[r["name"] for r in unknown],
         pending=unknown,
@@ -518,7 +513,10 @@ def refresh_estimates(book, since, *, position=None, until=None):
     if since >= today():
         return
     dates = {
-        e["on"] for e in book.all("estimate") if e["on"] >= since and (not until or e["on"] <= until)
+        entry["on"]
+        for kind in ("estimate", "estimate_gap")
+        for entry in book.all(kind)
+        if entry["on"] >= since and (not until or entry["on"] <= until)
     }
     if not dates:
         return
@@ -536,6 +534,7 @@ def refresh_estimates(book, since, *, position=None, until=None):
 def record_estimate(book, on, *, inputs=None):
     if on >= today():
         return
+    saved = removed = False
     for scope, v in valuations(book, on, inputs=inputs).items():
         key = scope + ":" + on
         if v["lines"] and not v["missing"] and not v["stale"]:
@@ -552,5 +551,14 @@ def record_estimate(book, on, *, inputs=None):
                 },
                 key=key,
             )
-        else:
+            saved = True
+        elif book.get("estimate", key):
             book.remove("estimate", key)
+            removed = True
+    # Keep only a date, never a stale value. Another valid scope already
+    # makes this day discoverable by refresh_estimates.
+    if saved:
+        if book.get("estimate_gap", on):
+            book.remove("estimate_gap", on)
+    elif removed:
+        book.put("estimate_gap", {"on": on}, key=on)

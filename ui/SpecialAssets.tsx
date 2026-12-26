@@ -2,7 +2,7 @@ import { cash, percentText } from './amounts'
 import { useEffect, useRef, useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
 import { CryptoInvestment } from './CryptoInvestment'
-import { presetId } from './crypto'
+import { presetId, type CryptoSummary } from './crypto'
 import { useResource, valuationRevision } from './useResource'
 import { Field, Actions, Dialog, Loading, useTask, useBook } from './shared'
 import type { Line } from './types'
@@ -23,7 +23,13 @@ type Plan = {
   gap: string | null
   growth: string | null
 }
-type SpecialRow = Section & { total: string | null; lines: Line[]; budget?: CardBudgetSummary; plan?: Plan }
+type SpecialRow = Section & {
+  total: string | null
+  lines: Line[]
+  budget?: CardBudgetSummary
+  plan?: Plan
+  summary?: CryptoSummary
+}
 type SpecialView = Omit<SpecialCatalog, 'sections'> & { sections: SpecialRow[] }
 
 function GoalForm({
@@ -357,8 +363,11 @@ function SpecialPanel({
 }
 
 export function Special({ selected }: { selected: string }) {
-  const { state } = useBook()
-  const { data, error } = useResource<SpecialView>('special', valuationRevision(state))
+  const { state, scope } = useBook()
+  const { data, error } = useResource<SpecialView>(
+    'special?scope=' + encodeURIComponent(scope),
+    valuationRevision(state),
+  )
   const previous = useRef<string[] | undefined>(undefined)
   useEffect(() => {
     if (!data) return
@@ -388,7 +397,14 @@ export function Special({ selected }: { selected: string }) {
       {visible.map((row) => (
         <Module key={row.id} id={row.id} label={row.name}>
           {row.kind === 'crypto' ? (
-            <CryptoInvestment section={row} defaults={data.fields.crypto} compact={!selected} />
+            <CryptoInvestment
+              key={scope}
+              section={row}
+              summary={row.summary!}
+              rev={data.rev}
+              defaults={data.fields.crypto}
+              compact={!selected}
+            />
           ) : (
             <SpecialPanel row={row} defaults={data.fields[row.kind]} rev={data.rev} compact={!selected} />
           )}

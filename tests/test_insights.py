@@ -1,11 +1,13 @@
 """Synthetic account portfolios, month comparisons, and non-posting analytics."""
 
+from decimal import Decimal
+
 import pytest
 
+from worthline import books, pricing, reports, specials, targets
 from worthline import insights as I
 from worthline import ledger as L
 from worthline import migration as M
-from worthline import pricing, reports, specials, targets
 from worthline.common import Issue
 
 JAN, FEB = "2025-01-31", "2025-02-28"
@@ -99,6 +101,32 @@ def test_windows_do_not_mix_stores_credit_or_reserved_cash(book, vault):
         "待核",
         "负债",
     }
+
+
+def test_allocation_rows_follow_their_purpose_not_the_display_name(book):
+    books.manage(book, dict(id="edu", name="自由", included=True))
+    split = add(book, "划拨", value=1000, share=25)["id"]
+    groups = inspect(book)["groups"]["资金限制"]
+    assert [r["name"] for r in groups] == ["自由", "自由"]
+    assert [(r["key"], r["amount"], r["parts"]) for r in groups] == [
+        ("自由", "750.00", {split: "750.00"}),
+        ("教育基金", "250.00", {split: "250.00"}),
+    ]
+    assert L.valuation(book, FEB)["cash"] == "750.00"
+    assert inspect(book, scope="edu")["groups"]["资金限制"][0]["parts"] == {split: "250.00"}
+    free = add(book, "不划拨", share=0)["id"]
+    dedicated = add(book, "全额", share=100)["id"]
+    missing = add(book, "外币", unit="USD", share=25)["id"]
+    for n in range(3):
+        add(book, f"尾差{n}", value="0.03", share=50)
+    by_key = {r["key"]: r for r in inspect(book)["groups"]["资金限制"]}
+    assert free in by_key["自由"]["parts"] and free not in by_key["教育基金"]["parts"]
+    assert dedicated in by_key["教育基金"]["parts"] and dedicated not in by_key["自由"]["parts"]
+    for group in by_key.values():
+        assert group["missing"] == 1 and group["parts"][missing] is None
+        assert Decimal(group["amount"]) == sum(
+            Decimal(x) for x in group["parts"].values() if x is not None
+        )
 
 
 def test_fixed_comparison_includes_debt_and_crypto_but_never_reprices(book, vault):

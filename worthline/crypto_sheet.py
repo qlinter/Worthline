@@ -1,5 +1,6 @@
 """Review mapped trade records and commit only the selected source rows."""
 
+from collections import defaultdict
 from decimal import Decimal as D
 from hashlib import sha256
 
@@ -14,13 +15,14 @@ def mapped_preview(book, owner, section, tables, choices=None):
     layouts = crypto_table.describe(tables, choices)
     pending = choices is None and any(not crypto_table.complete(t) for t in layouts)
     rows = [] if pending else crypto_table.records(tables, layouts, coins)
-    pinned = _review(book, owner, section, rows, coins) if rows else {}
+    pinned, legacy_days = _review(book, owner, section, rows, coins) if rows else ({}, [])
     return dict(
         id=uid(),
         rev=book.rev,
         owner=owner,
         section=section,
         rows=rows,
+        legacyDays=legacy_days,
         pinned=pinned,
         mapping=layouts,
         pending=pending,
@@ -63,7 +65,8 @@ def _review(book, owner, section, rows, coins):
                 r["values"] = crypto.amounts(options[0], pinned[r["on"]])
         except Issue as exc:
             r["error"] = exc.message
-    return pinned
+    timed = {r["on"] for r in rows if r.get("clock") and not r.get("error")}
+    return pinned, sorted(timed & seen.legacy_days)
 
 
 def split(row, choice):
@@ -85,7 +88,7 @@ def split(row, choice):
     ]
 
 
-def commit(book, doc, data):
+def _selection(book, doc, data):
     check(doc and doc["id"] == data.get("id") and doc["rev"] == book.rev, "请重新预览 Crypto 工作簿", 409)
     owner = doc["owner"]
     section = doc["section"]
@@ -136,6 +139,71 @@ def commit(book, doc, data):
                 selected.append(dict(trade, origin=raw["origin"]))
         except Issue as exc:
             raise Issue(raw["key"] + " · " + exc.message, exc.status) from exc
+    return selected
+
+
+def _sequences(book, doc, selected):
+    """Show the actual selected fills in their cost-pool order, including manual slots."""
+    days = defaultdict(list)
+    for row in selected:
+        days[row["on"]].append(row)
+    existing = defaultdict(list)
+    for row in specials.portfolio_trades(book, doc["section"], {doc["owner"]}):
+        if row["on"] in days:
+            existing[row["on"]].append(row)
+    for on, incoming in days.items():
+        rows = existing[on] + incoming
+        kept = crypto.chronological(rows)
+        timed = None
+        if on in doc["legacyDays"] and any(r.get("clock") for r in incoming):
+            ordered = crypto.chronological(rows, by_time=True)
+            if ordered != kept:
+                timed = ordered
+        yield on, kept, timed
+
+
+def order_preview(book, doc, data):
+    selected = _selection(book, doc, data)
+    result = []
+    for on, kept, timed in _sequences(book, doc, selected):
+        indices = {id(row): i for i, row in enumerate(kept)}
+        rows = [
+            dict(
+                kind=r["kind"],
+                clock=r.get("clock", ""),
+                sell=r["sell"],
+                sold=r["sold"],
+                buy=r["buy"],
+                bought=r["bought"],
+                incoming="id" not in r,
+            )
+            for r in kept
+        ]
+        result.append(dict(on=on, rows=rows, byTime=[indices[id(r)] for r in timed] if timed else None))
+    return result
+
+
+def commit(book, doc, data):
+    selected = _selection(book, doc, data)
+    conflicts = {}
+    if doc["legacyDays"]:
+        conflicts = {on: timed for on, _, timed in _sequences(book, doc, selected) if timed}
+    decisions = data.get("orders", {})
+    check(
+        isinstance(decisions, dict)
+        and decisions.keys() == conflicts.keys()
+        and all(choice in ("time", "keep") for choice in decisions.values()),
+        "请先核对同日成交顺序，再确认导入",
+        409,
+    )
+    # Only reindex days explicitly opted into. Existing prices, IDs, manual slots
+    # and entries in other portfolios/books are never recalculated or replaced.
+    for on, ordered in conflicts.items():
+        if decisions[on] == "time":
+            for index, row in enumerate(ordered, 1):
+                row["order"] = index
+                if "id" in row:
+                    book.put(crypto.KIND, row)
     for row in selected:
         crypto.record(book, row, doc["pinned"])
     return {"count": len(selected)}
