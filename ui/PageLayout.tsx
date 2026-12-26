@@ -67,11 +67,21 @@ export function PageLayout({
   const toolbar = useRef<HTMLDivElement>(null)
   const ghost = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
+  const pendingGrip = useRef<string | null>(null)
   const order = arrange([...modules.keys()], draft ?? saved)
   const editing = draft !== null
   useLayoutEffect(() => {
     setAnchor(document.getElementById('layoutAnchor'))
   }, [])
+  // Focus the committed order before the next input can select a different grip.
+  useLayoutEffect(() => {
+    const id = pendingGrip.current
+    if (id === null) return
+    pendingGrip.current = null
+    const grip = grid.current?.querySelectorAll<HTMLButtonElement>('.moduleGrip')[order.indexOf(id)]
+    grip?.focus({ preventScroll: true })
+    grip?.scrollIntoView({ block: 'nearest' })
+  }, [draft])
   useEffect(() => {
     const sync = (event: StorageEvent) => {
       if (event.key === key || event.key === null) remember(readOrder(key))
@@ -137,14 +147,10 @@ export function PageLayout({
     const next = [...order]
     next.splice(from, 1)
     next.splice(to, 0, id)
+    pendingGrip.current = id
     // Keep hidden modules in the draft even if the page is filtered before Save.
     edit(arrange([...new Set([...(draft ?? saved), ...order])], next))
     announce(modules.get(id)!.label + '已移至第 ' + (to + 1) + ' 位')
-    requestAnimationFrame(() => {
-      const handle = grid.current?.querySelectorAll<HTMLButtonElement>('.moduleGrip')[to]
-      handle?.focus({ preventScroll: true })
-      handle?.scrollIntoView({ block: 'nearest' })
-    })
   }
   function target(x: number, y: number) {
     const node = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-module]')
@@ -207,10 +213,8 @@ export function PageLayout({
             onClick={() => {
               if (editing) return finish()
               announce('')
+              pendingGrip.current = order[0]
               edit(saved)
-              requestAnimationFrame(() =>
-                grid.current?.querySelector<HTMLButtonElement>('.moduleGrip')?.focus(),
-              )
             }}
           >
             <PanelsTopLeft size={17} aria-hidden />

@@ -154,6 +154,26 @@ test('drag modules, cancel, persist and reset this page without changing ledger 
   expect(writes).toEqual([])
 })
 
+test('layout editing and reordering respect the next keyboard focus', async ({ page }) => {
+  await openDemo(page)
+  await openPage(page, '账户与资产')
+  // Select the second grip at the start of the first frame after each action.
+  // A delayed focus on the first grip would redirect the next arrow key.
+  const selectSecond = (action: string) =>
+    btn(page, action).evaluate(async (button: HTMLButtonElement) => {
+      requestAnimationFrame(() => document.querySelectorAll<HTMLButtonElement>('.moduleGrip')[1]?.focus())
+      button.click()
+      await new Promise(requestAnimationFrame)
+    })
+  await selectSecond('自定义布局')
+  await expect(btn(page, '拖动账户明细')).toBeFocused()
+  await selectSecond('上移模块 账户明细')
+  await expect(btn(page, '拖动资产概览')).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(modules(page).first()).toHaveAttribute('data-module', 'metrics')
+  await expect(btn(page, '拖动资产概览')).toBeFocused()
+})
+
 test.describe('touch layout', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
