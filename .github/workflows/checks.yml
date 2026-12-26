@@ -44,4 +44,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\.venv\Scripts\python.exe -B tools\build_webview.py
       - name: Offline browser tests with disposable local ledgers
-        run: npm run e2e
+        # Start fresh browser and ledger processes for each half. Keep the
+        # shards sequential because their local servers use the same ports.
+        run: |
+          foreach ($shard in 1..2) {
+            npm run e2e -- "--shard=$shard/2" "--output=test-results/shard-$shard"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }

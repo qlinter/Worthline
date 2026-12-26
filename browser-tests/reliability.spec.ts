@@ -9,6 +9,8 @@ test('desktop file dialogs only report success after the matching save finishes'
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' WorthlineDesktop/1' })
     const port = Object.assign(new EventTarget(), { postMessage: () => {} })
+    // Chromium's headless shell has no window.chrome. Supply the same test port in both browsers.
+    if (!Reflect.get(window, 'chrome')) Object.defineProperty(window, 'chrome', { value: {} })
     Object.defineProperty(Reflect.get(window, 'chrome'), 'webview', { value: port })
     const outcomes = ['cancelled', 'failed', 'saved']
     HTMLAnchorElement.prototype.click = function () {
