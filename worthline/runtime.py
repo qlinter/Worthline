@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import backup_status, demo, markets, pricing, reports
+from . import backup_status, currencies, demo, markets, pricing, reports
 from .ai_session import AnalysisSession
 from .common import Issue, check, now, today, uid
 from .locations import CONFIG, LocalSettings
@@ -240,14 +240,14 @@ class Runtime:
             if candidate is None and vault and self.vault is not vault:
                 vault.close()
 
-    def auth(self, data):
+    def auth(self, data, *, english=False):
         self.expire()
         check(not self.storage_error, self.storage_error)
         action = data.get("action")
         if action == "demo":
             check(not self.vault or self.vault.root is None, "请先锁定当前账本", 409)
             v = Vault.create(None)
-            demo.seed(v)
+            demo.seed(v, english=english)
             return self.attach(v)
         self.throttle()
         username = login_name(data.get("username"))
@@ -331,11 +331,15 @@ class Runtime:
         b = self.vault.ledger
         if not self.vault.root:
             return
-        start = min([p["start"] for p in b.all("position")], default=today())
-        dates = {e["on"] for e in b.all("estimate") if e["scope"] == "family"}
+        current = date.fromisoformat(today())
+        start = min((p["start"] for p in b.all("position")), default=current.isoformat())
+        since = max(start, (current - timedelta(days=7)).isoformat())
+        if since >= current.isoformat():
+            return
+        dates = {e["on"] for e in b.estimate_points("family", since)}
         for i in range(1, 8):
-            on = (date.fromisoformat(today()) - timedelta(days=i)).isoformat()
-            if on >= start and on not in dates and on not in self.history:
+            on = (current - timedelta(days=i)).isoformat()
+            if on >= since and on not in dates and on not in self.history:
                 self.history.append(on)
 
     def heart(self, active):
@@ -394,17 +398,35 @@ class Runtime:
                     for s, q in previous.items()
                     if q["kind"] in ("crypto", "bank", "minute", "reference")
                 }
-            results = [self.feeds.fetch(g, on, baseline) for g in (("fx", "coin") if on else (group,))]
+            results = []
+            for g in ("fx", "coin") if on else (group,):
+                result = self.feeds.fetch(g, on, baseline)
+                with self.lock:
+                    if token != self.token or not self.vault:
+                        return
+                    selected = currencies.subscriptions(self.vault.ledger, g)
+                currencies.extend(self.feeds, result, selected, on)
+                results.append(result)
             with self.lock:
                 if token != self.token:
                     return
                 with self.vault.change(background=True) as b:
+                    for result in results:
+                        active = currencies.subscriptions(b, result["group"])
+                        if result.get("symbols"):
+                            result["rows"] = [
+                                r
+                                for r in result["rows"]
+                                if r["symbol"] in markets.SYMBOLS or r["symbol"] in active
+                            ]
+                            result["symbols"] = sorted(active.keys() & set(result["symbols"]))
                     reports_list = [pricing.apply_feed(b, r) for r in results]
                     if on:
                         reports.record_estimate(b, on)
                         n = sum(m["count"] for m in reports_list)
                         notes = [note for m in reports_list for note in m["notes"]]
-                        self.message = f"{on} 已补取 {n}/15 个品种" + (
+                        count = len(markets.SYMBOLS) + sum(len(r.get("symbols", [])) for r in results)
+                        self.message = f"{on} 已补取 {n}/{count} 个品种" + (
                             " · " + " · ".join(notes) if notes else ""
                         )
                 self.market_rev += 1

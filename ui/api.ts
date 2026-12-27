@@ -1,3 +1,4 @@
+import { language, tx } from './i18n'
 import type { Data } from './types'
 import { saveDownload } from './desktop'
 
@@ -15,8 +16,10 @@ export class ApiError extends Error {
     super(message)
   }
 }
-async function call(path: string, data?: Data | Blob, signal?: AbortSignal) {
-  const headers: Record<string, string> = { 'X-Worthline': 'local' }
+// Previews already serialize their JSON to identify the exact request.
+type Payload = Data | Blob | string
+async function call(path: string, data?: Payload, signal?: AbortSignal) {
+  const headers: Record<string, string> = { 'X-Worthline': 'local', 'X-Worthline-Language': language() }
   const session = sessionToken()
   if (session) headers.Authorization = 'Bearer ' + session
   const raw = data instanceof Blob
@@ -27,21 +30,21 @@ async function call(path: string, data?: Data | Blob, signal?: AbortSignal) {
       headers,
       signal,
       method: data !== undefined ? 'POST' : 'GET',
-      body: raw ? data : data !== undefined ? JSON.stringify(data) : undefined,
+      body: raw || typeof data === 'string' ? data : JSON.stringify(data),
       cache: 'no-store',
       redirect: 'error',
     })
   } catch {
-    throw new ApiError('无法连接本机服务，请确认 Worthline 正在运行', 0)
+    throw new ApiError(tx('无法连接本机服务，请确认 Worthline 正在运行'), 0)
   }
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}))
     if (res.status === 401 && session === sessionToken()) window.dispatchEvent(new Event('vaultlocked'))
-    throw new ApiError(detail.error || '操作失败，请检查数据后重试', res.status)
+    throw new ApiError(detail.error || tx('操作失败，请检查数据后重试'), res.status)
   }
   return res
 }
-export async function api<T = unknown>(path: string, data?: Data | Blob, signal?: AbortSignal): Promise<T> {
+export async function api<T = unknown>(path: string, data?: Payload, signal?: AbortSignal): Promise<T> {
   return (await call(path, data, signal)).json()
 }
 export async function download(path: string, data?: Data) {
@@ -54,5 +57,5 @@ export async function download(path: string, data?: Data) {
   return saveDownload(a)
 }
 export function errorText(x: unknown) {
-  return x instanceof Error ? x.message : '操作失败，请重试'
+  return x instanceof Error ? x.message : tx('操作失败，请重试')
 }

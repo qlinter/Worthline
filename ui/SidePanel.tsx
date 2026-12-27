@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import { useLayoutEffect, useState } from 'react'
 import {
   BookOpen,
@@ -14,6 +15,7 @@ import { nav } from './Navigation'
 import { type Page } from './pages'
 import { Brand, Select, monthEnd, useBook } from './shared'
 import { Help } from './Help'
+import { LanguagePicker } from './Language'
 import { ThemePicker } from './Theme'
 
 type Props = {
@@ -34,18 +36,18 @@ export function SidePanel({ page, active, navigate, close, launcher }: Props) {
   const needsMonthEnd =
     state.today === monthEnd(state.today) &&
     !state.reports.some((r) => r.kind === 'month' && r.on === state.today)
-  const lockLabel = launcher ? '锁定或退出程序' : state.demo ? '退出演示' : '锁定账本'
+  const lockLabel = launcher ? tx('锁定或退出程序') : state.demo ? tx('退出演示') : tx('锁定账本')
   const link = (item: (typeof nav)[number]) => (
     <button
       key={item.page}
-      title={item.label}
-      aria-label={item.label}
+      title={tx(item.label)}
+      aria-label={tx(item.label)}
       aria-current={active === item.page ? 'page' : undefined}
       className={active === item.page ? 'active' : ''}
       onClick={() => navigate(item.page === 'checklist' && !needsMonthEnd ? 'insights' : item.page)}
     >
       <item.icon size={19} aria-hidden />
-      <span>{item.label}</span>
+      <span>{tx(item.label)}</span>
     </button>
   )
 
@@ -53,51 +55,63 @@ export function SidePanel({ page, active, navigate, close, launcher }: Props) {
     <>
       <div className="sideBrand">
         <Brand />
-        <button className="mobile icon drawerClose" title="关闭导航" aria-label="关闭导航" onClick={close}>
+        <button
+          className="mobile icon drawerClose"
+          title={tx('关闭导航')}
+          aria-label={tx('关闭导航')}
+          onClick={close}
+        >
           <X aria-hidden />
         </button>
       </div>
       <div className="bookDock">
-        <div className="switcher" title={'切换账本 · ' + scopes[scope]}>
+        <div className="switcher" title={tx('切换账本 · {0}', scopes[scope])}>
           <span className="bookIcon">
             <BookOpen size={17} />
           </span>
           <div>
-            <small>{scope === 'family' ? '合并视图' : '当前账本'}</small>
+            <small>{scope === 'family' ? tx('合并视图') : tx('当前账本')}</small>
             <strong>{scopes[scope]}</strong>
           </div>
           <ChevronsUpDown size={16} />
-          <Select value={scope} values={scopes} onChange={setScope} name="切换账本" />
+          <Select value={scope} values={scopes} onChange={setScope} name={tx('切换账本')} />
         </div>
       </div>
-      <nav aria-label="主导航">
+      <nav aria-label={tx('主导航')}>
         {nav.filter((item) => item.page !== 'data').map(link)}
         <button
           type="button"
           className={settingsActive ? 'settingsToggle active' : 'settingsToggle'}
-          title="设置"
-          aria-label="设置"
+          title={tx('设置')}
+          aria-label={tx('设置')}
           aria-expanded={expanded}
           aria-controls="settingsList"
           aria-current={settingsActive ? 'location' : undefined}
           onClick={() => setExpanded(!expanded)}
         >
           <Settings aria-hidden />
-          <span>设置</span>
+          <span>{tx('设置')}</span>
           <ChevronDown className="settingsArrow" aria-hidden />
         </button>
-        <div className="settingsList" id="settingsList" role="group" aria-label="设置" hidden={!expanded}>
+        <div
+          className="settingsList"
+          id="settingsList"
+          role="group"
+          aria-label={tx('设置')}
+          hidden={!expanded}
+        >
           {nav.filter((item) => item.page === 'data').map(link)}
           <button
             type="button"
-            title="管理账本"
-            aria-label="管理账本"
+            title={tx('管理账本')}
+            aria-label={tx('管理账本')}
             onClick={() => open({ type: 'books' })}
           >
             <BookMarked aria-hidden />
-            <span>管理账本</span>
+            <span>{tx('管理账本')}</span>
           </button>
           <ThemePicker />
+          <LanguagePicker />
           <Help page={page} />
         </div>
       </nav>
@@ -105,8 +119,8 @@ export function SidePanel({ page, active, navigate, close, launcher }: Props) {
         {state.storage ? (
           <button
             className="profileSwitch"
-            aria-label="切换用户"
-            title={state.storage.username + ' · 切换用户'}
+            aria-label={tx('切换用户')}
+            title={tx('{0} · 切换用户', state.storage.username)}
             onClick={lockUser}
             disabled={busy}
           >
@@ -115,7 +129,7 @@ export function SidePanel({ page, active, navigate, close, launcher }: Props) {
             <ChevronsUpDown size={13} />
           </button>
         ) : (
-          <span className="demoProfile">演示账本</span>
+          <span className="demoProfile">{tx('演示账本')}</span>
         )}
         <button
           className="icon sessionControl"
@@ -124,12 +138,12 @@ export function SidePanel({ page, active, navigate, close, launcher }: Props) {
           onClick={() => open({ type: 'lock' })}
         >
           <LockKeyhole size={15} />
-          <span>{launcher || state.demo ? '退出' : '锁定'}</span>
+          <span>{launcher || state.demo ? tx('退出') : tx('锁定')}</span>
         </button>
       </div>
       <small className="sideVersion">
         <ShieldCheck size={12} />
-        {state.demo ? '退出即清空' : '本地加密'}
+        {state.demo ? tx('退出即清空') : tx('本地加密')}
       </small>
     </>
   )

@@ -1,4 +1,6 @@
-import { dollars, percentText } from './amounts'
+import { countLabel, tx } from './i18n'
+import { systemLabels } from './displayLabels'
+import { dollars, percentText, qty, unitPrice } from './amounts'
 import { useState, type ReactNode } from 'react'
 import { ArrowRight, ArrowUpRight, ChevronDown, FileInput, Pencil, Plus } from 'lucide-react'
 import { Draw, sliceColor, trendAxes } from './Charts'
@@ -74,10 +76,12 @@ export function CryptoInvestment({
   const first = full ? full.holdings[0] : summary.first
   const start = ready && !hasTrades && (
     <div className="cryptoStart">
-      <span>{first ? (full?.holdings.length ?? summary.holdingCount) + ' 项持仓可核对' : '暂无交易'}</span>
-      {first && (
+      <span>
+        {first ? tx('{0} 项持仓可核对', full?.holdings.length ?? summary.holdingCount) : tx('暂无交易')}
+      </span>
+      {first && state.currencies[first.unit]?.enabled !== false && (
         <button className="quietAction" onClick={() => opening(first.book, first.unit)}>
-          补记期初
+          {tx('补记期初')}
         </button>
       )}
     </div>
@@ -86,8 +90,8 @@ export function CryptoInvestment({
     <div className="cryptoActions">
       <FlatAction
         icon={FileInput}
-        label="导入表格"
-        title="导入交易表"
+        label={tx('导入表格')}
+        title={tx('导入交易表')}
         disabled={!ready}
         onClick={() => {
           if (compact) details('trades')
@@ -103,7 +107,7 @@ export function CryptoInvestment({
         }}
       >
         <Plus size={16} />
-        记一笔
+        {tx('记一笔')}
       </button>
     </div>
   )
@@ -117,21 +121,26 @@ export function CryptoInvestment({
     )
   }
   const byCoin = (unit: string) => details('trades', { unit })
+  const subtitle =
+    state.scopes[scope] +
+    ' · ' +
+    (scope === 'family' ? tx('{0} 个账本 · ', state.members.length) : '') +
+    count +
+    tx(' 笔记录 · USD')
   return (
     <section className="panel specialPanel cryptoJournal" aria-label={section.name}>
       <SpecialHeader
         row={section}
         compact={compact}
         onView={() => details('holdings')}
-        subtitle={
-          state.scopes[scope] +
-          ' · ' +
-          (scope === 'family' ? state.members.length + ' 个账本 · ' : '') +
-          count +
-          ' 笔记录 · USD'
-        }
+        subtitle={compact ? undefined : subtitle}
       />
-      {compact && <div className="cryptoHeading">{actions}</div>}
+      {compact && (
+        <div className="cryptoHeading">
+          <small>{subtitle}</small>
+          {actions}
+        </div>
+      )}
       {!hasTrades && !!section.trades && <OtherBooks section={section} />}
       {hasTrades && <Metrics fields={fields} view={view} full={full} />}
       {estimated > 0 && (compact || tab === 'holdings') && (
@@ -140,7 +149,7 @@ export function CryptoInvestment({
           className="quietAction cryptoEstimates"
           onClick={() => details('trades', { status: 'estimated' })}
         >
-          ≈ 含 {estimated} 笔估算 <ArrowRight size={14} />
+          {tx('≈ 含')} {estimated} {tx('笔估算')} <ArrowRight size={14} />
         </button>
       )}
       {!journal || !full ? (
@@ -148,23 +157,26 @@ export function CryptoInvestment({
           {start}
           <SpecialExtras row={section} />
           {!ready ? (
-            <small className="cryptoWarn">未选择合并账本</small>
+            <small className="cryptoWarn">{tx('未选择合并账本')}</small>
           ) : (
             warnings &&
             hasTrades && (
               <button type="button" className="quietAction cryptoWarn" onClick={() => details('holdings')}>
-                有待核对项 <ArrowRight size={14} />
+                {tx('有待核对项')} <ArrowRight size={14} />
               </button>
             )
           )}
         </>
       ) : !ready ? (
-        <Note>请先到「管理账本」选择参与合并的账本。</Note>
+        <Note>{tx('请先到「管理账本」选择参与合并的账本。')}</Note>
       ) : tab === 'holdings' ? (
         <>
           {navigation(
             first && (
-              <small className="cryptoCount">{new Set(full.holdings.map((h) => h.unit)).size} 个币种</small>
+              <small className="cryptoCount">
+                {new Set(full.holdings.map((h) => h.unit)).size}{' '}
+                {countLabel(new Set(full.holdings.map((h) => h.unit)).size, '个币种')}
+              </small>
             ),
           )}
           {start}
@@ -206,11 +218,13 @@ function OtherBooks({ section }: { section: Section }) {
   if (!others.length) return null
   return (
     <div className="cryptoBooks">
-      <small>当前账本没有交易</small>
+      <small>{tx('当前账本没有交易')}</small>
       <div className="row wrap">
         {others.map(([id, n]) => (
           <button key={id} className="link" onClick={() => setScope(id)}>
-            切换到{state.bookNames[id]} · {n} 笔<ArrowRight size={14} />
+            {tx('切换到')}
+            {state.bookNames[id]} · {n} {countLabel(n, '笔')}
+            <ArrowRight size={14} />
           </button>
         ))}
       </div>
@@ -237,7 +251,7 @@ function Metrics({
         <div>
           <small>{labels.value}</small>
           <strong>
-            {v.value === null ? (v.missing.length ? '待补行情' : '待核数量') : dollars(v.value)}
+            {v.value === null ? (v.missing.length ? tx('待补行情') : tx('待核数量')) : dollars(v.value)}
           </strong>
         </div>
       )}
@@ -245,7 +259,11 @@ function Metrics({
         <div>
           <small>{labels.net}</small>
           <strong>
-            {v.opening === null ? '待补期初成本' : v.invested === null ? '待补折算' : dollars(v.invested)}
+            {v.opening === null
+              ? tx('待补期初成本')
+              : v.invested === null
+                ? tx('待补折算')
+                : dollars(v.invested)}
           </strong>
         </div>
       )}
@@ -253,7 +271,7 @@ function Metrics({
         <div>
           <small>{labels.gain}</small>
           <strong className={v.gain === null ? '' : tone(v.gain)}>
-            {v.gain === null ? '待核对' : dollars(v.gain, true)}
+            {v.gain === null ? tx('待核对') : dollars(v.gain, true)}
           </strong>
         </div>
       )}
@@ -263,7 +281,7 @@ function Metrics({
   if (!net && !gain) return <div className="cryptoSummary">{metrics}</div>
   return (
     <details className="cryptoSummary">
-      <summary aria-label="市值与盈亏明细">
+      <summary aria-label={tx('市值与盈亏明细')}>
         {metrics}
         <ChevronDown size={18} />
       </summary>
@@ -271,15 +289,15 @@ function Metrics({
         {net && (
           <>
             <div>
-              <dt>期初成本</dt>
-              <dd>{v.opening === null ? '待补成本' : dollars(v.opening)}</dd>
+              <dt>{tx('期初成本')}</dt>
+              <dd>{v.opening === null ? tx('待补成本') : dollars(v.opening)}</dd>
             </div>
             <div>
-              <dt>累计投入</dt>
+              <dt>{tx('累计投入')}</dt>
               <dd>{dollars(full.deposits)}</dd>
             </div>
             <div>
-              <dt>累计回收</dt>
+              <dt>{tx('累计回收')}</dt>
               <dd>{dollars(full.withdrawals)}</dd>
             </div>
           </>
@@ -287,11 +305,11 @@ function Metrics({
         {gain && (
           <>
             <div>
-              <dt>已实现盈亏</dt>
+              <dt>{tx('已实现盈亏')}</dt>
               <dd>{dollars(full.realized, true)}</dd>
             </div>
             <div>
-              <dt>浮动盈亏</dt>
+              <dt>{tx('浮动盈亏')}</dt>
               <dd>{dollars(full.unrealized, true)}</dd>
             </div>
           </>
@@ -319,26 +337,34 @@ function ReviewLinks({
     <div className="cryptoIssues">
       {!!v.pending && (
         <button className="link" onClick={() => details('trades', { status: 'pending' })}>
-          {v.pending} 笔
-          {missingCosts === v.pending ? '待补期初成本' : missingCosts ? '待补金额' : '待补美元折算'}
+          {v.pending} {countLabel(v.pending, '笔')}
+          {missingCosts === v.pending
+            ? tx('待补期初成本')
+            : missingCosts
+              ? tx('待补金额')
+              : tx('待补美元折算')}
         </button>
       )}
       {!!short && (
         <button className="link" onClick={() => details('trades', { status: 'short' })}>
-          {short} 笔数量不足
+          {short} {tx('笔数量不足')}
         </button>
       )}
       {!!missing.length && (
         <button className="link" onClick={() => go('markets')}>
-          缺少 {missing.join('、')} 行情 <ArrowUpRight size={14} />
+          {tx('缺少')} {missing.join(tx('、'))} {tx('行情')} <ArrowUpRight size={14} />
         </button>
       )}
       {!!custom.length && (
         <button className="link" onClick={() => open({ type: 'special', id: section.id })}>
-          更新 {custom.join('、')} 手填现价 <Pencil size={13} />
+          {tx('更新')} {custom.join(tx('、'))} {tx('手填现价')} <Pencil size={13} />
         </button>
       )}
-      {!!stale.length && <span>{stale.join('、')} 报价延迟</span>}
+      {!!stale.length && (
+        <span>
+          {stale.join(tx('、'))} {tx('报价延迟')}
+        </span>
+      )}
     </div>
   )
 }
@@ -353,7 +379,9 @@ function Charts({
   const distribution = !hidden.includes('distribution')
   const history = !hidden.includes('history')
   if (!distribution && !history) return null
-  const title = [distribution && labels.distribution, history && labels.history].filter(Boolean).join('与')
+  const title = [distribution && labels.distribution, history && labels.history]
+    .filter(Boolean)
+    .join(tx('与'))
   return (
     <div className="cryptoCharts">
       <button className="cryptoDisclosure" aria-expanded={expanded} onClick={() => expand(!expanded)}>
@@ -363,8 +391,122 @@ function Charts({
         <div className="cryptoOverview">
           {distribution && <Distribution title={labels.distribution} view={view} filter={filter} />}
           {history && <History title={labels.history} view={view} today={today} />}
+          <Performance view={view} filter={filter} history={history} distribution={distribution} />
         </div>
       )}
+    </div>
+  )
+}
+
+function Performance({
+  view,
+  filter,
+  history,
+  distribution,
+}: Analysis & { filter: (unit: string) => void; history: boolean; distribution: boolean }) {
+  const { xirr, issue, stable, fees, contributions } = view.performance
+  const problems = {
+    balance: '请先核对持仓数量和期初记录',
+    quotes: '请先补齐或更新持仓报价',
+    basis: '缺少成本或成交日金额',
+    estimated: '含稳定币估算，请核实成交金额',
+    dates: '需要不同日期的投入和回收或持仓市值',
+    root: '资金流未能确定唯一可靠的年化收益率',
+  }
+  const [show, choose] = useState('gain')
+  return (
+    <div className="cryptoPerformance stack compact">
+      <div className="analysisStats">
+        {history && (
+          <div>
+            <small>{tx('资金加权年化 · XIRR')}</small>
+            <strong className={tone(xirr ?? 0)}>{percentText(xirr, true)}</strong>
+            <small>{issue ? tx(problems[issue]) : tx('按实际日期，含期末持仓市值')}</small>
+          </div>
+        )}
+        {distribution && (
+          <>
+            <div>
+              <small>{tx('稳定币占比')}</small>
+              <strong>{percentText(stable)}</strong>
+            </div>
+            <div>
+              <small>{tx('其他代币占比')}</small>
+              <strong>{percentText(stable === null ? null : 100 - Number(stable))}</strong>
+            </div>
+          </>
+        )}
+      </div>
+      {history && (
+        <div className="row wrap spaced">
+          <h3>{tx('币种表现 · USD')}</h3>
+          <Tabs
+            items={{ gain: '盈亏贡献', prices: '成本与现价', fees: '手续费' }}
+            value={show}
+            onChange={choose}
+          />
+        </div>
+      )}
+      {history &&
+        (show === 'fees' ? (
+          <div className="feeBreakdown">
+            {!Object.keys(fees).length ? (
+              <small>{tx('没有手续费记录')}</small>
+            ) : (
+              Object.entries(fees).map(([unit, n]) => (
+                <div key={unit} className="pair">
+                  <span>{unit}</span>
+                  <b>{qty(n)}</b>
+                </div>
+              ))
+            )}
+          </div>
+        ) : (
+          <div className="analysisTable">
+            <table>
+              <thead>
+                <tr>
+                  <th>{tx('币种')}</th>
+                  {(show === 'gain'
+                    ? ['已实现', '未实现', '盈亏合计']
+                    : ['持仓均价', '当前价格', '相对成本']
+                  ).map((name) => (
+                    <th key={name} className="num">
+                      {tx(name)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {contributions.map((p) => (
+                  <tr key={p.unit}>
+                    <td>
+                      <button className="link" onClick={() => filter(p.unit)}>
+                        {p.unit}
+                      </button>
+                    </td>
+                    {show === 'gain' ? (
+                      <>
+                        {[p.realized, p.unrealized, p.contribution].map((v, i) => (
+                          <td className={'num ' + tone(v ?? 0)} key={i}>
+                            {dollars(v, true)}
+                          </td>
+                        ))}
+                      </>
+                    ) : (
+                      <>
+                        <td className="num">{unitPrice(p.average, 'USD')}</td>
+                        <td className="num">{unitPrice(p.price, 'USD')}</td>
+                        <td className={'num ' + tone(p.spread ?? 0)}>{percentText(p.spread, true)}</td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      {history && <small>{tx('期初成本按记录日计入，内部换币和钱包互转不计入外部现金流。')}</small>}
     </div>
   )
 }
@@ -386,7 +528,7 @@ function Distribution({ view, filter, title }: Analysis & { title: string; filte
               className="cryptoPart"
               key={p.unit}
               onClick={() => filter(p.unit)}
-              aria-label={'查看 ' + p.unit + ' 交易'}
+              aria-label={tx('查看 {0} 交易', p.unit)}
             >
               <span style={{ background: sliceColor(i) }} />
               <b>{p.unit}</b>
@@ -396,7 +538,9 @@ function Distribution({ view, filter, title }: Analysis & { title: string; filte
           ))}
         </>
       ) : (
-        <p className="cryptoBlank">{view.value === null ? '核对数量与报价后可查看分布' : '当前没有持仓'}</p>
+        <p className="cryptoBlank">
+          {view.value === null ? tx('核对数量与报价后可查看分布') : tx('当前没有持仓')}
+        </p>
       )}
     </div>
   )
@@ -405,9 +549,20 @@ function Distribution({ view, filter, title }: Analysis & { title: string; filte
 function History({ view, today, title }: Analysis & { today: string; title: string }) {
   const dark = useDark()
   const [kind, set] = useState('invested')
-  const key = kind as 'invested' | 'gain' | 'value'
-  const points = [...view.history, { on: today, ...view }]
-  const labels = { invested: '净投入（含期初）', value: '市值', gain: '盈亏' }
+  const points = [...view.history, { on: today, ...view }].map((p, i) => ({
+    ...p,
+    ...view.performance.progress[i],
+  }))
+  const labels = {
+    invested: '净投入（含期初）',
+    value: '市值',
+    gain: '盈亏',
+    deposits: '累计投入（含期初）',
+    withdrawals: '累计回收',
+    realized: '已实现盈亏',
+    unrealized: '未实现盈亏',
+  }
+  const key = kind as keyof typeof labels
   const series = points.map((p) => (p[key] === null ? null : Number(p[key])))
   const usable = series.filter((n) => n !== null).length
   const { items, controls } = usePagination(points.slice().reverse(), 6)
@@ -415,31 +570,31 @@ function History({ view, today, title }: Analysis & { today: string; title: stri
     <div className="cryptoHistory">
       <div className="spaced">
         <h3>{title}</h3>
-        <Select name="投资趋势指标" value={kind} values={labels} onChange={set} />
+        <Select name={tx('投资趋势指标')} value={kind} values={systemLabels(labels)} onChange={set} />
       </div>
       {usable < 2 ? (
-        <p className="cryptoBlank">{view.mismatches ? '请先核对持仓差额' : '至少需要两个可用时点'}</p>
+        <p className="cryptoBlank">{view.mismatches ? tx('请先核对持仓差额') : tx('至少需要两个可用时点')}</p>
       ) : (
         <div className="cryptoPlot">
           <Draw
-            label={'Crypto ' + labels[key] + '趋势 · USD'}
+            label={tx('Crypto {0}趋势 · USD', tx(labels[key]))}
             option={{
               grid: { left: 1, right: 18, top: 12, bottom: 3, containLabel: true },
               tooltip: {
                 trigger: 'axis',
                 formatter: (items: { dataIndex: number }[]) => {
                   const p = points[items[0]?.dataIndex]
-                  return p ? p.on + '  ' + labels[key] + '\n' + dollars(p[key]) : ''
+                  return p ? p.on + '  ' + tx(labels[key]) + '\n' + dollars(p[key]) : ''
                 },
               },
               ...trendAxes(
-                points.map((p) => (p.on === today ? '今天' : p.on.slice(0, 7))),
+                points.map((p) => (p.on === today ? tx('今天') : p.on.slice(0, 7))),
                 dark,
               ),
               series: [
                 {
                   type: 'line',
-                  step: key === 'invested' ? 'end' : false,
+                  step: ['invested', 'deposits', 'withdrawals', 'realized'].includes(key) ? 'end' : false,
                   connectNulls: false,
                   data: series,
                   symbol: 'circle',
@@ -456,12 +611,12 @@ function History({ view, today, title }: Analysis & { today: string; title: stri
       )}
       {view.history.length > 0 && (
         <details className="cryptoDetails">
-          <summary>月末明细</summary>
+          <summary>{tx('月末明细')}</summary>
           <div className="cryptoHistoryRow">
-            <small>日期</small>
-            <small title="含期初成本">净投入</small>
-            <small>市值</small>
-            <small>盈亏</small>
+            <small>{tx('日期')}</small>
+            <small title={tx('含期初成本')}>{tx('净投入')}</small>
+            <small>{tx('市值')}</small>
+            <small>{tx('盈亏')}</small>
           </div>
           {items.map((p) => (
             <div className="cryptoHistoryRow" key={p.on}>

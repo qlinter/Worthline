@@ -177,6 +177,60 @@ def test_latest_twelve_confirmed_months_only_without_notes_or_duplicate_versions
     assert result["当前较最近月报变化"]["净资产"] == "0.00"
 
 
+def test_optional_risk_and_scenario_leave_all_private_values_on_device(http, monkeypatch):
+    calls = []
+
+    async def complete(_item, body):
+        calls.append(body)
+        return "Simulated reply"
+
+    monkeypatch.setattr(ai_provider, "complete", complete)
+    state = http.app.state.runtime
+    with state.vault.change() as b:
+        pid = position(b)
+    config(http)
+    options = analysis_options(http, language="en")
+    default = http.post(PREVIEW, json=options).json()
+    assert (
+        "Structure and risk" not in default["summary"]
+        and "Scenario (hypothetical)" not in default["summary"]
+    )
+    assert "English" in default["instructions"]
+    params = options | {
+        "extended": True,
+        "scenario": {"institution": "机构-私密", "expense": "123.45", "days": 90},
+    }
+    preview = http.post(PREVIEW, json=params)
+    assert preview.status_code == 200, preview.text
+    preview = preview.json()
+    assert str(preview["summary"]).isascii(), preview["summary"]
+    impact = preview["summary"]["Scenario (hypothetical)"]
+    assert impact["Simulated available cash"] == "0.00" and impact["Available cash change"] == "-100.00"
+    assert impact["Simulated cash flow"]["Extra expense"] == "1.00"
+    assert (
+        preview["summary"]["Structure and risk"]["Risk indicators (%)"]["Largest category share"]
+        == "100.00"
+    )
+    for private in ("私密", "123.45", "12345.67", str(pid)):
+        assert private not in str(preview)
+    packet = dict(params, previewId=preview["previewId"], confirm=True)
+    for override in (
+        dict(extended=False),
+        dict(language="zh"),
+        dict(scenario={}),
+        dict(scenario=params["scenario"] | {"extra": "ignored"}),
+    ):
+        assert http.post(SEND, json=packet | override).status_code == 409
+    for override in (dict(extended=1), dict(language="user text"), dict(scenario="wrong")):
+        assert http.post(SEND, json=packet | override).status_code == 422
+    assert not calls
+    assert http.post(SEND, json=packet).is_success
+    assert http.post(SEND, json=packet).status_code == 409 and len(calls) == 1
+    assert json.loads(calls[0]["messages"][1]["content"]) == preview["summary"]
+    assert "私密" not in str(calls)
+    assert state.vault.ledger.rev == 1
+
+
 def test_only_confirmed_preview_can_generate_once_and_cannot_be_replaced(http, monkeypatch):
     calls = []
 

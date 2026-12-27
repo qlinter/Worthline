@@ -1,7 +1,8 @@
+import { tx } from './i18n'
 // The window sees a readiness signal and returns only the outcome for a local blob.
 // The browser path needs no bridge and keeps its own download manager.
 type DesktopPort = {
-  postMessage: (signal: 'ready') => void
+  postMessage: (signal: 'ready' | 'language:zh' | 'language:en') => void
   addEventListener: (type: 'message', handler: (e: MessageEvent) => void) => void
   removeEventListener: (type: 'message', handler: (e: MessageEvent) => void) => void
 }
@@ -28,8 +29,8 @@ export function saveDownload(link: HTMLAnchorElement) {
         reject(
           Error(
             status === 'timeout'
-              ? '未收到保存结果，请检查目标文件夹。'
-              : '文件未保存，请检查文件名和保存位置。',
+              ? tx('未收到保存结果，请检查目标文件夹。')
+              : tx('文件未保存，请检查文件名和保存位置。'),
           ),
         )
     }

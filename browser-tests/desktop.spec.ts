@@ -20,6 +20,14 @@ const screenshot = async (page: Page, label: string) => {
   await page.screenshot({ path: 'tmp/screens/' + label + '.png', fullPage: true, animations: 'disabled' })
 }
 
+async function openPopulatedPage(page: Page, label: string) {
+  await checkPage(page, label)
+  if (label === pageTitles.checklist) {
+    await click(page, '上月')
+    await expect(page.locator('.monthLine:not(.monthHead)').first()).toBeVisible()
+  }
+}
+
 test('demo, pages and responsive layout', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -65,17 +73,15 @@ test('demo, pages and responsive layout', async ({ page }) => {
   await click(page, '恢复显示')
   for (const [key, label] of Object.entries(pageTitles)) {
     if (key === 'overview') continue
-    await checkPage(page, label)
+    await openPopulatedPage(page, label)
     await expect(page.locator('.panel').first()).toBeVisible()
-    if (key === 'checklist') {
-      await click(page, '上月')
-      await expect(page.locator('.monthLine:not(.monthHead)').first()).toBeVisible()
-    }
     if (key === 'history') {
-      await expect(page.locator('.attribution')).toBeVisible()
       await expect(page.locator('.periodGrid>button')).toHaveCount(3)
       await expect(page.locator('.periodGrid>button').first()).toBeEnabled()
       await expect(page.locator('.periodGrid>button').nth(1)).toBeDisabled()
+      await click(page, '变化归因')
+      await expect(page.locator('.attribution')).toBeVisible()
+      await click(page, '资产趋势')
     }
     await screenshot(page, key)
   }
@@ -84,11 +90,7 @@ test('demo, pages and responsive layout', async ({ page }) => {
   await expect(page.locator('.trendWrap svg').first()).toBeVisible()
   for (const [key, label] of Object.entries(pageTitles)) {
     await click(page, '展开导航')
-    await checkPage(page, label)
-    if (key === 'checklist') {
-      await click(page, '上月')
-      await expect(page.locator('.monthLine:not(.monthHead)').first()).toBeVisible()
-    }
+    await openPopulatedPage(page, label)
     await expect(page.locator('.panel').first()).toBeVisible()
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     expect.soft(width, key).toBeLessThanOrEqual(390)
@@ -128,6 +130,7 @@ test('book names in switching, account purposes, special assets and printed repo
   await expect(page.locator('.scopeHint')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '教育基金', exact: true })).toBeVisible()
   await checkPage(page, '历史分析')
+  await click(page, '历史报表')
   await page.locator('.historyTable button').first().click()
   await expect(dialog).toContainText('教育基金 · 确认于')
   await expect(page.locator('.printReport h1')).toContainText('教育基金 ·')
@@ -275,12 +278,11 @@ test('amounts, dates and input controls stay aligned across window widths', asyn
   await expect(page.locator('.accountEditor')).toHaveCount(0)
   for (const label of Object.values(pageTitles)) {
     if (await page.getByRole('button', { name: '展开导航' }).isVisible()) await click(page, '展开导航')
-    await checkPage(page, label)
-    if (label === '月度对账') {
-      await click(page, '上月')
-      await expect(page.locator('.monthLine:not(.monthHead)').first()).toBeVisible()
+    await openPopulatedPage(page, label)
+    if (label === '历史分析') {
+      await click(page, '变化归因')
+      await expect(page.locator('.attribution')).toBeVisible()
     }
-    if (label === '历史分析') await expect(page.locator('.attribution')).toBeVisible()
     for (const width of [320, 360, 390, 600, 621, 768, 801, 981, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 880 })
       await checkFit(page, label + ' ' + width)
@@ -849,11 +851,7 @@ test('long account names, large amounts and high-precision units fit without cli
   await expect(page.locator('.accountTable')).toContainText('0.025000000000000001')
   for (const label of ['账户与资产', '总览', '月度对账']) {
     await page.setViewportSize({ width: 1366, height: 940 })
-    await checkPage(page, label)
-    if (label === '月度对账') {
-      await click(page, '上月')
-      await expect(page.locator('.monthLine:not(.monthHead)').first()).toBeVisible()
-    }
+    await openPopulatedPage(page, label)
     for (const width of [320, 390, 768, 981, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       await checkFit(page, '长金额 ' + label + ' ' + width)
@@ -1009,6 +1007,7 @@ test('follows system theme, persists a manual choice and preserves work on switc
   await expect(dlg.getByText('重新对账')).toHaveCount(0)
   await click(page, '关闭')
   await checkPage(page, '历史分析')
+  await click(page, '历史报表')
   await expect(page.locator('.historyTable tbody tr').first()).toContainText('月报 v1')
   await checkPage(page, '账户与资产')
   await screenshot(page, 'dark-accounts')

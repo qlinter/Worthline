@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 from itertools import groupby
 
-from . import books, crypto_ledger, insights, specials, targets
+from . import books, crypto_ledger, currencies, insights, specials, targets
 from .accounts import DEBT, calculation, category_key, free_share
 from .common import ONE, ZERO, check, day, dec, is_month_end, money, num, stamp, string, today
 from .ledger import (
@@ -13,13 +13,12 @@ from .ledger import (
     ValuationInputs,
     active_events,
     all_accounts,
-    category_options,
     observe,
     validate_balances,
     valuation,
     valuations,
 )
-from .pricing import latest
+from .pricing import latest, prices_by_day
 
 
 def special_assets(book, on, *, scope=None):
@@ -32,7 +31,7 @@ def special_assets(book, on, *, scope=None):
         if row["on"] <= on:
             entries.setdefault(row["position"], []).append(row)
     sections = []
-    options = category_options(book)
+    options = inputs.options["category"]
     catalog = specials.catalog(book)
     crypto_ledger.populate_sections(
         book, catalog.values(), scope, lines, on, inputs.quotes, view["prices"]
@@ -49,13 +48,14 @@ def special_assets(book, on, *, scope=None):
         if section["kind"] == "goal":
             section["plan"] = targets.progress(book, total, section["id"])
         elif section["kind"] == "returns":
-            section["lines"] = [targets.store(p, entries.get(p["id"], [])) for p in matches]
+            section["lines"] = [targets.store(p, entries.get(p["id"], []), on) for p in matches]
     return {"sections": sections, "fields": specials.FIELDS}
 
 
-def major_changes(book, scope, start="", end=""):
+def major_changes(book, scope, start="", end="", *, owners=None):
     """Summarize only the selected journal entries, independently of valuations and statements."""
-    owners = books.scope_owners(book, scope)
+    if owners is None:
+        owners = books.scope_owners(book, scope)
     start = day(start) if start else ""
     end = day(end) if end else today()
     check(start <= end, "开始日期不能晚于结束日期")
@@ -222,10 +222,14 @@ def record_snapshot(book, result, key, kind, reports, diff, note, reason):
     on = result["on"]
     check(not result["missing"], "尚缺有效报价：" + "、".join(result["missing"]))
     referenced = {line["id"] for line in result["lines"]}
+    used = {line["unit"] for line in result["lines"]} | set(result["prices"])
     return book.put(
         "snapshot",
         {
             **result,
+            "currencies": {
+                k: r for k, r in currencies.catalog(book).items() if k in used and not r["builtin"]
+            },
             "period": key,
             "kind": kind,
             "version": len(reports) + 1,
@@ -238,6 +242,11 @@ def record_snapshot(book, result, key, kind, reports, diff, note, reason):
             "events": active_events(book.all("event"), on),
             "evidence": [
                 f for f in book.all("evidence") if f["position"] in referenced and f["on"] <= on
+            ],
+            "sections": [
+                {k: s[k] for k in ("id", "name", "categories")}
+                for s in specials.catalog(book).values()
+                if s["kind"] in ("goal", "summary", "returns") and s["categories"]
             ],
             "rule": "0.1",
             "issues": list(result["stale"]),
@@ -268,7 +277,7 @@ def contribution(line):
     return D(line["cny"]) * line["sign"] if line else ZERO
 
 
-def compare(a, b, *, format_value=money):
+def compare(a, b, *, format_value=money, details=False):
     check(a["scope"] == b["scope"] and a["on"] <= b["on"], "请选择同一范围，并按时间先后排列")
     check(not a["missing"] and not b["missing"], "缺少报价，暂不能完整对比")
     old = {p["id"]: p for p in a["lines"]}
@@ -314,6 +323,8 @@ def compare(a, b, *, format_value=money):
                 "to": format_value(contribution(y)),
             }
         )
+        if details:
+            accounts[-1].update(fx="0", market="0")
         if not x or not y:
             if k not in related and not (x or y).get("transit"):
                 fields["scope"] += delta
@@ -327,8 +338,12 @@ def compare(a, b, *, format_value=money):
         q = D(x["value"]) * x["sign"]
         p0, p1 = D(x["price"]), D(y["price"])
         r0, r1 = D(x["fx"]), D(y["fx"])
-        fields["market"] += q * (p1 - p0) * r0
-        fields["fx"] += q * p1 * (r1 - r0)
+        market = q * (p1 - p0) * r0
+        fx = q * p1 * (r1 - r0)
+        fields["market"] += market
+        fields["fx"] += fx
+        if details:
+            accounts[-1].update(fx=dec(fx), market=dec(market))
         if y["category"] in ("门店权益", "球星卡") and y.get("basis") and k not in related:
             fields["manual"] += (D(y["value"]) - D(x["value"])) * p1 * r1 * y["sign"]
     total = D(b["net"]) - D(a["net"])
@@ -396,11 +411,11 @@ def cash_outlook(view, plans, *, windows=insights.CASH_WINDOWS):
     selected = [p for p in plans if p.get("book", "main") in owners]
     on = date.fromisoformat(view["on"])
     limits = {days: (on + timedelta(days=days)).isoformat() for days in windows}
-    schedule, unknown = _cash_schedule(view, selected, max(limits.values()))
+    schedule, unknown = cash_schedule(view, selected, max(limits.values()))
     return {
         "plans": selected,
         "liquidity": [
-            _cash_window(
+            cash_window(
                 view,
                 days,
                 [r for r in schedule if r["due"] <= end],
@@ -415,7 +430,7 @@ def liquidity(view, plans, days=30):
     return cash_outlook(view, plans, windows=(days,))["liquidity"][0]
 
 
-def _cash_schedule(view, plans, end):
+def cash_schedule(view, plans, end):
     on = view["on"]
     schedule = []
     unknown = []
@@ -481,7 +496,7 @@ def _cash_schedule(view, plans, end):
     return schedule, unknown
 
 
-def _cash_window(view, days, schedule, unknown):
+def cash_window(view, days, schedule, unknown):
     on = view["on"]
     cash = D(view["cash"])
     low = cash
@@ -527,17 +542,19 @@ def refresh_estimates(book, since, *, position=None, until=None):
             default=today(),
         )
         dates = {on for on in dates if on < following}
-    for on in sorted(dates):
-        record_estimate(book, on, inputs=inputs)
+    if dates:
+        for on, prices in prices_by_day(book, dates, inputs.quotes):
+            record_estimate(book, on, inputs=inputs, prices=prices)
 
 
-def record_estimate(book, on, *, inputs=None):
+def record_estimate(book, on, *, inputs=None, prices=None):
     if on >= today():
         return
     saved = removed = False
-    for scope, v in valuations(book, on, inputs=inputs).items():
+    values = valuations(book, on, inputs=inputs, prices=prices, summary=True)
+    for scope, v in values.items():
         key = scope + ":" + on
-        if v["lines"] and not v["missing"] and not v["stale"]:
+        if v["count"] and not v["missing"] and not v["stale"]:
             book.put(
                 "estimate",
                 {

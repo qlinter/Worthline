@@ -1,16 +1,22 @@
+import { isEnglish, locale } from './i18n'
+
 type Amount = number | string | null | undefined
 const symbols = { CNY: '¥', USD: '$' }
 type Currency = keyof typeof symbols
-const printers = new Map<number, Intl.NumberFormat>()
+const printers = new Map<string, Intl.NumberFormat>()
 
 // Pass decimal strings straight to Intl. Converting to a float first can change cents above 2^53.
 function fixed(n: Amount, digits: number, signed: boolean, prefix = '', suffix = '') {
   if (typeof n === 'string') n = n.trim()
   if (n == null || n === '' || !Number.isFinite(Number(n))) return '—'
-  let printer = printers.get(digits)
+  const id = locale() + digits
+  let printer = printers.get(id)
   if (!printer) {
-    printer = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-    printers.set(digits, printer)
+    printer = new Intl.NumberFormat(locale(), {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    })
+    printers.set(id, printer)
   }
   const magnitude = typeof n === 'number' ? Math.abs(n) : n.replace(/^[+-]/, '')
   const value = printer.format(magnitude as number)
@@ -51,6 +57,17 @@ export function unitPrice(value: string | null | undefined, base?: Currency) {
 }
 
 export function axisAmount(value: number) {
+  if (isEnglish()) {
+    for (const [scale, suffix] of [
+      [1e12, 'T'],
+      [1e9, 'B'],
+      [1e6, 'M'],
+      [1e3, 'K'],
+    ] as const) {
+      if (Math.abs(value) >= scale) return qty(+(value / scale).toFixed(2)) + suffix
+    }
+    return qty(value)
+  }
   return Math.abs(value) >= 10000 ? qty(+(value / 10000).toFixed(2)) + '万' : qty(value)
 }
 

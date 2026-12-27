@@ -7,14 +7,11 @@
   display: flex;
   align-items: center;
 }
-.formGrid > .field > :is(select, input) {
-  height: 42px;
-}
 .formGrid > .field > input[inputmode='decimal'] {
   text-align: right;
 }
 .accountTable td:nth-child(2) .tag {
-  max-width: 10em;
+  max-width: min(14em, 100%);
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;
@@ -52,7 +49,7 @@
 .accountEditor .currentBalance {
   margin-bottom: 16px;
   padding-top: 0;
-  font-size: 13px;
+  font-size: var(--type-caption);
   gap: 10px;
   flex-wrap: wrap;
 }
@@ -116,7 +113,7 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--type-caption);
   color: var(--muted);
   margin-top: -5px;
 }
@@ -141,7 +138,7 @@
 }
 .accountRelations .link {
   justify-self: end;
-  font-size: 14px;
+  font-size: var(--type-control);
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: right;
@@ -177,7 +174,7 @@
 }
 .optionFieldHead small,
 .optionFieldHead .link {
-  font-size: 12px;
+  font-size: var(--type-small);
   font-weight: 500;
 }
 .optionFieldHead .link {
@@ -224,7 +221,7 @@
 }
 .categoryMethod p,
 .methodChange small {
-  font-size: 13px;
+  font-size: var(--type-caption);
   line-height: 1.65;
   color: var(--sub);
   margin: 0;
@@ -237,7 +234,7 @@
 }
 .methodChange .link {
   flex: none;
-  font-size: 13px;
+  font-size: var(--type-caption);
 }
 .relatedAccounts {
   background: var(--panel-faint);
@@ -263,7 +260,7 @@
   }
   .specialFilter select {
     padding-inline: 10px 30px;
-    font-size: 13px;
+    font-size: var(--type-caption);
   }
   .specialFilter svg {
     right: 9px;
@@ -319,17 +316,17 @@
 @media (max-width: 355px) {
   .optionEditor .actions .btn {
     padding-inline: 7px;
-    font-size: 13px;
+    font-size: var(--type-caption);
   }
   .optionEditor .actions > .negative {
-    font-size: 12px;
+    font-size: var(--type-small);
   }
 }
 
 .folderPath {
   margin: 12px 0 8px;
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--type-caption);
   overflow-wrap: anywhere;
 }
 .folderEntries {
@@ -347,7 +344,7 @@
   width: 100%;
   overflow-wrap: anywhere;
   border-radius: 6px;
-  font-size: 14px;
+  font-size: var(--type-control);
 }
 .folderEntries button svg {
   color: var(--accent);
@@ -359,12 +356,12 @@
 .folderEntries p {
   padding: 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-caption);
 }
 
 .maturityFields > .check {
   align-self: end;
-  min-height: 42px;
+  min-height: var(--control-height);
   margin: 0;
 }
 @media (max-width: 680px) {
@@ -375,7 +372,7 @@
 .ruleHint {
   margin: 0;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--type-small);
   line-height: 1.55;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -421,7 +418,7 @@
 }
 .ruleOverride summary {
   color: var(--accent-ink);
-  font-size: 13px;
+  font-size: var(--type-caption);
   margin: 0;
   cursor: pointer;
 }

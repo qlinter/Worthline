@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import { cash, axisAmount } from './amounts'
 import { lazy, Suspense, type ComponentProps } from 'react'
 import { monthNumber, type Point } from './reports'
@@ -20,7 +21,7 @@ export function Donut({ data, dimension }: { data: Slice[]; dimension: string })
   const rows = data.map((d, i) => ({ ...d, itemStyle: { color: sliceColor(i) } }))
   return (
     <Draw
-      label={'资产' + dimension + '占比'}
+      label={tx('资产{0}占比', dimension)}
       option={{
         tooltip: {
           trigger: 'item',
@@ -79,11 +80,15 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
   const array: (Point | null)[] = [],
     labels: string[] = []
   points.forEach((p, i) => {
-    if (i && !p.estimated && !points[i - 1].estimated) {
-      if (monthNumber(p.date) - monthNumber(points[i - 1].date) > 1) {
-        array.push(null)
-        labels.push('缺失月份')
-      }
+    const prev = points[i - 1]
+    const gap =
+      prev &&
+      (p.estimated || prev.estimated
+        ? Date.parse(p.date) - Date.parse(prev.date) > 86400000
+        : monthNumber(p.date) - monthNumber(prev.date) > 1)
+    if (p.changed || gap) {
+      array.push(null)
+      labels.push(p.changed ? tx('合并范围不同或未知') : tx('缺失月份'))
     }
     labels.push(p.date)
     array.push(p)
@@ -106,13 +111,13 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
         return p
           ? p.date +
               '  ' +
-              (p.current ? '当前估值' : p.estimated ? '日终估算' : '已确认') +
+              (p.current ? tx('当前估值') : p.estimated ? tx('日终估算') : tx('已确认')) +
               '\n' +
               cash(p.value)
-          : '未对账'
+          : tx('未对账')
       },
     },
-    ...trendAxes(labels, dark, (s, i) => (array[i]?.current ? '今天' : array[i] ? shortDate(s) : '···')),
+    ...trendAxes(labels, dark, (s, i) => (array[i]?.current ? tx('今天') : array[i] ? shortDate(s) : '···')),
     series: [
       {
         ...base,
@@ -158,7 +163,7 @@ export function Trend({ points, onSelect }: { points: Point[]; onSelect?: (p: Po
   return (
     <Draw
       option={option}
-      label="净资产变化趋势"
+      label={tx('净资产变化趋势')}
       select={(i) => {
         if (array[i]) onSelect?.(array[i]!)
       }}

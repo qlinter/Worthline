@@ -99,17 +99,24 @@ def release_line(revision: str, released: date, digest: str):
 
 
 def portable_documents(build_line=""):
-    """Build both portable documents from the same manual as in-app help."""
+    """Build portable notes in both languages from the in-app manuals."""
+
+    def section(manual, title, heading):
+        if not manual.startswith(f"# {title}\n\nv{VERSION} "):
+            raise ValueError(f"{title} version does not match the executable")
+        parts = manual.split(f"\n## {heading}\n")
+        if len(parts) != 2 or not (body := parts[1].split("\n## ", 1)[0].strip()):
+            raise ValueError(f"{title} requires one '{heading}' section")
+        return f"## {heading}\n\n{body}"
+
     manual = (ROOT / "docs" / "使用说明.md").read_text(encoding="utf-8")
-    if not manual.startswith(f"# Worthline 使用说明\n\nv{VERSION} "):
-        raise ValueError("使用说明版本与程序不一致")
-    heading = "## 启动与升级"
-    parts = manual.split(f"\n{heading}\n")
-    if len(parts) != 2:
-        raise ValueError("使用说明需要一个启动与升级章节")
-    instructions = parts[1].split("\n## ", 1)[0].strip()
-    if not instructions:
-        raise ValueError("启动与升级不能为空")
+    guide = (ROOT / "docs" / "UserGuide.md").read_text(encoding="utf-8")
+    zh = section(manual, "Worthline 使用说明", "启动与升级")
+    en = section(guide, "Worthline User Guide", "Starting and upgrading")
     build = f"\n{build_line}" if build_line else ""
-    notes = f"# Worthline v{VERSION} · Windows x64{build}\n\n{heading}\n\n{instructions}\n"
-    return {"使用说明.txt": manual.encode("utf-8-sig"), "RELEASE.md": notes.encode()}
+    notes = f"# Worthline v{VERSION} · Windows x64{build}\n\n{zh}\n\n{en}\n"
+    return {
+        "使用说明.txt": manual.encode("utf-8-sig"),
+        "UserGuide.txt": guide.encode("utf-8-sig"),
+        "RELEASE.md": notes.encode(),
+    }

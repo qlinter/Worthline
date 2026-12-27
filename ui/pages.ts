@@ -11,6 +11,7 @@ export const pageTitles = {
   ai: 'AI 分析',
   data: '数据管理',
   markets: '行情中心',
+  currencies: '币种管理',
 } as const
 export type Page = keyof typeof pageTitles
 
@@ -27,7 +28,7 @@ export const sections: Section[] = [
   { page: 'special', label: pageTitles.special },
   { page: 'payments', label: pageTitles.payments },
   { page: 'checklist', label: '盘点与分析', tabs: analysisPages },
-  { page: 'data', label: '数据与行情', tabs: ['data', 'markets'] },
+  { page: 'data', label: '数据与行情', tabs: ['data', 'markets', 'currencies'] },
 ]
 
 export const guideBasics = '账本、账户、分类与专项'

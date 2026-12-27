@@ -14,7 +14,7 @@ def mapped_preview(book, owner, section, tables, choices=None):
     check(owner in books.names(book, owners=True), "请选择所属账本")
     layouts = crypto_table.describe(tables, choices)
     pending = choices is None and any(not crypto_table.complete(t) for t in layouts)
-    rows = [] if pending else crypto_table.records(tables, layouts, coins)
+    rows = [] if pending else crypto_table.records(tables, layouts, coins | crypto.fiats(book))
     pinned, legacy_days = _review(book, owner, section, rows, coins) if rows else ({}, [])
     return dict(
         id=uid(),
@@ -40,6 +40,7 @@ def public(doc):
 
 
 def _review(book, owner, section, rows, coins):
+    fiat = crypto.fiats(book)
     seen = crypto.ExecutionIndex(book, section, owner)
     prices = crypto.DailyPrices(book)
     pinned = {}
@@ -48,7 +49,7 @@ def _review(book, owner, section, rows, coins):
             continue
         try:
             options = [
-                crypto.normalize({**r, "sell": sell}, owner, coins)
+                crypto.normalize({**r, "sell": sell}, owner, coins, fiat)
                 for sell in r.get("mixed", [r["sell"]])
             ]
             keys = [crypto.identity(option) for option in options]
@@ -98,6 +99,7 @@ def _selection(book, doc, data):
     choices = data["choices"]
     check(isinstance(choices, dict) and choices, "请勾选交易")
     check(choices.keys() <= {r["key"] for r in doc["rows"]}, "原表行不匹配，请重新预览")
+    fiat = crypto.fiats(book)
     seen = crypto.ExecutionIndex(book, section, owner)
     selected = []
 
@@ -113,7 +115,7 @@ def _selection(book, doc, data):
 
     def execution(r):
         line = r["line"] if r["sheet"] in oldest_first else -r["line"]
-        return (r["on"], r.get("clock") or "", r["sell"] not in crypto.FIAT, line)
+        return (r["on"], r.get("clock") or "", r["sell"] not in fiat, line)
 
     for raw in sorted(doc["rows"], key=execution):
         if raw["key"] not in choices:
@@ -123,7 +125,7 @@ def _selection(book, doc, data):
             check(isinstance(item, dict), "请核对导入选项")
             check(not raw.get("error"), "请先更正原表")
             for leg in split(raw, item):
-                trade = crypto.normalize(leg, owner, coins)
+                trade = crypto.normalize(leg, owner, coins, fiat)
                 trade["section"] = section
                 if raw.get("clock"):
                     trade["clock"] = raw["clock"]

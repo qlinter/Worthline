@@ -71,18 +71,18 @@ export async function lastMonth(page: Page) {
   return date.toISOString().slice(0, 10)
 }
 
-export async function openDemo(page: Page) {
+export async function openDemo(page: Page, language: 'zh' | 'en' = 'zh') {
   await page.goto('/')
   await expect(page.locator('.welcome')).toBeVisible()
-  await page.evaluate(async () => {
+  await page.evaluate(async (lang) => {
     const response = await fetch('/api/auth', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Worthline': 'local' },
+      headers: { 'Content-Type': 'application/json', 'X-Worthline': 'local', 'X-Worthline-Language': lang },
       body: JSON.stringify({ action: 'demo' }),
     })
     if (!response.ok) throw new Error(await response.text())
     sessionStorage.setItem('worthline.session', (await response.json()).token)
-  })
+  }, language)
   await page.reload()
   await expect(page.locator('.bigNet')).toBeVisible()
 }

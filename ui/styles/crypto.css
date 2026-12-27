@@ -8,7 +8,7 @@
 .cryptoJournal {
   display: flex;
   flex-direction: column;
-  gap: 17px;
+  gap: var(--gap);
 }
 .cryptoHeading,
 .cryptoActions,
@@ -33,7 +33,7 @@
   text-wrap: balance;
 }
 .cryptoJournal h3 {
-  font-size: 15px;
+  font-size: var(--type-body);
 }
 .cryptoJournal small,
 .cryptoEditor small,
@@ -51,7 +51,6 @@
 .cryptoJournal .cryptoEstimates {
   align-self: flex-start;
   margin-top: -8px;
-  font-variant-numeric: tabular-nums;
 }
 .cryptoSummary {
   margin: 0;
@@ -116,7 +115,7 @@
 }
 .cryptoFacts dd {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: var(--type-control);
   font-weight: 600;
   white-space: pre-wrap;
 }
@@ -166,7 +165,7 @@
   text-align: left;
   white-space: normal;
   padding: 9px 0;
-  font-size: 14px;
+  font-size: var(--type-control);
   gap: 9px;
 }
 .cryptoPart > span {
@@ -193,7 +192,7 @@
   width: auto;
   min-height: 32px;
   height: 32px;
-  font-size: 13px;
+  font-size: var(--type-caption);
   padding: 4px 9px;
 }
 .cryptoHistoryRow {
@@ -202,7 +201,7 @@
   gap: 7px;
   padding: 6px 0;
   text-align: right;
-  font-size: 13px;
+  font-size: var(--type-caption);
 }
 .cryptoHistoryRow > :first-child {
   text-align: left;
@@ -214,7 +213,7 @@
   .cryptoHistoryRow {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
-    font-size: 12px;
+    font-size: var(--type-small);
   }
   .cryptoHistoryRow > :first-child {
     grid-column: 1/-1;
@@ -235,7 +234,7 @@
 }
 .cryptoIssues {
   gap: 8px 20px;
-  font-size: 13px;
+  font-size: var(--type-caption);
   color: var(--warning);
   background: var(--warning-bg);
   padding: 10px 14px;
@@ -256,7 +255,7 @@
 .cryptoBlank {
   text-align: center;
   padding: 30px 10px;
-  font-size: 14px;
+  font-size: var(--type-control);
   color: var(--muted);
 }
 .cryptoStart,
@@ -273,7 +272,7 @@
   flex: 1 1 250px;
 }
 .cryptoSheetHelp p {
-  font-size: 14px;
+  font-size: var(--type-control);
   color: var(--sub);
   margin: 5px 0;
 }
@@ -283,7 +282,7 @@
 }
 .cryptoDetails summary {
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--type-caption);
   font-weight: 600;
 }
 .cryptoReview .check {
@@ -305,7 +304,6 @@
 }
 .cryptoTable {
   table-layout: fixed;
-  font-variant-numeric: tabular-nums;
 }
 .cryptoTable :is(th, td) {
   padding: 12px 14px;
@@ -313,7 +311,7 @@
   white-space: normal;
 }
 .cryptoTable td {
-  font-size: 14px;
+  font-size: var(--type-control);
 }
 .cryptoTable :is(td, th):first-child {
   text-align: left;
@@ -440,7 +438,7 @@
   width: auto;
   min-width: 0;
   max-width: 100%;
-  font-size: 14px;
+  font-size: var(--type-control);
 }
 .cryptoQuickFilters select {
   height: 36px;
@@ -484,7 +482,7 @@
 }
 .cryptoExtras summary {
   list-style: none;
-  font-size: 14px;
+  font-size: var(--type-control);
 }
 .cryptoExtras summary > small {
   font-weight: 400;
@@ -522,7 +520,7 @@
 }
 .cryptoPreview {
   padding: 0;
-  font-size: 14px;
+  font-size: var(--type-control);
 }
 .cryptoFile[hidden] {
   display: none;
@@ -558,7 +556,7 @@
   border-radius: 12px 12px 0 0;
   padding: 9px 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-caption);
 }
 .cryptoPreviewItem {
   padding: 10px 12px;
@@ -649,7 +647,7 @@
     padding: 14px;
   }
   .cryptoSummary small {
-    font-size: 12px;
+    font-size: var(--type-small);
   }
   .cryptoTable .cryptoMore td {
     padding: 12px 10px;
@@ -682,7 +680,7 @@
   .cryptoTransactions .cryptoLine td:first-child {
     grid-column: 1/-1;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--type-small);
   }
   .cryptoTransactions .cryptoLine td:first-child small {
     display: inline;
@@ -700,7 +698,7 @@
   }
   .cryptoPositions :is(td, th) {
     padding-inline: 3px;
-    font-size: 12px;
+    font-size: var(--type-small);
   }
   .cryptoCoin {
     gap: 5px;
@@ -711,7 +709,7 @@
     padding-inline: 9px;
   }
   .cryptoNav .cryptoActions .btn {
-    font-size: 13px;
+    font-size: var(--type-caption);
     padding-inline: 8px;
   }
 }
@@ -767,7 +765,7 @@
   }
   .cryptoTable :is(th, td) {
     padding: 9px 6px;
-    font-size: 13px;
+    font-size: var(--type-caption);
   }
   .cryptoTable :is(td, th):last-child:not(:first-child) {
     width: 32px;
@@ -793,7 +791,7 @@
     flex: 1 1 110px;
   }
   .cryptoHistoryRow {
-    font-size: 12px;
+    font-size: var(--type-small);
   }
   .cryptoPreviewHead {
     display: none;
@@ -825,25 +823,24 @@
     display: block;
   }
   .cryptoPositions thead tr {
-    display: flex;
-    align-items: center;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
+    column-gap: 4px;
     background: var(--panel-faint);
     border-radius: 7px;
-    padding-inline: 6px;
+    padding: 7px 4px;
   }
   .cryptoTable.cryptoPositions th {
-    padding-inline: 0;
-    font-size: 12px;
+    padding: 0;
+    font-size: var(--type-small);
     white-space: nowrap;
     border: 0;
     background: none;
   }
-  .cryptoPositions th:nth-child(3) {
-    margin-left: auto;
-  }
-  .cryptoPositions th:is(:first-child, :nth-child(3))::after {
-    content: ' / ';
-    white-space: pre;
+  .cryptoPositions th:nth-child(2) {
+    text-align: left;
   }
   .cryptoPositions .cryptoLine {
     display: grid;
@@ -879,7 +876,7 @@
     grid-row: 1/3;
   }
   .cryptoPositions .cryptoLine td:nth-child(odd):not(:last-child) {
-    font-size: 14px;
+    font-size: var(--type-control);
   }
   .cryptoCoin i {
     display: none;
@@ -914,7 +911,7 @@
     gap: 6px;
   }
   .cryptoImport:has(.mapping, .executionRow) .actions button {
-    font-size: 13px;
+    font-size: var(--type-caption);
     min-width: 0;
     padding-inline: 7px;
   }
@@ -923,7 +920,7 @@
   }
 
   .cryptoHistoryRow {
-    font-size: 12px;
+    font-size: var(--type-small);
     gap: 3px;
   }
   .cryptoHistory .spaced {
@@ -932,12 +929,8 @@
   .cryptoPreviewItem {
     padding-inline: 8px;
   }
-  .cryptoPreviewRow > div:nth-child(3)::before {
-    content: '卖出 ';
-    color: var(--muted);
-  }
-  .cryptoPreviewRow > div:nth-child(4)::before {
-    content: '买入 ';
+  .cryptoPreviewRow > div[data-label]::before {
+    content: attr(data-label) ' ';
     color: var(--muted);
   }
 }

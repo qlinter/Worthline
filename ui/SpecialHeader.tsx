@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import type { ReactNode } from 'react'
 import type { Line } from './types'
 import { ArrowLeft, ChevronRight, Pencil, Settings2 } from 'lucide-react'
@@ -18,12 +19,17 @@ export function SpecialHeader({
 }) {
   const { go, open } = useBook()
   const Icon = icons[row.kind]
-  const show = '查看详情 ' + row.name
+  const show = tx('查看详情 {0}', row.name)
   return (
     <>
       <header className="specialHeader">
         {!compact && (
-          <FlatAction icon={ArrowLeft} label="全部专项" title="返回全部专项" onClick={() => go('special')} />
+          <FlatAction
+            icon={ArrowLeft}
+            label={tx('全部专项')}
+            title={tx('返回全部专项')}
+            onClick={() => go('special')}
+          />
         )}
         <div className="specialIdentity">
           <span className={'specialMark mark-' + row.kind}>
@@ -35,7 +41,7 @@ export function SpecialHeader({
                 <button
                   className="specialSee"
                   aria-label={show}
-                  title={'查看' + row.name + '详情'}
+                  title={tx('查看{0}详情', row.name)}
                   onClick={onView ?? (() => go('special', row.id))}
                 >
                   <span>{row.name}</span>
@@ -51,8 +57,8 @@ export function SpecialHeader({
         <FlatAction
           icon={Settings2}
           className="specialEdit"
-          label={'编辑专项 ' + row.name}
-          title="编辑专项"
+          label={tx('编辑专项 {0}', row.name)}
+          title={tx('编辑专项')}
           onClick={() => open({ type: 'special', id: row.id })}
         />
       </header>
@@ -83,7 +89,7 @@ export function SpecialBalance({
         <button
           type="button"
           className="textBtn"
-          title="查看账户"
+          title={tx('查看账户')}
           onClick={() => open({ type: 'detail', id: row.id, holding: row })}
         >
           {row.name}
@@ -96,8 +102,8 @@ export function SpecialBalance({
         </button>
         <FlatAction
           icon={Pencil}
-          title="编辑账户"
-          label={'编辑 ' + row.name}
+          title={tx('编辑账户')}
+          label={tx('编辑 {0}', row.name)}
           onClick={() => open({ type: 'position', id: row.id, line: row })}
         />
       </div>

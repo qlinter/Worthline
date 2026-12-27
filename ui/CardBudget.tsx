@@ -1,3 +1,4 @@
+import { isEnglish, tx } from './i18n'
 import { cash, sumValues, percentText } from './amounts'
 import { useEffect, useRef, useState } from 'react'
 import type { Metrics, Section } from './specials'
@@ -40,7 +41,14 @@ export type CardBudgetSummary = {
   net: string
 }
 
-const monthName = (month: string) => month.slice(0, 4) + ' 年 ' + Number(month.slice(5)) + ' 月'
+const monthName = (month: string) =>
+  isEnglish()
+    ? new Date(month + '-01T00:00:00Z').toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      })
+    : month.slice(0, 4) + ' 年 ' + Number(month.slice(5)) + ' 月'
 
 export function CardBudget({
   data,
@@ -69,15 +77,19 @@ export function CardBudget({
   const over = Number(current?.over) > 0
   const { items, controls } = usePagination(rows, 12)
 
-  const action = current ? '更新本月' : '填写本月'
+  const action = tx(current ? '更新本月' : '填写本月')
   const visible = (key: string) => !hidden.includes(key)
   const shortLabels = { budget: '预算', spent: '已消费', surplus: '剩余', over: '超支' }
   const delta = over ? 'over' : 'surplus'
   return (
     <div className="cardBudget">
       <div className="budgetHead">
-        <h3>{Number(month.slice(5))} 月消费</h3>
-        <button className="quietAction" onClick={() => edit({ data, month })} title={action + '预算与消费'}>
+        <h3>{isEnglish() ? monthName(month) + ' · ' + tx('月消费') : Number(month.slice(5)) + ' 月消费'}</h3>
+        <button
+          className="quietAction"
+          onClick={() => edit({ data, month })}
+          title={tx('{0}预算与消费', action)}
+        >
           <PencilLine size={15} aria-hidden />
           {action}
         </button>
@@ -87,14 +99,14 @@ export function CardBudget({
           (key) =>
             visible(key) && (
               <div key={key}>
-                <small>{section.labels[key] || shortLabels[key]}</small>
+                <small>{section.labels[key] || tx(shortLabels[key])}</small>
                 <strong
                   className={
                     key === delta && Number(current?.[key]) > 0 ? (over ? 'negative' : 'positive') : ''
                   }
                 >
                   {current?.[key] == null && (key === 'budget' || key === 'spent')
-                    ? '待填写'
+                    ? tx('待填写')
                     : cash(current?.[key])}
                 </strong>
               </div>
@@ -106,42 +118,54 @@ export function CardBudget({
           <div className="meter grow">
             <i className={over ? 'down' : ''} style={{ width: Math.min(100, ratio) + '%' }} />
           </div>
-          <small className={over ? 'negative' : ''}>已用 {percentText(ratio)}</small>
+          <small className={over ? 'negative' : ''}>
+            {tx('已用')} {percentText(ratio)}
+          </small>
         </div>
       ) : over ? (
-        <small className="negative">零预算 · 全额超支</small>
+        <small className="negative">{tx('零预算 · 全额超支')}</small>
       ) : null}
       {!compact && (
         <>
           <div className="budgetArchive">
-            <h3>累计</h3>
+            <h3>{tx('累计')}</h3>
             <FlatAction
               icon={CalendarPlus}
-              label="补录往月"
+              label={tx('补录往月')}
               onClick={() => edit({ data, month: previousMonthEnd(month).slice(0, 7) })}
             />
             {(!!rows.length || data.overBase !== null) && (
-              <FlatAction icon={Download} label="导出预算与消费" onClick={() => showExport(true)} />
+              <FlatAction icon={Download} label={tx('导出预算与消费')} onClick={() => showExport(true)} />
             )}
           </div>
           <div className="budgetTotals">
             {!hidden.includes('months') && (
               <div>
                 <small>{labels.months}</small>
-                <strong>{complete} 个月</strong>
-                {pending > 0 && <small className="negative">{pending} 个月待补全</small>}
+                <strong>
+                  {complete} {tx('个月')}
+                </strong>
+                {pending > 0 && (
+                  <small className="negative">
+                    {pending} {tx('个月待补全')}
+                  </small>
+                )}
               </div>
             )}
             {!hidden.includes('totalOver') && (
               <div className="budgetOver">
                 <div className="budgetOverHead">
                   <small>{labels.totalOver}</small>
-                  <FlatAction icon={SlidersHorizontal} label="基数调节" onClick={() => adjust(data)} />
+                  <FlatAction icon={SlidersHorizontal} label={tx('基数调节')} onClick={() => adjust(data)} />
                 </div>
                 <strong className={+totalOver > 0 ? 'negative' : ''}>
                   {hasTotals ? cash(totalOver) : '—'}
                 </strong>
-                {Number(data.overBase) !== 0 && <small>基数 {cash(data.overBase, true)}</small>}
+                {Number(data.overBase) !== 0 && (
+                  <small>
+                    {tx('基数')} {cash(data.overBase, true)}
+                  </small>
+                )}
               </div>
             )}
             {!hidden.includes('totalSurplus') && (
@@ -155,7 +179,8 @@ export function CardBudget({
                 <small>{labels.net}</small>
                 <strong className={+net > 0 ? 'negative' : +net < 0 ? 'positive' : ''}>
                   {hasTotals
-                    ? (+net > 0 ? '净超支 ' : +net < 0 ? '净节余 ' : '已持平 ') + cash(net.replace(/^-/, ''))
+                    ? (+net > 0 ? tx('净超支 ') : +net < 0 ? tx('净节余 ') : tx('已持平 ')) +
+                      cash(net.replace(/^-/, ''))
                     : '—'}
                 </strong>
               </div>
@@ -163,15 +188,19 @@ export function CardBudget({
           </div>
           {!!rows.length && (
             <details className="budgetHistory">
-              <summary>月度记录 · {rows.length} 个月</summary>
+              <summary>
+                {tx('月度记录 ·')} {rows.length} {tx('个月')}
+              </summary>
               {complete > 0 && (
                 <p className="row wrap budgetSum">
-                  <small>已填完整的 {complete} 个月</small>
+                  <small>
+                    {tx('已填完整的')} {complete} {tx('个月')}
+                  </small>
                   <span>
-                    预算合计 <b>{cash(data.totalBudget)}</b>
+                    {tx('预算合计')} <b>{cash(data.totalBudget)}</b>
                   </span>
                   <span>
-                    消费合计 <b>{cash(data.totalSpent)}</b>
+                    {tx('消费合计')} <b>{cash(data.totalSpent)}</b>
                   </span>
                 </p>
               )}
@@ -179,13 +208,13 @@ export function CardBudget({
                 <table>
                   <thead>
                     <tr>
-                      <th>月份</th>
-                      <th className="num">月度预算</th>
-                      <th className="num">实际消费</th>
-                      <th className="num">超支</th>
-                      <th className="num">节余</th>
-                      <th>备注</th>
-                      <th className="num">操作</th>
+                      <th>{tx('月份')}</th>
+                      <th className="num">{tx('月度预算')}</th>
+                      <th className="num">{tx('实际消费')}</th>
+                      <th className="num">{tx('超支')}</th>
+                      <th className="num">{tx('节余')}</th>
+                      <th>{tx('备注')}</th>
+                      <th className="num">{tx('操作')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -193,25 +222,28 @@ export function CardBudget({
                       <tr key={r.month}>
                         <td>
                           {r.month}
-                          {r.over === null && <small>待补全</small>}
+                          {r.over === null && <small>{tx('待补全')}</small>}
                         </td>
-                        <td className="num" data-label="月度预算">
+                        <td className="num" data-label={tx('月度预算')}>
                           {cash(r.budget)}
                         </td>
-                        <td className="num" data-label="实际消费">
+                        <td className="num" data-label={tx('实际消费')}>
                           {cash(r.spent)}
                         </td>
-                        <td className={'num ' + (Number(r.over) > 0 ? 'negative' : '')} data-label="超支">
+                        <td
+                          className={'num ' + (Number(r.over) > 0 ? 'negative' : '')}
+                          data-label={tx('超支')}
+                        >
                           {cash(r.over)}
                         </td>
-                        <td className="num" data-label="节余">
+                        <td className="num" data-label={tx('节余')}>
                           {cash(r.surplus)}
                         </td>
                         <td className="budgetNote">{r.note || '—'}</td>
                         <td className="num">
                           <FlatAction
                             icon={Pencil}
-                            label={'编辑 ' + r.month}
+                            label={tx('编辑 {0}', r.month)}
                             onClick={() => edit({ data, month: r.month })}
                           />
                         </td>
@@ -265,7 +297,7 @@ function BudgetBaseEditor({
   const sum = valid ? sumValues([data.calculatedOver, base]) : null
   const belowZero = sum?.startsWith('-')
   return (
-    <Dialog title="基数调节" desc={section.name} close={close}>
+    <Dialog title={tx('基数调节')} desc={section.name} close={close}>
       <form
         className="stack"
         onSubmit={task.submit(async () => {
@@ -273,17 +305,19 @@ function BudgetBaseEditor({
           await mutate(
             'budget_base',
             { section: section.id, month: data.month, rev: data.rev, overBase: base },
-            '超支基数已更新',
+            tx('超支基数已更新'),
           )
           close()
         })}
       >
         <Field
-          label="基数（元）"
-          hint={belowZero ? '扣减超过月度超支合计，总超支按 0 计算。' : '正数增加，负数扣减，填 0 清除。'}
+          label={tx('基数（元）')}
+          hint={
+            belowZero ? tx('扣减超过月度超支合计，总超支按 0 计算。') : tx('正数增加，负数扣减，填 0 清除。')
+          }
         >
           <input
-            aria-label="基数（元）"
+            aria-label={tx('基数（元）')}
             ref={input}
             required
             value={amount}
@@ -293,18 +327,18 @@ function BudgetBaseEditor({
         </Field>
         {!valid && base && base !== '-' && base !== '+' && (
           <small role="alert" className="negative">
-            基数请填数字，最多 21 位整数、2 位小数。
+            {tx('基数请填数字，最多 21 位整数、2 位小数。')}
           </small>
         )}
         <div className="valueBox kv budgetBasePreview">
-          <span>月度超支合计</span>
+          <span>{tx('月度超支合计')}</span>
           <b>{cash(data.calculatedOver)}</b>
           <span>{label}</span>
           <b aria-live="polite">{cash(belowZero ? '0.00' : sum)}</b>
         </div>
-        {stale && <Note warn>账本已有更新，请关闭后重新打开核对。</Note>}
+        {stale && <Note warn>{tx('账本已有更新，请关闭后重新打开核对。')}</Note>}
         {task.alert}
-        <Actions label="保存基数" cancel={close} disabled={stale || task.pending || !valid} />
+        <Actions label={tx('保存基数')} cancel={close} disabled={stale || task.pending || !valid} />
       </form>
     </Dialog>
   )
@@ -337,19 +371,19 @@ function BudgetEditor({
     const saved = values(form.month)
     if (
       (saved.budget !== form.budget || saved.spent !== form.spent || saved.note !== form.note) &&
-      !window.confirm('切换月份将放弃未保存的修改，继续吗？')
+      !window.confirm(tx('切换月份将放弃未保存的修改，继续吗？'))
     )
       return
     set(values(month))
     task.fail('')
   }
   const remove = () => {
-    if (!window.confirm('删除 ' + monthName(form.month) + ' 的预算和消费记录？累计金额会重新计算。')) return
+    if (!window.confirm(tx('删除 {0} 的预算和消费记录？累计金额会重新计算。', monthName(form.month)))) return
     void task.run(async () => {
       await mutate(
         'card_budget_remove',
         { section: section.id, month: form.month, rev: data.rev, confirm: true },
-        '已删除该月记录',
+        tx('已删除该月记录'),
       )
       close()
     })
@@ -357,8 +391,8 @@ function BudgetEditor({
 
   return (
     <Dialog
-      title={current ? monthName(initial) + ' · ' + section.name + '预算与消费' : '往月预算与消费'}
-      desc={row ? '保存后替换该月记录，不计入资产或负债。' : '不计入资产或负债。'}
+      title={current ? monthName(initial) + ' · ' + tx('{0}预算与消费', section.name) : tx('往月预算与消费')}
+      desc={row ? tx('保存后替换该月记录，不计入资产或负债。') : tx('不计入资产或负债。')}
       close={close}
     >
       <form
@@ -367,14 +401,14 @@ function BudgetEditor({
           await mutate(
             'card_budget',
             { ...form, section: section.id, rev: data.rev },
-            monthName(form.month) + ' 的预算与消费已保存',
+            tx('{0} 的预算与消费已保存', monthName(form.month)),
           )
           close()
         })}
       >
         <div className="formGrid">
           {!current && (
-            <Field label="记录月份" wide>
+            <Field label={tx('记录月份')} wide>
               <input
                 type="month"
                 required
@@ -385,23 +419,23 @@ function BudgetEditor({
               />
             </Field>
           )}
-          <Field label="月度预算（元）">
+          <Field label={tx('月度预算（元）')}>
             <input
               inputMode="decimal"
-              placeholder="可填 0"
+              placeholder={tx('可填 0')}
               value={form.budget}
               onChange={(e) => set({ ...form, budget: e.target.value })}
             />
           </Field>
-          <Field label={current ? '本月已消费总额（元）' : '已消费总额（元）'}>
+          <Field label={current ? tx('本月已消费总额（元）') : tx('已消费总额（元）')}>
             <input
               inputMode="decimal"
-              placeholder="未消费填 0"
+              placeholder={tx('未消费填 0')}
               value={form.spent}
               onChange={(e) => set({ ...form, spent: e.target.value })}
             />
           </Field>
-          <Field label="备注（选填）" wide>
+          <Field label={tx('备注（选填）')} wide>
             <input
               maxLength={200}
               value={form.note}
@@ -412,16 +446,20 @@ function BudgetEditor({
         {current && lastBudget != null && !form.budget.trim() && (
           <div>
             <button className="link" type="button" onClick={() => set({ ...form, budget: lastBudget })}>
-              沿用上月预算 {cash(lastBudget)}
+              {tx('沿用上月预算')} {cash(lastBudget)}
             </button>
           </div>
         )}
-        {(!form.budget.trim() || !form.spent.trim()) && <small>未填完整的月份不参与累计</small>}
-        {row && <small>上次更新 {time(row.updated)}</small>}
-        {stale && <Note warn>账本已有更新，请关闭后重新打开核对。</Note>}
+        {(!form.budget.trim() || !form.spent.trim()) && <small>{tx('未填完整的月份不参与累计')}</small>}
+        {row && (
+          <small>
+            {tx('上次更新')} {time(row.updated)}
+          </small>
+        )}
+        {stale && <Note warn>{tx('账本已有更新，请关闭后重新打开核对。')}</Note>}
         {task.alert}
         <Actions
-          label={current ? '保存本月记录' : '保存该月记录'}
+          label={current ? tx('保存本月记录') : tx('保存该月记录')}
           disabled={stale || task.pending || !form.month || (!form.budget.trim() && !form.spent.trim())}
           cancel={close}
         >
@@ -432,7 +470,7 @@ function BudgetEditor({
               disabled={stale || task.pending}
               onClick={remove}
             >
-              删除该月
+              {tx('删除该月')}
             </button>
           )}
         </Actions>

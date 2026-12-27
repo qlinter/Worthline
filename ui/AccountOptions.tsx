@@ -1,3 +1,4 @@
+import { countLabel, tx } from './i18n'
 import { RuleHint } from './Help'
 import { categoryKey, linkedSpecials } from './accountFields'
 import { entryMethod, methodGroups, methods } from './categoryMethods'
@@ -38,7 +39,7 @@ export function RelatedAccounts({ accounts }: { accounts: Position[] }) {
               state.bookNames[p.book],
               state.categoryOptions[categoryKey(p)]?.name,
               p.unit,
-              p.closed && '已关闭',
+              p.closed && tx('已关闭'),
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -69,7 +70,7 @@ function OptionEditor({
     use: [state.useOptions, state.uses, '如 旅行备用金', '自由'],
     custody: [state.custodyOptions, state.custodies, '如 信托公司', ''],
   }[kind] as [typeof state.categoryOptions, string[], string, string]
-  const title = titles[kind]
+  const title = tx(titles[kind])
   const adding = newForSpecial !== undefined
   const allowed = (base: string) => !direction || (direction === 'debt') === debts.includes(base)
   const withRule = kind !== 'custody'
@@ -77,10 +78,11 @@ function OptionEditor({
     ? Object.fromEntries(Object.entries(state.ruleNames[kind]).filter(([id]) => allowed(id)))
     : {}
   const [editingRule, editRule] = useState(false)
-  const [alias, setAlias] = useState('')
+  const [aliasDraft, setAlias] = useState<string>()
   const ruleTask = useTask()
   const [key, select] = useState(options[selected] ? selected : '')
-  const [name, rename] = useState(options[key]?.name || '')
+  const [nameDraft, rename] = useState<string>()
+  const name = nameDraft ?? options[key]?.name ?? ''
   const initialBase = direction === 'debt' ? '借款' : defaultBase
   const [base, choose] = useState(options[key]?.base || initialBase)
   const [deleting, ask] = useState(false)
@@ -89,6 +91,7 @@ function OptionEditor({
   const [targetName, setTargetName] = useState('')
   const rule = kind === 'category' ? state.categoryRules[base] : base
   const original = withRule ? state.ruleDefaults[kind][rule] : ''
+  const alias = aliasDraft ?? rules[rule] ?? ''
   const task = useTask()
   const nameId = useId()
   const builtin = builtins.includes(key)
@@ -120,7 +123,7 @@ function OptionEditor({
     select(id)
     expand(false)
     setSelection(undefined)
-    rename(options[id]?.name || '')
+    rename(undefined)
     choose(options[id]?.base || initialBase)
   }
   const method = kind === 'category' ? entryMethod(base, rule) : undefined
@@ -130,14 +133,14 @@ function OptionEditor({
     <button
       type="button"
       className="link"
-      aria-label="修改规则名称"
+      aria-label={tx('修改规则名称')}
       onClick={() => {
         ruleTask.fail('')
-        setAlias(rules[rule])
+        setAlias(undefined)
         editRule(true)
       }}
     >
-      {kind === 'category' ? '修改规则名称' : '改名'}
+      {kind === 'category' ? tx('修改规则名称') : tx('改名')}
     </button>
   )
   async function save(remove = false) {
@@ -150,7 +153,12 @@ function OptionEditor({
       kind,
       {
         key,
-        name,
+        name:
+          nameDraft === undefined
+            ? (options[key]?.originalName ?? name)
+            : builtin && name === tx(key)
+              ? key
+              : name,
         base,
         remove,
         count,
@@ -159,7 +167,11 @@ function OptionEditor({
         ...(adding ? { rev: newForSpecial } : {}),
         ...(linksChanged && !remove ? { specials: selectedIds } : {}),
       },
-      remove ? (count ? '已转移 ' + count + ' 个账户并删除' + title : title + '已删除') : title + '已保存',
+      remove
+        ? count
+          ? tx('已转移 {0} 个账户并删除{1}', count, title)
+          : tx('{0}已删除', title)
+        : tx('{0}已保存', title),
     )
     if (!key || (remove && key === selected)) applied?.(result.id || '', base, result.rev)
     else if (!remove && canApply) applied?.(key, base, result.rev)
@@ -171,40 +183,45 @@ function OptionEditor({
   }
   if (deleting)
     return (
-      <Dialog title={'删除' + title} close={cancelDelete}>
+      <Dialog title={tx('删除{0}', title)} close={cancelDelete}>
         <form onSubmit={task.submit(() => save(true))}>
           <div className="stack compact">
             <Note warn>
-              删除「{options[key]?.name}」后无法撤销。
-              {count ? '涉及 ' + count + ' 个账户，余额和已确认月报不变。' : '没有关联账户。'}
+              {tx('删除「{0}」后无法撤销。', options[key]?.name)}
+              {count ? tx('涉及 {0} 个账户，余额和已确认月报不变。', count) : tx('没有关联账户。')}
             </Note>
             {kind === 'category' && !!linked.length && (
               <small>
-                相关专项「{linked.map((r) => r.name).join('、')}」
-                {count ? '将改为汇总接收分类下的所有账户。' : '将移除此分类。'}
+                {tx('相关专项「{0}」', linked.map((r) => r.name).join(tx('、')))}
+                {count ? tx('将改为汇总接收分类下的所有账户。') : tx('将移除此分类。')}
               </small>
             )}
             {count > 0 && (
               <>
                 <details>
-                  <summary>查看关联账户 · {count}</summary>
+                  <summary>
+                    {tx('查看关联账户 ·')} {count}
+                  </summary>
                   <RelatedAccounts accounts={affected} />
                 </details>
-                <Field label={'接收' + title} hint={withRule ? '仅限「' + rules[rule] + '」规则' : undefined}>
+                <Field
+                  label={tx('接收{0}', title)}
+                  hint={withRule ? tx('仅限「{0}」规则', rules[rule]) : undefined}
+                >
                   <Select
-                    name={'接收' + title}
+                    name={tx('接收{0}', title)}
                     value={target}
                     values={{
-                      '': '请选择',
+                      '': tx('请选择'),
                       ...Object.fromEntries(compatible.map(([id, item]) => [id, item.name])),
-                      new: '＋ 新建接收' + title,
-                      ...(withRule ? {} : { clear: '改为未填' }),
+                      new: tx('＋ 新建接收{0}', title),
+                      ...(withRule ? {} : { clear: tx('改为未填') }),
                     }}
                     onChange={move}
                   />
                 </Field>
                 {target === 'new' && (
-                  <Field label={'新' + title + '名称'}>
+                  <Field label={tx('新{0}名称', title)}>
                     <input
                       required
                       maxLength={16}
@@ -218,7 +235,7 @@ function OptionEditor({
           </div>
           {task.alert}
           <Actions
-            label={count ? (target === 'clear' ? '清空并删除' : '转移并删除') : '确认删除'}
+            label={count ? (target === 'clear' ? tx('清空并删除') : tx('转移并删除')) : tx('确认删除')}
             disabled={task.pending || (!!count && (!target || (target === 'new' && !targetName.trim())))}
             cancel={cancelDelete}
           />
@@ -227,14 +244,14 @@ function OptionEditor({
     )
   return (
     <>
-      <Dialog title={adding ? '新增分类' : '管理' + title} close={dismiss}>
+      <Dialog title={adding ? tx('新增分类') : tx('管理{0}', title)} close={dismiss}>
         <form className="optionEditor" onSubmit={task.submit(() => save())}>
           {switchTab && <Tabs items={titles} value={kind} onChange={(v) => switchTab(v as OptionKind)} />}
           <div className="formGrid">
             {!adding && (
               <div className="field wide">
                 <span className="optionFieldHead">
-                  <label htmlFor={nameId + '-select'}>选择{title}</label>
+                  <label htmlFor={nameId + '-select'}>{tx('选择{0}', title)}</label>
                   {key &&
                     (count ? (
                       <button
@@ -243,14 +260,14 @@ function OptionEditor({
                         aria-expanded={showAccounts}
                         onClick={() => expand(!showAccounts)}
                       >
-                        {count} 个关联账户 <ChevronDown aria-hidden />
+                        {count} {countLabel(count, '个关联账户')} <ChevronDown aria-hidden />
                       </button>
                     ) : (
-                      <small>暂无关联账户</small>
+                      <small>{tx('暂无关联账户')}</small>
                     ))}
                 </span>
                 <select id={nameId + '-select'} value={key} onChange={(e) => selectItem(e.target.value)}>
-                  <option value="">＋ 新增{title}</option>
+                  <option value="">{tx('＋ 新增{0}', title)}</option>
                   {Object.entries(options)
                     .filter(([, item]) => allowed(item.base))
                     .map(([id, item]) => (
@@ -264,16 +281,20 @@ function OptionEditor({
             )}
             <div className={'field' + (kind === 'use' ? '' : ' wide')}>
               <span className="optionFieldHead">
-                <label htmlFor={nameId}>{title}名称</label>
+                <label htmlFor={nameId}>{tx('{0}名称', title)}</label>
                 {builtin && (
                   <button
                     type="button"
                     className="link"
-                    disabled={name === key || task.pending}
-                    onClick={() => rename(key)}
+                    disabled={
+                      name === tx(key) ||
+                      (nameDraft === undefined && options[key]?.originalName === key) ||
+                      task.pending
+                    }
+                    onClick={() => rename(tx(key))}
                   >
                     <RotateCcw size={13} />
-                    使用原名
+                    {tx('使用原名')}
                   </button>
                 )}
               </span>
@@ -282,14 +303,23 @@ function OptionEditor({
                 required
                 maxLength={16}
                 value={name}
-                placeholder={example}
+                placeholder={tx(example)}
                 onChange={(e) => rename(e.target.value)}
               />
             </div>
             {kind === 'use' && (
               <div className="field">
-                <span className="optionFieldHead">支配规则{renameRule}</span>
-                <Select name="支配规则" disabled={!!key} values={rules} value={rule} onChange={choose} />
+                <span className="optionFieldHead">
+                  {tx('支配规则')}
+                  {renameRule}
+                </span>
+                <Select
+                  name={tx('支配规则')}
+                  disabled={!!key}
+                  values={rules}
+                  value={rule}
+                  onChange={choose}
+                />
                 <RuleHint name={original} />
               </div>
             )}
@@ -297,15 +327,15 @@ function OptionEditor({
               <>
                 {!key && direction !== 'debt' && (
                   <div className="field wide">
-                    <label htmlFor={nameId + '-method'}>这一类账户通常填什么？</label>
+                    <label htmlFor={nameId + '-method'}>{tx('这一类账户通常填什么？')}</label>
                     <select id={nameId + '-method'} value={base} onChange={(e) => choose(e.target.value)}>
                       {Object.entries(methodGroups).map(([group, ids]) => {
                         const choices = ids.filter(allowed)
                         return choices.length ? (
-                          <optgroup key={group} label={group}>
+                          <optgroup key={group} label={tx(group)}>
                             {choices.map((id) => (
                               <option key={id} value={id}>
-                                {methods[id].question}
+                                {tx(methods[id].question)}
                               </option>
                             ))}
                           </optgroup>
@@ -317,9 +347,9 @@ function OptionEditor({
                 <div className="wide categoryMethod" aria-live="polite">
                   <span className="optionFieldHead">
                     <strong>
-                      {key || direction === 'debt' ? method.question + ' · ' : '自动使用「'}
+                      {key || direction === 'debt' ? method.question + ' · ' : tx('自动使用「')}
                       <span className="methodRule">{rules[rule]}</span>
-                      {!key && direction !== 'debt' && '」'}
+                      {!key && direction !== 'debt' && tx('」')}
                     </strong>
                     {renameRule}
                   </span>
@@ -329,11 +359,11 @@ function OptionEditor({
                 {key && (
                   <div className="wide methodChange">
                     <small>
-                      改名会保留原来的记录方式。
-                      {!debts.includes(base) && '个别账户可在编辑时单独调整计算规则。'}
+                      {tx('改名会保留原来的记录方式。')}
+                      {!debts.includes(base) && tx('个别账户可在编辑时单独调整计算规则。')}
                     </small>
                     <button type="button" className="link" onClick={() => selectItem('')}>
-                      另建分类
+                      {tx('另建分类')}
                     </button>
                   </div>
                 )}
@@ -342,8 +372,8 @@ function OptionEditor({
             {canLink && (
               <div className="wide optionLinks">
                 <div className="row spaced wrap">
-                  <h3>关联专项</h3>
-                  <small>按分类跨账本汇总</small>
+                  <h3>{tx('关联专项')}</h3>
+                  <small>{tx('按分类跨账本汇总')}</small>
                 </div>
                 <div className="categoryChoices">
                   {availableSections.map((row) => (
@@ -368,7 +398,15 @@ function OptionEditor({
           </div>
           {task.alert}
           <Actions
-            label={canApply ? (key ? '确认并使用' : '创建并使用') : (key ? '保存' : '添加') + title}
+            label={
+              canApply
+                ? key
+                  ? tx('确认并使用')
+                  : tx('创建并使用')
+                : key
+                  ? tx('保存{0}', title)
+                  : tx('添加{0}', title)
+            }
             disabled={
               task.pending ||
               !name.trim() ||
@@ -390,7 +428,7 @@ function OptionEditor({
                 }}
               >
                 <Trash2 size={15} />
-                删除{title}
+                {tx('删除{0}', title)}
               </button>
             )}
           </Actions>
@@ -398,26 +436,30 @@ function OptionEditor({
       </Dialog>
       {editingRule && (
         <Dialog
-          title={kind === 'use' ? '修改支配规则名称' : '修改计算规则名称'}
+          title={kind === 'use' ? tx('修改支配规则名称') : tx('修改计算规则名称')}
           close={() => editRule(false)}
         >
           <form
             className="stack compact"
             onSubmit={ruleTask.submit(async () => {
-              await mutate('rename_rule', { kind, base: rule, name: alias }, '规则名称已更新')
+              await mutate(
+                'rename_rule',
+                { kind, base: rule, name: alias === tx(original) ? original : alias },
+                tx('规则名称已更新'),
+              )
               editRule(false)
             })}
           >
             <div className="field">
               <span className="optionFieldHead">
-                <label htmlFor={nameId + '-rule'}>规则名称</label>
+                <label htmlFor={nameId + '-rule'}>{tx('规则名称')}</label>
                 <button
                   className="link"
                   type="button"
-                  disabled={alias === original}
-                  onClick={() => setAlias(original)}
+                  disabled={alias === tx(original)}
+                  onClick={() => setAlias(tx(original))}
                 >
-                  使用原名
+                  {tx('使用原名')}
                 </button>
               </span>
               <input
@@ -428,11 +470,15 @@ function OptionEditor({
                 value={alias}
                 onChange={(e) => setAlias(e.target.value)}
               />
-              <small>沿用「{original}」算法。</small>
+              <small>
+                {tx('沿用「')}
+                {tx(original)}
+                {tx('」算法。')}
+              </small>
             </div>
             {ruleTask.alert}
             <Actions
-              label="保存规则名称"
+              label={tx('保存规则名称')}
               cancel={() => editRule(false)}
               disabled={!alias.trim() || alias.trim() === rules[rule] || ruleTask.pending}
             />

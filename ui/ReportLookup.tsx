@@ -1,3 +1,4 @@
+import { countLabel, tx } from './i18n'
 import { cash, percentText } from './amounts'
 import { FlatAction } from './FlatAction'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -21,15 +22,15 @@ export function IssueActions({
   return (
     <>
       {transit ? (
-        <small>在途</small>
+        <small>{tx('在途')}</small>
       ) : (
         (!quotes?.length || focus) &&
         (focus ? (
           <button className="link" onClick={() => open({ type: 'position', id, focus })}>
-            {fieldActions[focus]}
+            {tx(fieldActions[focus])}
           </button>
         ) : (
-          <FlatAction icon={Pencil} label="核对账户" onClick={() => open({ type: 'position', id })} />
+          <FlatAction icon={Pencil} label={tx('核对账户')} onClick={() => open({ type: 'position', id })} />
         ))
       )}
       {quotes?.map((symbol) => (
@@ -38,7 +39,7 @@ export function IssueActions({
           key={symbol}
           onClick={() => open({ type: 'price', symbol, quote: state.current.prices[symbol] })}
         >
-          {symbol} 报价
+          {symbol} {tx('报价')}
         </button>
       ))}
     </>
@@ -55,38 +56,38 @@ export function SourceItem({ row, showAmount }: { row: SourceRow; showAmount: bo
     const institution = state.analysis.institutions[item.id]
     context = [
       state.bookNames[item.book],
-      item.categoryLabel || item.category,
+      item.categoryLabel || tx(item.category),
       item.unit,
       institution !== '未填机构' && institution,
       item.network,
     ]
       .filter(Boolean)
       .join(' · ')
-    amount = row.amount !== undefined ? cash(row.amount) : item.cny === null ? '缺价' : signedCash(item)
+    amount = row.amount !== undefined ? cash(row.amount) : item.cny === null ? tx('缺价') : signedCash(item)
     action =
       row.inspect && !item.transit ? (
         <button className="link" onClick={() => open({ type: 'detail', id: item.id })}>
-          查看账户
+          {tx('查看账户')}
         </button>
       ) : (
         <IssueActions id={item.id} focus={focus} quotes={quotes} transit={item.transit} />
       )
   } else if ('income' in item) {
     name = item.name
-    context = state.bookNames[item.book || 'main'] + ' · ' + (item.income ? '收入计划' : '支出计划')
+    context = state.bookNames[item.book || 'main'] + ' · ' + tx(item.income ? '收入计划' : '支出计划')
     amount = cash(row.amount ?? (item.income ? '' : '-') + item.amount, true)
     action = (
       <button className="link" onClick={() => open({ type: 'payment', plan: item })}>
-        编辑计划
+        {tx('编辑计划')}
       </button>
     )
   } else {
-    name = item.on + ' 月报'
-    context = state.bookNames[item.scope] + ' · 第 ' + item.version + ' 版'
+    name = tx('{0} 月报', item.on)
+    context = tx('{0} · 第 {1} 版', state.bookNames[item.scope], item.version)
     amount = cash(item.net)
     action = (
       <button className="link" onClick={() => open({ type: 'snapshot', id: item.id })}>
-        查看月报
+        {tx('查看月报')}
       </button>
     )
   }
@@ -149,16 +150,30 @@ export function ReportLookup({
     .slice(0, 2)
   const others = populated.filter((g) => !shortcuts.includes(g))
   const sections = [...new Set(others.map((g) => g.section))]
+  const english = new Map<string, Source>()
+  for (const group of populated) {
+    for (const k of [group.label, ...(group.aliases || [])]) {
+      const term = tx(k)
+      if (term !== k) english.set(term.toLowerCase(), group)
+    }
+  }
+  // Build matches solely from the fixed interface vocabulary. Never compile provider text.
+  const words = [...english.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((x) => x.replace(/[.*+?^$()|[\]\\]/g, '\\$&'))
+  const links = words.length
+    ? new RegExp('(' + terms.source.slice(1, -1) + '|\\b(?:' + words.join('|') + ')\\b)', 'gi')
+    : terms
   function link(text: string) {
-    return text.split(terms).map((s, i) => {
+    return text.split(links).map((s, i) => {
       if (i % 2 === 0) return s
       const key = s.replace(/^(\d+)\s*天/, '$1 天')
-      const g = populated.find((g) => matchesSource(g, key))
+      const g = english.get(key.toLowerCase()) ?? populated.find((g) => matchesSource(g, key))
       return g ? (
         <button
           key={i}
           className="sourceLink"
-          aria-label={'定位' + g.label}
+          aria-label={tx('定位{0}', tx(g.label))}
           onClick={() => {
             select(g.label)
             panel.current?.focus({ preventScroll: true })
@@ -175,11 +190,11 @@ export function ReportLookup({
   return (
     <>
       {(!!populated.length || !!selected) && (
-        <div className="reportLookup" role="region" aria-label="定位明细" ref={panel} tabIndex={-1}>
+        <div className="reportLookup" role="region" aria-label={tx('定位明细')} ref={panel} tabIndex={-1}>
           <div className="sourceTools">
             <b>
               <ListFilter size={16} aria-hidden />
-              定位明细
+              {tx('定位明细')}
             </b>
             {shortcuts.map((g) => (
               <button
@@ -187,24 +202,25 @@ export function ReportLookup({
                 aria-expanded={g.label === selected}
                 onClick={() => select(g.label === selected ? '' : g.label)}
               >
-                {g.label} · {g.rows.length} 项{g.percent && ' · ' + percentText(g.percent)}
+                {tx(g.label)} · {g.rows.length} {countLabel(g.rows.length, '项')}
+                {g.percent && ' · ' + percentText(g.percent)}
                 <ChevronDown size={14} aria-hidden />
               </button>
             ))}
             {!!others.length && (
               <select
-                aria-label="更多明细"
+                aria-label={tx('更多明细')}
                 value={others.some((g) => g.label === selected) ? selected : ''}
                 onChange={(e) => select(e.target.value)}
               >
-                <option value="">更多明细</option>
+                <option value="">{tx('更多明细')}</option>
                 {sections.map((section) => (
-                  <optgroup key={section} label={section}>
+                  <optgroup key={section} label={tx(section)}>
                     {others
                       .filter((g) => g.section === section)
                       .map((g) => (
                         <option key={g.label} value={g.label}>
-                          {g.label} · {g.rows.length}
+                          {tx(g.label)} · {g.rows.length}
                         </option>
                       ))}
                   </optgroup>
@@ -216,20 +232,20 @@ export function ReportLookup({
             <div className="sourceList">
               <div className="sourceHeader">
                 <b role="status">
-                  {selected}
-                  {active?.rows.length ? ' · ' + active.rows.length + ' 项' : ' · 暂无匹配项'}
+                  {tx(selected)}
+                  {active?.rows.length ? tx(' · {0} 项', active.rows.length) : tx(' · 暂无匹配项')}
                 </b>
                 <span>
-                  当前账本 · {state.bookNames[state.current.scope]}
+                  {tx('当前账本 ·')} {state.bookNames[state.current.scope]}
                   {showAmount &&
                     !!active?.rows.length &&
                     active.total !== undefined &&
-                    ' · 合计 ' + cash(active.total)}
+                    tx(' · 合计 {0}', cash(active.total))}
                   {active?.percent &&
                     !shortcuts.includes(active) &&
-                    ' · 占资产 ' + percentText(active.percent)}
+                    tx(' · 占资产 {0}', percentText(active.percent))}
                 </span>
-                <button className="icon" aria-label="收起明细" onClick={() => select('')}>
+                <button className="icon" aria-label={tx('收起明细')} onClick={() => select('')}>
                   <X size={15} />
                 </button>
               </div>

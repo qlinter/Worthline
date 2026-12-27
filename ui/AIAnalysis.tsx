@@ -1,3 +1,4 @@
+import { language, tx } from './i18n'
 import { FlatAction } from './FlatAction'
 import { useEffect, useRef, useState } from 'react'
 import { Clock3, History, LoaderCircle, PieChart, Settings2, ShieldCheck, Sparkles } from 'lucide-react'
@@ -25,7 +26,7 @@ export function AIAnalysis() {
   }, [generation.number])
   return (
     <PageLayout page="ai">
-      <Module id="analysis" label="综合分析">
+      <Module id="analysis" label={tx('综合分析')}>
         {error ? (
           <Note warn>{error}</Note>
         ) : data ? (
@@ -41,7 +42,7 @@ export function AIAnalysis() {
           <Loading />
         )}
       </Module>
-      <Module id="answer" label="分析结果">
+      <Module id="answer" label={tx('分析结果')}>
         <section ref={output} className="panel aiOutput" aria-live="polite" aria-busy={sending}>
           <AIHistory
             key={generation.number}
@@ -66,7 +67,9 @@ function AnalysisForm({
   send: (value: boolean) => void
   generated: (reply: AnalysisReply) => void
 }) {
-  const { state, go } = useBook()
+  const { state, go, scenario } = useBook()
+  const [extended, includeRisk] = useState(false)
+  const [includeTrial, includeScenario] = useState(false)
   const [settings, setSettings] = useState(initial)
   const [editing, edit] = useState(false)
   const [justSaved, showSaved] = useState(false)
@@ -77,7 +80,7 @@ function AnalysisForm({
   const active = settings.providers[settings.active]
   const view = state.current
   const scope = state.bookNames[view.scope]
-  const service = providers[settings.active] + ' · ' + active.model
+  const service = tx(providers[settings.active]) + ' · ' + active.model
   const months = recentMonths(state).length
   const stale =
     !!pending &&
@@ -85,22 +88,23 @@ function AnalysisForm({
       pending.request.market !== state.market.revision ||
       pending.request.on !== view.on ||
       pending.request.version !== settings.version ||
-      pending.request.scope !== view.scope)
+      pending.request.scope !== view.scope ||
+      pending.request.language !== language())
   // The rounded overview can display zero for a real, fractional holding.
   const hasValue = (sign: number) => view.lines.some((p) => p.sign === sign && p.cny && Number(p.cny) !== 0)
   const hasAssets = hasValue(1)
   const blocked = state.demo
-    ? '演示账本不发送数据，登录正式用户后可生成分析。'
+    ? tx('演示账本不发送数据，登录正式用户后可生成分析。')
     : settings.reset
-      ? '原配置无法读取，请重新配置 AI 设置。'
+      ? tx('原配置无法读取，请重新配置 AI 设置。')
       : !active.ready
-        ? '请先在「AI 设置」中配置服务和模型。'
+        ? tx('请先在「AI 设置」中配置服务和模型。')
         : !view.count
-          ? '这个账本还没有账户。'
+          ? tx('这个账本还没有账户。')
           : view.missing.length
-            ? '请先补齐报价，避免漏算资产。'
+            ? tx('请先补齐报价，避免漏算资产。')
             : mode === 'ratio' && !hasAssets && !hasValue(-1)
-              ? '资产和负债均为零，请切换到金额与比例。'
+              ? tx('资产和负债均为零，请切换到金额与比例。')
               : ''
   const failure = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -132,6 +136,9 @@ function AnalysisForm({
         on: view.on,
         market: state.market.revision,
         months: months ? Number(limit) : 0,
+        language: language(),
+        ...(extended ? { extended: true } : {}),
+        ...(includeTrial && scenario ? { scenario } : {}),
       }
       const data = await api<Preview>('ai/preview', request).catch(updated)
       review({ ...data, request })
@@ -149,6 +156,8 @@ function AnalysisForm({
       review(undefined)
       send(true)
       setMode('ratio')
+      includeRisk(false)
+      includeScenario(false)
       if (limit === '12') setLimit('6')
       try {
         const reply = await api<AnalysisReply>('ai/analyze', {
@@ -166,42 +175,46 @@ function AnalysisForm({
     <>
       <Panel
         className="aiComposer"
-        title="综合分析"
-        action={<FlatAction icon={Settings2} label="AI 设置" disabled={task.pending} onClick={configure} />}
+        title={tx('综合分析')}
+        action={
+          <FlatAction icon={Settings2} label={tx('AI 设置')} disabled={task.pending} onClick={configure} />
+        }
       >
         <div className="aiCoverage">
           <div>
             <PieChart aria-hidden />
             <span>
-              <b>资产体检</b>
-              <small>资产结构、负债与集中度</small>
+              <b>{tx('资产体检')}</b>
+              <small>{tx('资产结构、负债与集中度')}</small>
             </span>
           </div>
           <div>
             <Clock3 aria-hidden />
             <span>
-              <b>现金安排</b>
-              <small>{view.scope === 'edu' ? '划拨资金不计入自由现金' : '30 天与 90 天收支和缺口'}</small>
+              <b>{tx('现金安排')}</b>
+              <small>
+                {view.scope === 'edu' ? tx('划拨资金不计入自由现金') : tx('30 天与 90 天收支和缺口')}
+              </small>
             </span>
           </div>
           <div>
             <History aria-hidden />
             <span>
-              <b>月报复盘</b>
+              <b>{tx('月报复盘')}</b>
               {months ? (
                 <Select
-                  name="发送月报范围"
+                  name={tx('发送月报范围')}
                   value={limit}
                   onChange={setLimit}
                   disabled={task.pending}
                   values={{
-                    '0': '不含月报',
-                    '6': '最近 ' + Math.min(months, 6) + ' 份',
-                    ...(months > 6 ? { '12': '最近 ' + months + ' 份' } : {}),
+                    '0': tx('不含月报'),
+                    '6': tx('最近 {0} 份', Math.min(months, 6)),
+                    ...(months > 6 ? { '12': tx('最近 {0} 份', months) } : {}),
                   }}
                 />
               ) : (
-                <small>暂无已确认月报</small>
+                <small>{tx('暂无已确认月报')}</small>
               )}
             </span>
           </div>
@@ -213,7 +226,7 @@ function AnalysisForm({
             </strong>
             {justSaved && (
               <span role="status" className="aiMode">
-                设置已保存
+                {tx('设置已保存')}
               </span>
             )}
             {active.ready && (
@@ -223,7 +236,7 @@ function AnalysisForm({
               </small>
             )}
           </div>
-          <div className="aiChooser" role="group" aria-label="发送数据范围">
+          <div className="aiChooser" role="group" aria-label={tx('发送数据范围')}>
             {(Object.keys(modes) as Mode[]).map((key) => (
               <button
                 key={key}
@@ -234,17 +247,43 @@ function AnalysisForm({
                   task.fail('')
                 }}
               >
-                {modes[key]}
+                {tx(modes[key])}
               </button>
             ))}
           </div>
+        </div>
+        <div className="row wrap aiAdditional">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={extended}
+              onChange={(e) => includeRisk(e.target.checked)}
+              disabled={task.pending}
+            />
+            {tx('附加风险指标和配置变化')}
+          </label>
+          {scenario ? (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={includeTrial}
+                onChange={(e) => includeScenario(e.target.checked)}
+                disabled={task.pending}
+              />
+              {tx('附加本次模拟与匿名影响排名')}
+            </label>
+          ) : (
+            <button className="link" disabled={task.pending} onClick={() => go('insights')}>
+              {tx('前往资产分析做模拟')}
+            </button>
+          )}
         </div>
         {blocked && (
           <Note warn={!state.demo}>
             {blocked}
             {active.ready && !!view.missing.length && (
               <button className="link" onClick={() => go('markets')}>
-                查看行情
+                {tx('查看行情')}
               </button>
             )}
           </Note>
@@ -259,12 +298,13 @@ function AnalysisForm({
             <ShieldCheck size={17} aria-hidden />
             <span>
               {mode === 'ratio'
-                ? '按当前' +
-                  (hasAssets || !hasValue(-1) ? '总资产' : '总负债') +
-                  '为 100 折算，不发送原金额。'
-                : '将发送人民币汇总金额和比例。'}
+                ? tx(
+                    '按当前{0}为 100 折算，不发送原金额。',
+                    hasAssets || !hasValue(-1) ? tx('总资产') : tx('总负债'),
+                  )
+                : tx('将发送人民币汇总金额和比例。')}
               <br />
-              仅向所选服务发送汇总，不含账户名、机构名和凭证。服务商可能收费。
+              {tx('仅向所选服务发送汇总，不含账户名、机构名和凭证。服务商可能收费。')}
             </span>
           </div>
           <button
@@ -274,7 +314,7 @@ function AnalysisForm({
             aria-describedby="ai-disclosure"
           >
             {sending ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={17} />}
-            {sending ? '正在分析' : '预览分析内容'}
+            {sending ? tx('正在分析') : tx('预览分析内容')}
           </button>
         </div>
       </Panel>

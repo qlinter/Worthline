@@ -1,6 +1,7 @@
 """Round-trip full native balances without turning snapshots into new holdings."""
 
-from . import books
+from . import books, currencies
+from . import sheet_labels as labels
 from .accounts import normalize_use
 from .common import check, dec, num, region_name, today
 from .exports import COLS, CURRENT_SHEET, LEGACY_USE_HEADERS, SHARE_COLUMN, USE_COLUMN, clean, workbook
@@ -29,28 +30,28 @@ def active(book):
     }
 
 
-def cells(p, observation, amount):
+def cells(p, observation, amount, *, english=False):
     return [
         p["name"],
-        p.get("categoryLabel", p["category"]),
+        labels.position_label(p, "category", english),
         p["unit"],
         amount,
-        p["bookLabel"],
+        labels.preset(p["book"], p["bookLabel"], english),
         p["institution"],
         p.get("network", ""),
         observation["on"],
         p["region"],
-        p.get("useLabel", p["use"]),
+        labels.position_label(p, "use", english),
         p["share"],
         p.get("due", ""),
-        p.get("custodyLabel", p.get("custody", "")),
+        labels.position_label(p, "custody", english),
         p["id"],
         observation["id"],
         amount,
     ]
 
 
-def generate(book):
+def generate(book, *, english=False):
     accounts = active(book)
     owners = books.names(book, owners=True)
     allocation = "edu" in owners
@@ -80,15 +81,17 @@ def generate(book):
                 ],
             },
             template="持仓",
-            owners=tuple(owners.values()),
+            english=english,
+            units=tuple(currencies.enabled(book)),
+            owners=tuple(labels.choices(owners, english).values()),
             allocation=allocation,
-            categories=tuple(x["name"] for x in options["category"].values()),
-            purposes=tuple(x["name"] for x in options["use"].values()),
-            custodies=tuple(x["name"] for x in options["custody"].values()),
+            categories=tuple(labels.options(options["category"], english).values()),
+            purposes=tuple(labels.options(options["use"], english).values()),
+            custodies=tuple(labels.options(options["custody"], english).values()),
         )
     return workbook(
         {
-            CURRENT_SHEET: [COLUMNS, *(cells(*row) for row in accounts.values())],
+            CURRENT_SHEET: [COLUMNS, *(cells(*row, english=english) for row in accounts.values())],
             "填写说明": [
                 ["项目", "如何使用"],
                 ["生成日期", today()],
@@ -108,12 +111,16 @@ def generate(book):
             ],
         },
         template=CURRENT_SHEET,
+        english=english,
         allocation=allocation,
     )
 
 
 def parse(table):
     headers = tuple(LEGACY_USE_HEADERS.get(h, h) for h in next(table, []))
+    english = headers == tuple(labels.columns(COLUMNS, True))
+    if english:
+        headers = COLUMNS
     check(headers == COLUMNS, "当前账户模板的列已更改，请重新下载后只修改 D 列")
     edits = []
     seen = set()
@@ -134,7 +141,7 @@ def parse(table):
         check(row[-1] and row[-2], f"第 {n} 行缺少原始记录，请重新下载模板")
         if amount != row[-1]:
             edits.append((n, row, amount))
-    return {"format": "current", "edits": edits}
+    return {"format": "current", "edits": edits, "english": english}
 
 
 def preview_rows(book, doc):
@@ -144,7 +151,9 @@ def preview_rows(book, doc):
         pid = raw[-3]
         check(pid in accounts, f"第 {n} 行账户已关闭或不属于此账本，请重新下载模板", 409)
         p, observation, prior = accounts[pid]
-        expected = [clean(value) for value in cells(p, observation, prior)]
+        expected = [
+            clean(value) for value in cells(p, observation, prior, english=doc.get("english", False))
+        ]
         check(
             raw[:3] + raw[4:] == expected[:3] + expected[4:],
             f"第 {n} 行的账户资料或参考余额已变，请重新下载模板，只修改 D 列",
@@ -155,6 +164,7 @@ def preview_rows(book, doc):
                 "name": p["name"],
                 "unit": p["unit"],
                 "category": p.get("categoryLabel", p["category"]),
+                "categoryKey": p.get("categoryKey") or p["category"],
                 "book": p["book"],
                 "institution": p["institution"],
                 "network": p.get("network", ""),

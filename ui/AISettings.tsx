@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import { useId, useState } from 'react'
 import { Check, CircleCheck, ListFilter, LoaderCircle, PlugZap, ShieldCheck } from 'lucide-react'
 import { api } from './api'
@@ -29,8 +30,8 @@ export function ServiceDialog({ settings, close, saved }: Props) {
     if (!task.pending) close()
   }
   return (
-    <Dialog title="AI 设置" close={dismiss}>
-      <div className="aiChooser" role="group" aria-label="选择服务">
+    <Dialog title={tx('AI 设置')} close={dismiss}>
+      <div className="aiChooser" role="group" aria-label={tx('选择服务')}>
         {(Object.keys(providers) as Provider[]).map((id) => (
           <button
             type="button"
@@ -42,7 +43,7 @@ export function ServiceDialog({ settings, close, saved }: Props) {
               select(id)
             }}
           >
-            {providers[id]}
+            {tx(providers[id])}
             {settings.providers[id].ready && <Check size={14} aria-hidden />}
           </button>
         ))}
@@ -127,10 +128,10 @@ function ProviderForm({
   }
   return (
     <form className="aiConfig" autoComplete="off" onSubmit={task.submit(() => run('save'))}>
-      {state.demo && <Note>演示账本仅展示设置，登录正式用户后可连接服务。</Note>}
+      {state.demo && <Note>{tx('演示账本仅展示设置，登录正式用户后可连接服务。')}</Note>}
       {custom ? (
         <div className="aiEndpoint">
-          <Field label="服务地址">
+          <Field label={tx('服务地址')}>
             <input
               type="url"
               autoComplete="off"
@@ -147,9 +148,9 @@ function ProviderForm({
               }}
             />
           </Field>
-          <Field label="接口格式">
+          <Field label={tx('接口格式')}>
             <Select
-              name="接口格式"
+              name={tx('接口格式')}
               value={protocol}
               values={protocols}
               disabled={disabled}
@@ -169,7 +170,7 @@ function ProviderForm({
       )}
       <div className="field">
         <span className="optionFieldHead">
-          <label htmlFor={id}>API 密钥</label>
+          <label htmlFor={id}>{tx('API 密钥')}</label>
           {item.keySet && (
             <label className="check">
               <input
@@ -182,7 +183,7 @@ function ProviderForm({
                   setSecret('')
                 }}
               />
-              清除已保存的密钥
+              {tx('清除已保存的密钥')}
             </label>
           )}
         </span>
@@ -201,14 +202,14 @@ function ProviderForm({
             }}
             placeholder={
               clear
-                ? '保存后清除'
+                ? tx('保存后清除')
                 : changedUrl
-                  ? '新地址请重新输入'
+                  ? tx('新地址请重新输入')
                   : item.keySet
-                    ? '留空保留已保存的密钥'
+                    ? tx('留空保留已保存的密钥')
                     : custom
-                      ? '本机服务可留空'
-                      : '粘贴 ' + providers[provider] + ' 的 API 密钥'
+                      ? tx('本机服务可留空')
+                      : tx('{0} 密钥', tx(providers[provider]))
             }
           />
           <button
@@ -218,14 +219,14 @@ function ProviderForm({
             onClick={() => task.run(() => run('models'))}
           >
             {busy === 'models' ? <LoaderCircle className="spin" size={15} /> : <ListFilter size={15} />}
-            {busy === 'models' ? '读取中' : '读取模型'}
+            {busy === 'models' ? tx('读取中') : tx('读取模型')}
           </button>
         </div>
-        {changedUrl && !clear && !secret && <small>地址已改变，请重新填写或清除密钥。</small>}
+        {changedUrl && !clear && !secret && <small>{tx('地址已改变，请重新填写或清除密钥。')}</small>}
       </div>
       <div className="field">
         <span className="optionFieldHead">
-          <label htmlFor={id + '-model'}>模型 ID</label>
+          <label htmlFor={id + '-model'}>{tx('模型 ID')}</label>
           {models.length ? (
             <button
               type="button"
@@ -236,7 +237,7 @@ function ProviderForm({
                 typeManually(!manual)
               }}
             >
-              {manual ? '从列表选择' : '手动填写'}
+              {manual ? tx('从列表选择') : tx('手动填写')}
             </button>
           ) : (
             item.defaultModel &&
@@ -247,7 +248,7 @@ function ProviderForm({
                 disabled={disabled}
                 onClick={() => chooseModel(item.defaultModel)}
               >
-                恢复默认模型
+                {tx('恢复默认模型')}
               </button>
             )
           )}
@@ -262,7 +263,7 @@ function ProviderForm({
               spellCheck={false}
               autoComplete="off"
               disabled={disabled}
-              placeholder="填写或读取模型 ID"
+              placeholder={tx('填写或读取模型 ID')}
               onChange={(e) => chooseModel(e.target.value)}
             />
           ) : (
@@ -275,7 +276,7 @@ function ProviderForm({
             >
               {!selectedModel && (
                 <option value="" disabled>
-                  请选择模型
+                  {tx('请选择模型')}
                 </option>
               )}
               {models.map((name) => (
@@ -292,18 +293,18 @@ function ProviderForm({
             onClick={() => task.run(() => run('test'))}
           >
             {busy === 'test' ? <LoaderCircle className="spin" size={16} /> : <PlugZap size={16} />}
-            {busy === 'test' ? '测试中' : '测试连接'}
+            {busy === 'test' ? tx('测试中') : tx('测试连接')}
           </button>
         </div>
         {tested ? (
           <span className="aiTested" role="status">
             <CircleCheck size={16} aria-hidden />
-            连接成功 · {selectedModel}
+            {tx('连接成功 ·')} {selectedModel}
           </span>
         ) : models.length > 0 && !manual ? (
           <small role="status">
-            已读取 {models.length} 个模型
-            {!selectedModel && model.trim() ? '，当前模型不在列表中，请重新选择' : ''}
+            {tx('已读取')} {models.length} {tx('个模型')}
+            {!selectedModel && model.trim() ? tx('，当前模型不在列表中，请重新选择') : ''}
           </small>
         ) : null}
       </div>
@@ -315,16 +316,16 @@ function ProviderForm({
             checked={accepted}
             onChange={(e) => confirmReset(e.target.checked)}
           />
-          原配置无法读取，我同意重置本用户的全部 AI 设置。
+          {tx('原配置无法读取，我同意重置本用户的全部 AI 设置。')}
         </label>
       )}
       {task.alert}
       <div className="actions">
         <button type="button" className="btn" disabled={task.pending} onClick={close}>
-          取消
+          {tx('取消')}
         </button>
         <button type="submit" className="btn primary" disabled={blocked || !selectedModel}>
-          保存并使用
+          {tx('保存并使用')}
         </button>
       </div>
     </form>

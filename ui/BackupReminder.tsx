@@ -1,10 +1,12 @@
+import { tx } from './i18n'
 import { ShieldCheck, RotateCcw } from 'lucide-react'
 import { BackupSettings } from './StoragePanel'
 import { download } from './api'
 import { desktop } from './desktop'
 import { Panel, Tag, time, useBook, useTask } from './shared'
 
-const age = (days: number | null) => (days === null ? '暂无记录' : !days ? '今天' : days + ' 天前')
+const age = (days: number | null) =>
+  days === null ? tx('暂无记录') : !days ? tx('今天') : tx('{0} 天前', days)
 
 function backupLabel(name: string) {
   const types: Record<string, string> = {
@@ -33,7 +35,7 @@ function backupLabel(name: string) {
   return reason
     ? (when ? when[1] + ' ' + when[2] + ':' + when[3] + ':' + when[4] : name.slice(0, 10)) +
         ' · ' +
-        types[reason]
+        tx(types[reason])
     : name
 }
 
@@ -43,8 +45,8 @@ function BackupFiles() {
   return (
     <details className="backupFiles">
       <summary>
-        备份文件夹中的副本 · {state.backups.length}
-        {state.backups.length === 60 ? '（最近 60 份）' : ''}
+        {tx('备份文件夹中的副本 ·')} {state.backups.length}
+        {state.backups.length === 60 ? tx('（最近 60 份）') : ''}
       </summary>
       <div className="scrollList">
         {state.backups.map((name) => (
@@ -59,11 +61,11 @@ function BackupFiles() {
               disabled={task.pending}
               onClick={() => task.run(() => download('backup', { name }))}
             >
-              另存
+              {tx('另存')}
             </button>
           </div>
         ))}
-        {!state.backups.length && <small>当前文件夹暂无备份</small>}
+        {!state.backups.length && <small>{tx('当前文件夹暂无备份')}</small>}
       </div>
       {task.alert}
     </details>
@@ -84,24 +86,24 @@ export function BackupReminder() {
           : '最新副本已验证'
   const verify = b.verifyDue && !b.exportDue
   const hint = !b.exported
-    ? '手动副本可另存到其他设备，自动备份设置见下方。'
+    ? tx('手动副本可另存到其他设备，自动备份设置见下方。')
     : b.exportDue
-      ? '手动副本已满 ' + b.interval + ' 天，建议另存一份新副本。'
+      ? tx('手动副本已满 {0} 天，建议另存一份新副本。', b.interval)
       : verify
-        ? '请验证这份文件能否打开。仅验证不会替换账本。'
-        : '验证通过。请将副本与主数据分开保管。'
+        ? tx('请验证这份文件能否打开。仅验证不会替换账本。')
+        : tx('验证通过。请将副本与主数据分开保管。')
   return (
-    <Panel className="backupReminder" title="备份与恢复">
+    <Panel className="backupReminder" title={tx('备份与恢复')}>
       <div className="manualCopy">
         <div className="backupDates">
           <div className="row wrap">
-            <b>手动备份</b>
-            <Tag kind={b.exportDue || b.verifyDue ? 'warn' : 'ok'}>{status}</Tag>
+            <b>{tx('手动备份')}</b>
+            <Tag kind={b.exportDue || b.verifyDue ? 'warn' : 'ok'}>{tx(status)}</Tag>
           </div>
           {b.exported && (
             <small>
-              {age(b.exportDays)}生成 · {time(b.exported)}
-              {b.verified && !b.verifiedEarlier && ' · 验证于 ' + time(b.verified)}
+              {tx('{0}生成 ·', age(b.exportDays))} {time(b.exported)}
+              {b.verified && !b.verifiedEarlier && tx(' · 验证于 {0}', time(b.verified))}
             </small>
           )}
           <p>{hint}</p>
@@ -109,11 +111,11 @@ export function BackupReminder() {
             <small className="storagePath">
               {b.destination === 'download'
                 ? desktop
-                  ? '生成的文件'
-                  : '浏览器下载'
+                  ? tx('生成的文件')
+                  : tx('浏览器下载')
                 : state.backups.includes(b.filename)
-                  ? '备份文件夹'
-                  : '文件名'}{' '}
+                  ? tx('备份文件夹')
+                  : tx('文件名')}{' '}
               · {b.filename}
             </small>
           )}
@@ -121,11 +123,11 @@ export function BackupReminder() {
         <div className="backupActions">
           <button className={verify ? 'btn' : 'btn primary'} onClick={() => open({ type: 'backup' })}>
             <ShieldCheck size={15} />
-            创建备份
+            {tx('创建备份')}
           </button>
           <button className={verify ? 'btn primary' : 'btn'} onClick={() => open({ type: 'restore' })}>
             <RotateCcw size={15} />
-            验证或恢复备份
+            {tx('验证或恢复备份')}
           </button>
         </div>
       </div>
@@ -133,7 +135,9 @@ export function BackupReminder() {
         <BackupSettings
           storage={state.storage}
           recent={
-            state.backups.length ? '文件夹最新副本 · ' + backupLabel(state.backups[0]) : '当前文件夹暂无备份'
+            state.backups.length
+              ? tx('文件夹最新副本 · {0}', backupLabel(state.backups[0]))
+              : tx('当前文件夹暂无备份')
           }
         />
       )}

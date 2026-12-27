@@ -1,3 +1,4 @@
+import { countLabel, isEnglish, tx } from './i18n'
 import { cash, qty } from './amounts'
 import {
   createContext,
@@ -7,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   ReactNode,
   FormEvent,
 } from 'react'
@@ -20,7 +22,7 @@ import {
   LoaderCircle,
   X,
 } from 'lucide-react'
-import type { Ctx, Entry, Line, Position, Quote } from './types'
+import type { Ctx, Entry, Line, Position, Quote, State } from './types'
 import { errorText } from './api'
 export const Context = createContext<Ctx | null>(null)
 export const useBook = () => useContext(Context)!
@@ -51,21 +53,39 @@ export function useEditGuard(dirty: boolean) {
   const { busy, open } = useBook()
   const saved = useWindowGuard(dirty)
   const dismiss = () => {
-    if (!busy && (!dirty || window.confirm('有未保存的修改，确定放弃吗？'))) open(null)
+    if (!busy && (!dirty || window.confirm(tx('有未保存的修改，确定放弃吗？')))) open(null)
   }
   return { dismiss, saved }
 }
 
-export const fx = ['USD', 'HKD', 'SGD', 'GBP', 'EUR']
-export const crypto = ['BTC', 'ETH', 'BNB', 'SOL', 'HYPE', 'TRX', 'USDT', 'USDC', 'XUSD', 'XSGD']
-export const marketSymbols = [...fx, ...crypto]
+export function marketSymbols(state: State, kind?: 'fx' | 'coin', includeInactive = false) {
+  return Object.keys(state.currencies).filter(
+    (k) =>
+      k !== 'CNY' &&
+      (!kind || state.currencies[k].kind === kind) &&
+      (includeInactive || state.currencies[k].enabled),
+  )
+}
 export const debts = ['借款', '信用卡', '应付']
-export const isCoin = (unit: string) => crypto.includes(unit)
+export const isCoin = (state: State, unit: string) => state.currencies[unit]?.kind === 'coin'
 
-export const shortDate = (s: string) => s.slice(5, 10).replace('-', '/')
-export const time = (s?: string) => s?.slice(0, 16).replace('T', ' ') || '—'
+// Dates already use the book's Beijing calendar day. Never convert via the device time zone.
+const englishDay = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+const englishShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+export function displayDay(s: string, compact = false) {
+  const d = Date.parse(s.slice(0, 10) + 'T00:00:00Z')
+  if (isEnglish() && Number.isFinite(d)) return (compact ? englishShort : englishDay).format(d)
+  return compact ? s.slice(5, 10).replace('-', '/') : s.slice(0, 10)
+}
+export const shortDate = (s: string) => displayDay(s, true)
+export const time = (s?: string) => (s ? displayDay(s) + s.slice(10, 16).replace('T', ' ') : '—')
 export const quoted = (q: Quote) =>
-  ['reference', 'manual', 'import', 'demo'].includes(q.kind) ? q.at.slice(0, 10) : time(q.at)
+  ['reference', 'portfolio', 'manual', 'import', 'demo'].includes(q.kind) ? q.at.slice(0, 10) : time(q.at)
 export function offset(day: string, n: number) {
   const d = new Date(day + 'T00:00:00Z')
   d.setUTCDate(d.getUTCDate() + n)
@@ -82,11 +102,12 @@ export function signedCash({ cny, sign }: Pick<Line, 'cny' | 'sign'>) {
 }
 export const tone = (n: number | string) => (+n === 0 ? 'muted' : +n > 0 ? 'positive' : 'negative')
 /** Preserve the full units entered while reserving a column for the currency code. */
-export function balance(value: string | null | undefined, unit: string) {
-  return qty(value, !unit || isCoin(unit) ? 0 : 2)
+export function balance(state: State, value: string | null | undefined, unit: string) {
+  return qty(value, !unit || isCoin(state, unit) ? 0 : 2)
 }
 export function UnitAmount({ value, unit }: { value: string | null | undefined; unit: string }) {
-  const display = balance(value, unit)
+  const { state } = useBook()
+  const display = balance(state, value, unit)
   return (
     <span className="amountUnit">
       <span>{display}</span>
@@ -160,12 +181,19 @@ export function MoveButtons({
 }) {
   function button(delta: number, Icon: typeof ArrowUp) {
     const next = index + delta
+    const action = module
+      ? delta < 0
+        ? '上移模块 {0}'
+        : '下移模块 {0}'
+      : delta < 0
+        ? '上移 {0}'
+        : '下移 {0}'
     return (
       <button
         type="button"
         className="icon"
-        title={delta < 0 ? '前移' : '后移'}
-        aria-label={(delta < 0 ? '上移' : '下移') + (module ? '模块 ' : ' ') + label}
+        title={delta < 0 ? tx('前移') : tx('后移')}
+        aria-label={tx(action, label)}
         disabled={next < 0 || next >= count}
         onClick={() => onMove(next)}
       >
@@ -203,10 +231,37 @@ export function Field({
     </label>
   )
 }
+type FilePickerProps = Pick<
+  ComponentProps<'input'>,
+  'ref' | 'accept' | 'required' | 'disabled' | 'onChange'
+> & { label: string; hideLabel?: boolean }
+
+// Let WebView2 handle the picker, keyboard and file drops. Its built-in caption follows Windows.
+export function FilePicker({ label, hideLabel, onChange, ...input }: FilePickerProps) {
+  const [name, setName] = useState('')
+  const control = (
+    <span className="filePicker">
+      <input
+        {...input}
+        type="file"
+        aria-label={label}
+        onChange={(event) => {
+          onChange?.(event)
+          // A single-use import clears its input to allow reselecting the same file.
+          setName(event.currentTarget.files?.[0]?.name ?? '')
+        }}
+      />
+      <span aria-hidden>{tx('选择文件')}</span>
+      <span aria-hidden>{name || tx('未选择文件')}</span>
+    </span>
+  )
+  return hideLabel ? control : <Field label={label}>{control}</Field>
+}
+
 export function LoginName({
   value,
   onChange,
-  label = '用户名',
+  label = tx('用户名'),
   disabled = false,
   autoFocus = false,
   backup = false,
@@ -233,7 +288,7 @@ export function LoginName({
         disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={backup ? '仅旧版备份可留空' : '请输入用户名'}
+        placeholder={backup ? tx('仅旧版备份可留空') : tx('请输入用户名')}
       />
     </Field>
   )
@@ -290,7 +345,7 @@ export function Tabs({
           onClick={() => onChange(k)}
           aria-pressed={value === k}
         >
-          {label}
+          {tx(label)}
         </button>
       ))}
     </div>
@@ -358,7 +413,7 @@ export function Dialog({
           <h2>{title}</h2>
           {desc && <p>{desc}</p>}
         </div>
-        <button type="button" className="icon" aria-label="关闭" onClick={dismiss}>
+        <button type="button" className="icon" aria-label={tx('关闭')} onClick={dismiss}>
           <X />
         </button>
       </div>
@@ -370,7 +425,7 @@ export function Actions({
   label,
   disabled,
   cancel,
-  cancelLabel = '取消',
+  cancelLabel = tx('取消'),
   children,
 }: {
   label: string
@@ -432,7 +487,7 @@ export function Loading({ error }: { error?: string }) {
   return (
     <div className="loading">
       <LoaderCircle className="spin" size={22} />
-      正在读取…
+      {tx('正在读取…')}
     </div>
   )
 }
@@ -461,13 +516,15 @@ function Pages({
   if (n <= size) return null
   return (
     <div className="pages">
-      <span>共 {n} 项</span>
+      <span>
+        {tx('共')} {n} {countLabel(n, '项')}
+      </span>
       <button
         type="button"
         className="icon"
         disabled={!index}
         onClick={() => change(index - 1)}
-        aria-label="上一页"
+        aria-label={tx('上一页')}
       >
         <ChevronLeft />
       </button>
@@ -477,7 +534,7 @@ function Pages({
         className="icon"
         disabled={index + 1 >= Math.ceil(n / size)}
         onClick={() => change(index + 1)}
-        aria-label="下一页"
+        aria-label={tx('下一页')}
       >
         <ChevronRight />
       </button>
@@ -485,6 +542,6 @@ function Pages({
   )
 }
 export function EventName({ item, positions }: { item: Entry; positions: Position[] }) {
-  const names = (id: string) => positions.find((p) => p.id === id)?.name || '其他账户'
+  const names = (id: string) => positions.find((p) => p.id === id)?.name || tx('其他账户')
   return <Secret>{[item.src, item.dst].filter(Boolean).map(names).join(' → ')}</Secret>
 }

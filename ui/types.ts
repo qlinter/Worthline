@@ -19,7 +19,7 @@ export type SpecialLink = {
   reconcile?: 'all' | 'selected' | 'none'
   accounts?: string[]
 }
-export type OptionMap = Record<string, { name: string; base: string }>
+export type OptionMap = Record<string, { name: string; base: string; originalName?: string }>
 export type AccountFocus =
   | 'institution'
   | 'custody'
@@ -100,6 +100,20 @@ export type Line = Position & {
   transit?: boolean
   observation: string
 }
+export type Currency = {
+  id: string
+  code: string
+  name: string
+  en: string
+  kind: 'fx' | 'coin'
+  enabled: boolean
+  auto: boolean
+  builtin: boolean
+  ticker: string
+  ref: string
+  issuer: string
+  stable: boolean
+}
 export type Quote = {
   symbol: string
   unit: string
@@ -173,6 +187,7 @@ export type Entry = {
 }
 export type Report = {
   bookNames?: BookNames
+  members?: string[]
   id: string
   on: string
   scope: Scope
@@ -210,7 +225,7 @@ export type Delta = {
   total: string
   parts: Record<string, string>
   rounding: string
-  accounts: { id: string; name: string; delta: string; from: string; to: string }[]
+  accounts: { id: string; name: string; movement?: string; delta: string; from: string; to: string }[]
   events: Entry[]
 }
 export type Market = {
@@ -361,6 +376,7 @@ export type State = {
   custodies: string[]
   custodyOptions: OptionMap
   units: string[]
+  currencies: Record<string, Currency>
   changeTypes: Record<string, Direction>
   drafts: Draft[]
   checklist: { count: number; checked: number; drafts: string[] }
@@ -415,7 +431,24 @@ export type Status = {
 }
 export type Auth = { token: string; demo: boolean }
 export type Data = Record<string, unknown>
+export type Scenario = {
+  crypto: number
+  tokens: Record<string, number>
+  fx: Record<string, number>
+  accounts: Record<string, number>
+  days: number
+  expense: string
+  expenseDay: number
+  delay: string
+  delayDays: number
+  repay: string
+  repayDay: number
+  redeem: boolean
+  institution: string
+}
 export type Ctx = {
+  scenario?: Scenario
+  setScenario: (data?: Scenario) => void
   state: State
   scope: Scope
   busy: boolean

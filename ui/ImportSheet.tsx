@@ -1,3 +1,4 @@
+import { countLabel, notice, tx } from './i18n'
 import { cash } from './amounts'
 import { useState } from 'react'
 import { Download, FileSpreadsheet, ChevronRight } from 'lucide-react'
@@ -9,6 +10,7 @@ import {
   Tag,
   Dialog,
   Field,
+  FilePicker,
   Select,
   time,
   useTask,
@@ -94,7 +96,7 @@ export function AccountTemplate({ compact = false }: { compact?: boolean }) {
   const { state } = useBook()
   const available = state.checklist.count
   const task = useTask()
-  const title = available ? '下载当前账户模板' : '下载空白模板'
+  const title = available ? tx('下载当前账户模板') : tx('下载空白模板')
   return (
     <>
       <button
@@ -102,7 +104,10 @@ export function AccountTemplate({ compact = false }: { compact?: boolean }) {
         aria-label={title}
         disabled={task.pending}
         onClick={() => {
-          if (available && !window.confirm('文件包含全部在用账户的名称和未脱敏余额。请妥善保管，确认下载？'))
+          if (
+            available &&
+            !window.confirm(tx('文件包含全部在用账户的名称和未脱敏余额。请妥善保管，确认下载？'))
+          )
             return
           void task.run(() => download('template'))
         }}
@@ -115,7 +120,11 @@ export function AccountTemplate({ compact = false }: { compact?: boolean }) {
           <Download size={16} />
         )}
         {title}
-        {compact && available > 0 && <small>{available} 个账户</small>}
+        {compact && available > 0 && (
+          <small>
+            {available} {countLabel(available, '个账户')}
+          </small>
+        )}
         {compact && <ChevronRight />}
       </button>
       {task.alert}
@@ -128,34 +137,34 @@ function LegacyInfo({ doc }: { doc: Preview }) {
     <>
       <div className="threeStats">
         <div>
-          <small>源格映射</small>
+          <small>{tx('源格映射')}</small>
           <b>{doc.mapped} / 170</b>
         </div>
         <div>
-          <small>公式复核</small>
+          <small>{tx('公式复核')}</small>
           <b>
             {doc.verified} / {doc.formulas.length}
           </b>
         </div>
         <div>
-          <small>控制合计</small>
+          <small>{tx('控制合计')}</small>
           <b>{doc.formulas.filter((f) => f.ok && f.control).length} / 4</b>
         </div>
       </div>
       {doc.verified !== doc.formulas.length && (
-        <Note warn>原表缓存或公式未通过核对。请在 Excel 中重算并另存后重试。</Note>
+        <Note warn>{tx('原表缓存或公式未通过核对。请在 Excel 中重算并另存后重试。')}</Note>
       )}
       <details>
-        <summary>四项控制合计与全部公式</summary>
+        <summary>{tx('四项控制合计与全部公式')}</summary>
         <div className="tableScroll formulaTable">
           <table>
             <thead>
               <tr>
-                <th>源格</th>
-                <th>原公式</th>
-                <th className="num">缓存</th>
-                <th className="num">复算</th>
-                <th>核对</th>
+                <th>{tx('源格')}</th>
+                <th>{tx('原公式')}</th>
+                <th className="num">{tx('缓存')}</th>
+                <th className="num">{tx('复算')}</th>
+                <th>{tx('核对')}</th>
               </tr>
             </thead>
             <tbody>
@@ -165,9 +174,13 @@ function LegacyInfo({ doc }: { doc: Preview }) {
                   <tr key={f.cell}>
                     <td>{f.cell}</td>
                     <td>{f.formula}</td>
-                    <td className="num">{f.cached || '缺失'}</td>
-                    <td className="num">{f.calculated}</td>
-                    <td>{f.ok ? '通过' : '待核'}</td>
+                    <td className="num" data-label={tx('缓存')}>
+                      {f.cached || tx('缺失')}
+                    </td>
+                    <td className="num" data-label={tx('复算')}>
+                      {f.calculated}
+                    </td>
+                    <td>{f.ok ? tx('通过') : tx('待核')}</td>
                   </tr>
                 ))}
             </tbody>
@@ -175,12 +188,12 @@ function LegacyInfo({ doc }: { doc: Preview }) {
         </div>
       </details>
       <details>
-        <summary>查看源格索引</summary>
+        <summary>{tx('查看源格索引')}</summary>
         <div className="scrollList">
           {doc.trace.map((t) => (
             <div key={t.sheet + t.cell} className="pair">
               <span>
-                {t.sheet}!{t.cell} · {t.kind} {t.checks}
+                {t.sheet}!{t.cell} · {tx(t.kind)} {t.checks}
               </span>
               <span>{t.formula || t.value || '—'}</span>
             </div>
@@ -209,12 +222,12 @@ export function ImportDialog() {
   const { items, offset, controls } = usePagination(rows, 50)
   const categories = optionLabels(state.categoryOptions)
   const purposes = optionLabels(state.useOptions)
-  const custodies = { '': '未填托管方式', ...optionLabels(state.custodyOptions) }
+  const custodies = { '': tx('未填托管方式'), ...optionLabels(state.custodyOptions) }
   function patch(i: number, changes: Partial<InputRow>) {
     update((list) => list.map((r, j) => (offset + i === j ? { ...r, ...changes } : r)))
   }
   async function read(file: File) {
-    if (file.size > 5 * 1024 * 1024) throw Error('文件最大为 5 MB')
+    if (file.size > 5 * 1024 * 1024) throw Error(tx('文件最大为 5 MB'))
     const preview = await api<Preview>('import?filename=' + encodeURIComponent(file.name), file)
     if (preview.duplicate) {
       open({ type: 'batch', id: preview.duplicate })
@@ -258,20 +271,20 @@ export function ImportDialog() {
       usePrices: prices,
       confirmBalances: current,
     })
-    msg('已导入 ' + r.count + ' 行')
+    msg(tx('已导入 {0} 行', r.count))
     open({ type: 'batch', id: r.id! })
   }
   return (
-    <Dialog title={doc ? '核对导入内容' : '导入表格'} large={!!doc}>
+    <Dialog title={doc ? tx('核对导入内容') : tx('导入表格')} large={!!doc}>
       {!doc ? (
         <div className="stack">
           <div className="filePick">
             <FileSpreadsheet size={28} />
-            <h3>选择 Excel 或 CSV 文件</h3>
-            <p>Excel 或 UTF-8 CSV · 最大 5 MB</p>
-            <input
-              type="file"
-              aria-label="导入文件"
+            <h3>{tx('选择 Excel 或 CSV 文件')}</h3>
+            <p>{tx('Excel 或 UTF-8 CSV · 最大 5 MB')}</p>
+            <FilePicker
+              hideLabel
+              label={tx('导入文件')}
               accept=".xlsx,.csv"
               disabled={task.pending}
               onChange={(e) => {
@@ -288,32 +301,37 @@ export function ImportDialog() {
         </div>
       ) : doc.format === 'current' ? (
         <div className="stack compact">
-          <p>{rows.length ? state.today + ' · 仅更新勾选项，同日余额将被替换。' : '余额无变化'}</p>
+          <p>{rows.length ? tx('{0} · 仅更新勾选项，同日余额将被替换。', state.today) : tx('余额无变化')}</p>
           {!!rows.length && (
             <div className="scrollList" key={offset}>
               {items.map((r, i) => (
                 <label className="sheetEdit" key={r.source}>
                   <input
                     type="checkbox"
-                    aria-label={'更新 ' + r.name}
+                    aria-label={tx('更新 {0}', r.name)}
                     checked={r.include}
                     onChange={(e) => patch(i, { include: e.target.checked })}
                   />
                   <span>
                     <b>{r.name}</b>
                     <small>
-                      {[state.bookNames[r.book], r.institution, r.network, r.category]
+                      {[
+                        state.bookNames[r.book],
+                        r.institution,
+                        r.network,
+                        state.categoryOptions[categoryKey(r)]?.name || r.category,
+                      ]
                         .filter(Boolean)
                         .join(' · ')}
                     </small>
                   </span>
                   <span>
                     <small>
-                      原余额 {balance(r.prior, r.unit)} {r.unit}
+                      {tx('原余额')} {balance(state, r.prior, r.unit)} {r.unit}
                     </small>
                     <b className={r.value === '0' ? 'negative' : ''}>
-                      {balance(r.value, r.unit)} {r.unit}
-                      {r.value === '0' ? ' · 清零' : ''}
+                      {balance(state, r.value, r.unit)} {r.unit}
+                      {r.value === '0' ? tx(' · 清零') : ''}
                     </b>
                   </span>
                 </label>
@@ -324,7 +342,7 @@ export function ImportDialog() {
           {task.alert}
           <div className="actions">
             <button className="btn" disabled={task.pending} onClick={() => open(null)}>
-              {rows.length ? '取消' : '关闭窗口'}
+              {rows.length ? tx('取消') : tx('关闭窗口')}
             </button>
             {!!rows.length && (
               <button
@@ -332,7 +350,7 @@ export function ImportDialog() {
                 disabled={task.pending || !count}
                 onClick={() => task.run(save)}
               >
-                确认更新 {count} 个余额
+                {tx('确认更新')} {count} {tx('个余额')}
               </button>
             )}
           </div>
@@ -342,38 +360,42 @@ export function ImportDialog() {
           <div className="row wrap spaced">
             <b>{doc.filename}</b>
             <span>
-              {count} / {rows.length} 行将计入
+              {count} / {rows.length} {tx('行将计入')}
             </span>
           </div>
           {legacy && <LegacyInfo doc={doc} />}
           {doc.warnings?.map((m) => (
             <Note key={m} warn>
-              {m}
+              {tx(m)}
             </Note>
           ))}
-          <Field label={legacy ? '实际盘点日（请按账单手动指定）' : '默认核对日（文件中已填写的日期优先）'}>
+          <Field
+            label={legacy ? tx('实际盘点日（请按账单手动指定）') : tx('默认核对日（文件中已填写的日期优先）')}
+          >
             <input type="date" value={on} max={state.today} onChange={(e) => set(e.target.value)} />
           </Field>
-          {legacy && <Note warn>核对外币单位。合计与明细只选一组。重复持仓请取消独立行并填写划拨比例。</Note>}
+          {legacy && (
+            <Note warn>{tx('核对外币单位。合计与明细只选一组。重复持仓请取消独立行并填写划拨比例。')}</Note>
+          )}
           <div className="row wrap">
             <button className="link" onClick={() => update(rows.map((r) => ({ ...r, include: false })))}>
-              全部取消
+              {tx('全部取消')}
             </button>
             <button className="link" onClick={() => update(doc.rows)}>
-              还原推荐选择
+              {tx('还原推荐选择')}
             </button>
-            <span className="small muted">同日余额需确认修订</span>
+            <span className="small muted">{tx('同日余额需确认修订')}</span>
           </div>
           <div className="tableScroll importRows" key={offset}>
             <table>
               <thead>
                 <tr>
-                  <th>计入</th>
-                  <th>源格 / 行</th>
-                  <th>账户</th>
-                  <th className="num">原值</th>
-                  <th>单位</th>
-                  <th>分类</th>
+                  <th>{tx('计入')}</th>
+                  <th>{tx('源格 / 行')}</th>
+                  <th>{tx('账户')}</th>
+                  <th className="num">{tx('原值')}</th>
+                  <th>{tx('单位')}</th>
+                  <th>{tx('分类')}</th>
                   {state.owners.edu && <th className="num">{state.owners.edu} %</th>}
                 </tr>
               </thead>
@@ -383,7 +405,7 @@ export function ImportDialog() {
                     <td>
                       <input
                         type="checkbox"
-                        aria-label={'计入 ' + r.source}
+                        aria-label={tx('计入 {0}', notice(r.source))}
                         checked={r.include}
                         onChange={(e) => patch(i, { include: e.target.checked })}
                       />
@@ -396,7 +418,7 @@ export function ImportDialog() {
                     <td>
                       <input
                         value={r.name}
-                        aria-label={'名称 ' + r.source}
+                        aria-label={tx('名称 {0}', notice(r.source))}
                         onChange={(e) => patch(i, { name: e.target.value })}
                       />
                       <small>
@@ -418,18 +440,20 @@ export function ImportDialog() {
                             checked={!!r.revise}
                             onChange={(e) => patch(i, { revise: e.target.checked })}
                           />
-                          允许修订同日实数
+                          {tx('允许修订同日实数')}
                         </label>
                       )}
                     </td>
-                    <td className="num">{balance(r.value, r.unit)}</td>
-                    <td>
+                    <td className="num" data-label={tx('原值')}>
+                      {balance(state, r.value, r.unit)}
+                    </td>
+                    <td data-label={tx('单位')}>
                       <Select values={state.units} value={r.unit} onChange={(u) => patch(i, { unit: u })} />
                     </td>
-                    <td>
+                    <td data-label={tx('分类')}>
                       <Select
-                        name={'分类 ' + r.source}
-                        values={includeMissing(categories, categoryKey(r), '已删除，请重选')}
+                        name={tx('分类 {0}', notice(r.source))}
+                        values={includeMissing(categories, categoryKey(r), tx('已删除，请重选'))}
                         value={categoryKey(r)}
                         onChange={(id) =>
                           patch(i, {
@@ -439,22 +463,22 @@ export function ImportDialog() {
                         }
                       />
                       <Select
-                        name={'资金限制 ' + r.source}
-                        values={includeMissing(purposes, r.useKey || r.use, '资金限制已删除，请重选')}
+                        name={tx('资金限制 {0}', notice(r.source))}
+                        values={includeMissing(purposes, r.useKey || r.use, tx('资金限制已删除，请重选'))}
                         value={r.useKey || r.use}
                         onChange={(id) => patch(i, purposeFields(r, id, state.useOptions[id].base))}
                       />
                       {(r.custody || !legacy) && (
                         <Select
-                          name={'托管方式 ' + r.source}
-                          values={includeMissing(custodies, r.custody || '', '托管方式已删除')}
+                          name={tx('托管方式 {0}', notice(r.source))}
+                          values={includeMissing(custodies, r.custody || '', tx('托管方式已删除'))}
                           value={r.custody || ''}
                           onChange={(custody) => patch(i, { custody })}
                         />
                       )}
                     </td>
                     {state.owners.edu && (
-                      <td>
+                      <td data-label={state.owners.edu + ' %'}>
                         {r.book !== 'edu' && (
                           <input
                             aria-label={state.owners.edu + ' ' + r.source}
@@ -475,19 +499,19 @@ export function ImportDialog() {
             <>
               <label className="check">
                 <input type="checkbox" checked={prices} onChange={(e) => enable(e.target.checked)} />
-                保留主表报价供该日估值使用，双账共用。已有市场报价优先。
+                {tx('保留主表报价供该日估值使用，双账共用。已有市场报价优先。')}
               </label>
-              <h3>迁移核对事项</h3>
+              <h3>{tx('迁移核对事项')}</h3>
               <div className="decisionList">
                 {decisions.map((name, i) => {
                   const key = 'D' + String(i + 1).padStart(2, '0')
                   return (
                     <div key={key} className="pair">
                       <span>
-                        {key}　{name}
+                        {key}　{tx(name)}
                       </span>
                       <Select
-                        values={{ '': '待确认', 已核实: '已核实', 不适用: '不适用' }}
+                        values={{ '': tx('待确认'), 已核实: tx('已核实'), 不适用: tx('不适用') }}
                         value={choice[key] || ''}
                         onChange={(v) => decide({ ...choice, [key]: v })}
                       />
@@ -495,11 +519,11 @@ export function ImportDialog() {
                   )
                 })}
               </div>
-              <Field label="处理依据与排除项">
+              <Field label={tx('处理依据与排除项')}>
                 <textarea
                   value={note}
                   onChange={(e) => explain(e.target.value)}
-                  placeholder="说明日期、币种、合计、归属和应付处理方式"
+                  placeholder={tx('说明日期、币种、合计、归属和应付处理方式')}
                 />
               </Field>
             </>
@@ -507,7 +531,7 @@ export function ImportDialog() {
           {task.alert}
           <div className="actions">
             <button className="btn" onClick={() => open(null)}>
-              取消
+              {tx('取消')}
             </button>
             <button
               className="btn primary"
@@ -522,7 +546,7 @@ export function ImportDialog() {
               }
               onClick={() => task.run(save)}
             >
-              确认导入 {count} 行
+              {tx('确认导入')} {count} {countLabel(count, '行')}
             </button>
           </div>
         </div>
@@ -539,7 +563,7 @@ export function BatchDetail({ id }: { id: string }) {
   >('batch/' + id)
   const [ask, confirm] = useState(false)
   return (
-    <Dialog large title="导入批次" desc={doc?.filename}>
+    <Dialog large title={tx('导入批次')} desc={doc?.filename}>
       {!doc ? (
         error ? (
           <Note warn>{error}</Note>
@@ -549,40 +573,42 @@ export function BatchDetail({ id }: { id: string }) {
       ) : (
         <div className="stack compact">
           <div className="row wrap">
-            <Tag kind={doc.undone ? 'warn' : 'ok'}>{doc.undone ? '已撤回' : '已导入'}</Tag>
+            <Tag kind={doc.undone ? 'warn' : 'ok'}>{doc.undone ? tx('已撤回') : tx('已导入')}</Tag>
             <span>
-              {time(doc.at)} · 共 {doc.count} 项
+              {time(doc.at)} {tx('· 共')} {doc.count} {countLabel(doc.count, '项')}
             </span>
           </div>
           {doc.format === 'legacy' && (
             <>
               <LegacyInfo doc={doc} />
-              <p>核对依据 · {doc.note}</p>
+              <p>
+                {tx('核对依据 ·')} {doc.note}
+              </p>
               {Object.entries(doc.comparison || {}).map(([s, c]) => (
                 <div className="pair" key={s}>
                   <span>
-                    {state.bookNames[s]} · 旧表 {cash(c.legacy)}
+                    {state.bookNames[s]} {tx('· 旧表')} {cash(c.legacy)}
                   </span>
                   <b>
-                    导入后 {cash(c.net)} · {c.diff === null ? '缺价' : cash(c.diff, true)}
+                    {tx('导入后')} {cash(c.net)} · {c.diff === null ? tx('缺价') : cash(c.diff, true)}
                   </b>
                 </div>
               ))}
-              <small>导入后金额含已有账户。</small>
+              <small>{tx('导入后金额含已有账户。')}</small>
             </>
           )}
           <details>
-            <summary>已选择的来源行</summary>
+            <summary>{tx('已选择的来源行')}</summary>
             <div className="scrollList">
               {doc.rows
                 .filter((r) => doc.choices[r.source])
                 .map((r) => (
                   <div className="pair" key={r.source}>
                     <span>
-                      {r.source} · {r.name}
+                      {notice(r.source)} · {r.name}
                     </span>
                     <b>
-                      {balance(r.value, r.unit)} {r.unit}
+                      {balance(state, r.value, r.unit)} {r.unit}
                     </b>
                   </div>
                 ))}
@@ -590,7 +616,7 @@ export function BatchDetail({ id }: { id: string }) {
           </details>
           {ask && (
             <Note warn>
-              撤回将移除此批次新增的持仓、核对和原报价。已有后续引用的批次请在账户与资产中更正。
+              {tx('撤回将移除此批次新增的持仓、核对和原报价。已有后续引用的批次请在账户与资产中更正。')}
             </Note>
           )}
           {task.alert}
@@ -602,17 +628,17 @@ export function BatchDetail({ id }: { id: string }) {
                 onClick={() =>
                   ask
                     ? task.run(async () => {
-                        await mutate('undo', { id }, '已撤回本次导入')
+                        await mutate('undo', { id }, tx('已撤回本次导入'))
                         open(null)
                       })
                     : confirm(true)
                 }
               >
-                {ask ? '确认撤回' : '撤回批次'}
+                {ask ? tx('确认撤回') : tx('撤回批次')}
               </button>
             )}
             <button className="btn primary" onClick={() => open(null)}>
-              完成
+              {tx('完成')}
             </button>
           </div>
         </div>

@@ -1,4 +1,4 @@
-"""Fixed public market-data requests. This module has no access to the ledger."""
+"""Public market-data requests. This module has no access to the ledger."""
 
 from __future__ import annotations
 
@@ -74,8 +74,13 @@ def unpack(data):
     return json.loads(data, parse_float=Decimal)
 
 
-def quote(symbol, value, source, at: datetime, kind, path="", *, historical=False):
-    check(symbol in SYMBOLS and at.tzinfo and at <= now() + timedelta(seconds=60), "行情标识或时间无效")
+def quote(symbol, value, source, at: datetime, kind, path="", *, historical=False, currency=None):
+    check(
+        (symbol in SYMBOLS or currency in ("CNY", "USD"))
+        and at.tzinfo
+        and at <= now() + timedelta(seconds=60),
+        "行情标识或时间无效",
+    )
     price = num(value, positive=True, label="报价")
     return dict(
         symbol=symbol,
@@ -86,7 +91,7 @@ def quote(symbol, value, source, at: datetime, kind, path="", *, historical=Fals
         kind=kind,
         path=path,
         historical=historical,
-        unit="USD" if symbol in COINS else "CNY",
+        unit=currency or ("USD" if symbol in COINS else "CNY"),
     )
 
 
@@ -162,9 +167,12 @@ def ecb():
     ]
 
 
-def frankfurter(on=None):
+def frankfurter(on=None, *, codes=None):
     data = unpack(
-        request(f"https://api.frankfurter.dev/v1/{on or 'latest'}?base=CNY&symbols=" + ",".join(FIAT))
+        request(
+            f"https://api.frankfurter.dev/v1/{on or 'latest'}?base=CNY&symbols="
+            + ",".join(FIAT if codes is None else codes)
+        )
     )
     check(
         data["base"] == "CNY" and data["amount"] == 1 and (not on or data["date"] <= on),
@@ -180,8 +188,10 @@ def frankfurter(on=None):
             "reference",
             f"1 ÷ CNY/{s} {data['rates'][s]}",
             historical=bool(on),
+            currency="CNY",
         )
-        for s in FIAT
+        for s in (FIAT if codes is None else codes)
+        if codes is None or s in data["rates"]
     ]
 
 
@@ -207,26 +217,35 @@ def twelve():
     return out
 
 
-def llama(on=None):
+def llama(on=None, *, projects=None):
     if on:
         end = datetime.fromisoformat(on + "T23:59:59").replace(tzinfo=CN)
         endpoint = f"historical/{int(end.timestamp()) - 300}"
     else:
         endpoint = "current"
-    data = unpack(request(f"https://coins.llama.fi/prices/{endpoint}/{LLAMA}"))["coins"]
+    if projects is None:
+        ids = LLAMA
+        projects = {s: (s, name) for s, name in COINS.items()}
+    else:
+        ids = ",".join("coingecko:" + name for _, name in projects.values())
+    data = unpack(request(f"https://coins.llama.fi/prices/{endpoint}/{ids}"))["coins"]
     out = []
-    for s, name in COINS.items():
+    for s, (expected, name) in projects.items():
         for k in ("coingecko:" + name, STRAITSX.get(s)):
             if not k:
                 continue
             try:
                 row = data[k]
                 at = datetime.fromtimestamp(int(row["timestamp"]), tz=CN)
-                if str(row["symbol"]).upper() != s or num(row.get("confidence", 1)) < Decimal("0.5"):
+                if str(row["symbol"]).upper() != expected or num(row.get("confidence", 1)) < Decimal(
+                    "0.5"
+                ):
                     continue
                 if on and not end - timedelta(hours=6) <= at <= end:
                     continue
-                q = quote(s, row["price"], "DefiLlama", at, "crypto", k, historical=bool(on))
+                q = quote(
+                    s, row["price"], "DefiLlama", at, "crypto", k, historical=bool(on), currency="USD"
+                )
                 if out and out[-1]["symbol"] == s:
                     if out[-1]["at"] < q["at"]:
                         out[-1] = q
@@ -289,6 +308,8 @@ def stale(q, on):
     if q["kind"] in ("manual", "demo", "import"):
         return False
     at = datetime.fromisoformat(q["at"])
+    if q["kind"] == "portfolio":
+        return q["on"] != on
     if q["kind"] == "reference":
         return (date.fromisoformat(on) - at.date()).days > 4
     if q["kind"] == "bank":
@@ -308,7 +329,9 @@ def jump(previous, candidate):
     elapsed = abs(
         (datetime.fromisoformat(candidate["at"]) - datetime.fromisoformat(previous["at"])).total_seconds()
     )
-    threshold = Decimal("0.45" if candidate["symbol"] in COINS else "0.10")
+    threshold = Decimal(
+        "0.45" if candidate.get("unit") == "USD" or candidate["symbol"] in COINS else "0.10"
+    )
     return (
         elapsed <= 21600 and abs(Decimal(candidate["price"]) / Decimal(previous["price"]) - 1) > threshold
     )
@@ -334,13 +357,13 @@ class Feeds:
         self.usage_date = ""
         self.used = 0
 
-    def get(self, name: str, fn: Callable, notes: list):
+    def get(self, name: str, fn: Callable, notes: list, *, allow_empty=False):
         if self.wait.get(name, 0) > time.time():
             notes.append(name + " 暂停重试")
             return []
         try:
             result = fn()
-            check(result, "无有效报价")
+            check(result or allow_empty, "无有效报价")
             return result
         except Exception as exc:
             notes.append(name + " · " + reason(exc))

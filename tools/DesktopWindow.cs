@@ -20,6 +20,7 @@ internal sealed class DesktopWindow : Form
     readonly Uri home;
     readonly string profile;
     bool ready, closing, checking;
+    bool english = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "zh";
     int downloads;
     int result;
 
@@ -70,6 +71,7 @@ internal sealed class DesktopWindow : Form
         view.Dock = DockStyle.Fill;
         view.AllowExternalDrop = false;
         Controls.Add(view);
+        if (english) loading.Text = "Opening Worthline…";
         Controls.Add(loading);
         loading.BringToFront();
     }
@@ -119,7 +121,10 @@ internal sealed class DesktopWindow : Form
             core.NewWindowRequested += OpenLink;
             core.DownloadStarting += SaveFile;
             core.WebMessageReceived += (s, a) => {
-                if (ready || a.Source != home.AbsoluteUri || a.WebMessageAsJson != "\"ready\"") return;
+                if (a.Source != home.AbsoluteUri) return;
+                if (a.WebMessageAsJson == "\"language:en\"") { english = true; return; }
+                if (a.WebMessageAsJson == "\"language:zh\"") { english = false; return; }
+                if (ready || a.WebMessageAsJson != "\"ready\"") return;
                 using (var output = Console.OpenStandardOutput()) output.WriteByte(1);
                 ready = true;
                 loading.Hide();
@@ -189,10 +194,12 @@ internal sealed class DesktopWindow : Form
             } catch (Exception) { }
             if (closing) return;
             if (downloads > 0 || state == "2") {
-                MessageBox.Show(this, "正在保存，请稍后再关闭窗口。", Text);
+                MessageBox.Show(this, english ? "Saving. Wait until it finishes to close this window." : "正在保存，请稍后再关闭窗口。", Text);
                 return;
             }
-            string prompt = state == "1" ? "有未保存的修改，确定放弃并退出吗？" :
+            string prompt = english ?
+                (state == "1" ? "Discard unsaved changes and quit?" : "The page is not responding. Quit and risk losing unsaved changes?") :
+                state == "1" ? "有未保存的修改，确定放弃并退出吗？" :
                 "页面没有响应，可能有未保存的修改。确定退出吗？";
             if (state == "0" || MessageBox.Show(this, prompt, Text, MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK)
@@ -210,7 +217,7 @@ internal sealed class DesktopWindow : Form
         // The external links on the Markets page belong in the user's browser.
         Post(() => {
             try { Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true }); }
-            catch (System.ComponentModel.Win32Exception) { MessageBox.Show(this, "无法打开默认浏览器。", Text); }
+            catch (System.ComponentModel.Win32Exception) { MessageBox.Show(this, english ? "Unable to open the default browser." : "无法打开默认浏览器。", Text); }
         });
     }
 
@@ -240,7 +247,7 @@ internal sealed class DesktopWindow : Form
                 if (Array.IndexOf(new[] { ".xlsx", ".csv", ".wlb", ".pdf", ".jpg", ".jpeg", ".png" }, ext) < 0)
                     return;
                 using (var dialog = new SaveFileDialog {
-                    Title = "另存为", FileName = name, OverwritePrompt = true,
+                    Title = english ? "Save as" : "另存为", FileName = name, OverwritePrompt = true,
                     DefaultExt = ext.Substring(1), Filter = "Worthline (*" + ext + ")|*" + ext,
                     RestoreDirectory = true
                 }) {

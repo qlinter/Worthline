@@ -1,3 +1,5 @@
+import { countLabel, tx } from './i18n'
+import { systemLabels } from './displayLabels'
 import { cash, percentText, hasSubcent, storedPercent } from './amounts'
 import { useState } from 'react'
 import { SpecialBalance } from './SpecialHeader'
@@ -10,6 +12,9 @@ import type { Metrics } from './specials'
 const types = { cost: '追加投入', recovered: '回收' }
 type Entry = { id: string; field: keyof typeof types; on: string; amount: string; note: string }
 export type ReturnLine = Line & {
+  initial: string
+  additional: string
+  recent: string
   remaining: string
   collected: string
   returnAmount: string | null
@@ -45,7 +50,7 @@ export function ReturnEntries({
         row={row}
         single={single}
         compact={compact}
-        detail={Number(row.equity) > 0 ? '持股 ' + storedPercent(row.equity) : ''}
+        detail={Number(row.equity) > 0 ? tx('持股 {0}', storedPercent(row.equity)) : ''}
         label={labels.value}
       >
         {visible('value') ? amount(row.value) : null}
@@ -58,7 +63,8 @@ export function ReturnEntries({
               const showRate = rate && visible(rate)
               if (!visible(key) && !showRate) return null
               const percent =
-                showRate && (row[rate] === null ? '待补投入' : percentText(row[rate], rate === 'returnRate'))
+                showRate &&
+                (row[rate] === null ? tx('待补投入') : percentText(row[rate], rate === 'returnRate'))
               return (
                 <div key={key}>
                   {visible(key) && (
@@ -88,27 +94,55 @@ export function ReturnEntries({
               )
             })}
           </div>
+          {!compact && (visible('cost') || visible('collected')) && (
+            <div className="returnBreakdown">
+              {visible('cost') && (
+                <>
+                  <div>
+                    <small>{tx('初始投入')}</small>
+                    <b>{amount(row.initial)}</b>
+                  </div>
+                  <div>
+                    <small>{tx('累计追加')}</small>
+                    <b>{amount(row.additional)}</b>
+                  </div>
+                </>
+              )}
+              {visible('collected') && (
+                <div>
+                  <small>{tx('近 12 个月回收')}</small>
+                  <b>{amount(row.recent)}</b>
+                </div>
+              )}
+              <small>
+                {visible('returnAmount') ? tx('累计回报含当前权益估值。') : ''}
+                {tx('近 12 个月只计有日期的回收明细。')}
+              </small>
+            </div>
+          )}
           <div className="returnAction">
             {!compact && (row.basis || row.note) && <small>{row.basis || row.note}</small>}
             <button
               type="button"
               className="quietAction"
-              aria-label={'更新投入与回收 ' + row.name}
+              aria-label={tx('更新投入与回收 {0}', row.name)}
               onClick={() => edit({ rev })}
             >
               <Plus aria-hidden size={15} />
-              投入 / 回收
+              {tx('投入 / 回收')}
             </button>
           </div>
         </>
       )}
       {!compact && !!row.entries.length && (
         <details className="returnHistory">
-          <summary>投入与回收明细 · {row.entries.length} 笔</summary>
+          <summary>
+            {tx('投入与回收明细 ·')} {row.entries.length} {countLabel(row.entries.length, '笔')}
+          </summary>
           {row.entries.map((entry) => (
             <div className="pair" key={entry.id}>
               <span className="grow">
-                {types[entry.field]}
+                {tx(types[entry.field])}
                 <small>
                   {entry.on}
                   {entry.note ? ' · ' + entry.note : ''}
@@ -119,7 +153,7 @@ export function ReturnEntries({
               </b>
               <FlatAction
                 icon={Pencil}
-                label={'编辑明细 ' + entry.on + ' ' + types[entry.field]}
+                label={tx('编辑明细 {0} {1}', entry.on, types[entry.field])}
                 onClick={() => edit({ entry, rev })}
               />
             </div>
@@ -159,49 +193,49 @@ function ReturnEditor({
       await mutate(
         'return_entry',
         { ...common, id: entry.id, amount: form.amount, field: form.field, remove },
-        remove ? '明细已删除' : '明细已保存',
+        remove ? tx('明细已删除') : tx('明细已保存'),
       )
     } else {
       await mutate(
         'update_returns',
         { ...common, cost: form.cost.trim(), recovered: form.recovered.trim(), value: form.value.trim() },
-        '投入与回收已更新',
+        tx('投入与回收已更新'),
       )
     }
     close()
   }
   return (
     <Dialog
-      title={entry ? '编辑投入与回收' : '更新投入与回收'}
+      title={entry ? tx('编辑投入与回收') : tx('更新投入与回收')}
       desc={row.name + ' · ' + row.unit}
       close={close}
     >
       <form className="stack compact" onSubmit={task.submit(save)}>
         {remove ? (
-          <Note warn>确认删除这笔明细？累计金额会重新计算。</Note>
+          <Note warn>{tx('确认删除这笔明细？累计金额会重新计算。')}</Note>
         ) : (
           <>
             <div className="formGrid">
               {entry ? (
-                <Field label="明细类型">
+                <Field label={tx('明细类型')}>
                   <Select
-                    name="明细类型"
-                    values={types}
+                    name={tx('明细类型')}
+                    values={systemLabels(types)}
                     value={form.field}
                     onChange={(field) => set({ ...form, field: field as Entry['field'] })}
                   />
                 </Field>
               ) : (
-                <Field label="当前权益">
+                <Field label={tx('当前权益')}>
                   <input
                     inputMode="decimal"
-                    placeholder="留空不改"
+                    placeholder={tx('留空不改')}
                     value={form.value}
                     onChange={(e) => set({ ...form, value: e.target.value })}
                   />
                 </Field>
               )}
-              <Field label="发生日期">
+              <Field label={tx('发生日期')}>
                 <input
                   type="date"
                   value={form.on}
@@ -213,7 +247,7 @@ function ReturnEditor({
               </Field>
             </div>
             {entry ? (
-              <Field label={'本次金额（' + row.unit + '）'}>
+              <Field label={tx('本次金额（{0}）', row.unit)}>
                 <input
                   required
                   inputMode="decimal"
@@ -223,25 +257,25 @@ function ReturnEditor({
               </Field>
             ) : (
               <div className="formGrid">
-                <Field label="本次投入">
+                <Field label={tx('本次投入')}>
                   <input
                     inputMode="decimal"
-                    placeholder="追加投入金额"
+                    placeholder={tx('追加投入金额')}
                     value={form.cost}
                     onChange={(e) => set({ ...form, cost: e.target.value })}
                   />
                 </Field>
-                <Field label="本次回收">
+                <Field label={tx('本次回收')}>
                   <input
                     inputMode="decimal"
-                    placeholder="本金与分红合计"
+                    placeholder={tx('本金与分红合计')}
                     value={form.recovered}
                     onChange={(e) => set({ ...form, recovered: e.target.value })}
                   />
                 </Field>
               </div>
             )}
-            <Field label="备注">
+            <Field label={tx('备注')}>
               <input
                 value={form.note}
                 maxLength={200}
@@ -249,13 +283,15 @@ function ReturnEditor({
               />
             </Field>
             <small>
-              {entry ? '更正这笔明细不会重算账户估值。' : '投入与回收只填新增金额，现金账户需单独核对。'}
+              {entry
+                ? tx('更正这笔明细不会重算账户估值。')
+                : tx('投入与回收只填新增金额，现金账户需单独核对。')}
             </small>
           </>
         )}
         {task.alert}
         <Actions
-          label={remove ? '确认删除' : entry ? '保存明细' : '保存更新'}
+          label={remove ? tx('确认删除') : entry ? tx('保存明细') : tx('保存更新')}
           disabled={
             task.pending || (!entry && ![form.cost, form.recovered, form.value].some((x) => x.trim()))
           }
@@ -263,7 +299,7 @@ function ReturnEditor({
         >
           {entry && !remove && (
             <button type="button" className="link dangerText" onClick={() => ask(true)}>
-              删除明细
+              {tx('删除明细')}
             </button>
           )}
           <span className="grow" />

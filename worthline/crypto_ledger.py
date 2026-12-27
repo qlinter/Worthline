@@ -7,7 +7,10 @@ from decimal import Decimal as D
 from decimal import localcontext
 
 from . import books, ledger, markets, pricing, specials
+from . import currencies as registry
+from .accounts import is_coin
 from .common import ZERO, check, day, dec, money, num, previous_month_end, string, today
+from .performance import xirr
 
 FIAT = ("CNY", *markets.FIAT)
 COINS = markets.COINS
@@ -54,10 +57,18 @@ class ExecutionIndex:
 
 def currencies(book, section):
     settings = specials.require(book, section, "crypto")
-    return set(COINS) | {x["symbol"] for x in settings["tokens"]}
+    return registry.symbols(book, "coin") | {x["symbol"] for x in settings["tokens"]}
 
 
-def normalize(data, owner, coins=COINS):
+def fiats(book):
+    return registry.symbols(book, "fx")
+
+
+def is_fiat(row, symbol):
+    return symbol in FIAT or symbol == row.get("fiat")
+
+
+def normalize(data, owner, coins=COINS, fiat=FIAT):
     kind = data.get("kind", "trade")
     check(kind in ("trade", "opening", "transfer", "deposit", "withdraw", "reward"), "请选择交易类型")
     on = day(data["on"])
@@ -68,7 +79,7 @@ def normalize(data, owner, coins=COINS):
         sell = data["sell"]
         sold = num(data["sold"], positive=True, label="卖出数量")
         for symbol in (sell, buy):
-            check(symbol in FIAT or symbol in coins, f"未识别 {symbol}，可在「编辑专项」添加代币")
+            check(symbol in fiat or symbol in coins, f"未识别 {symbol}，可在「编辑专项」添加代币")
         check(sell in coins or buy in coins, "交易至少一边须为支持的代币")
         check(sell != buy, "同币转账请选择「钱包互转」")
     else:
@@ -80,7 +91,7 @@ def normalize(data, owner, coins=COINS):
     if fee:
         check(
             kind not in ("opening", "reward")
-            and (fee_unit in coins or fee_unit in (sell, buy) and fee_unit in FIAT),
+            and (fee_unit in coins or fee_unit in (sell, buy) and fee_unit in fiat),
             "请选择有效的手续费币种",
         )
         if fee_unit == buy and kind not in ("transfer", "withdraw"):
@@ -98,6 +109,9 @@ def normalize(data, owner, coins=COINS):
         fee=dec(fee),
         feeUnit=fee_unit,
     )
+    for leg in (sell, buy):
+        if leg in fiat and leg not in FIAT:
+            row["fiat"] = leg
     # A USD leg already supplies the gross consideration, before any fee.
     usd = "" if kind in ("transfer", "reward") or "USD" in (sell, buy) else data.get("usd", "")
     row["usd"] = "" if usd == "" else dec(num(usd, positive=kind != "opening", label="美元总额"))
@@ -151,7 +165,7 @@ def amounts(row, prices, fixed=None, *, estimate=True):
         legs.append((row["sell"], D(row["sold"])))
     if kind != "opening":
         legs.append((row["buy"], D(row["bought"])))
-    fiat = next(((s, n) for s, n in legs if s in FIAT), None)
+    fiat = next(((s, n) for s, n in legs if is_fiat(row, s)), None)
     if fiat and fiat[0] == "USD":
         return {"USD": dict(amount=dec(fiat[1]), source="法币实数")}
 
@@ -218,7 +232,15 @@ def save(book, data):
     if old:
         check(specials.section_id(old) == origin, "交易所属专项已更改，请刷新后重试", 409)
     key = data.get("targetSection", origin)
-    row = normalize(data, owner, currencies(book, key))
+    coins, fiat = currencies(book, key), fiats(book)
+    if old:
+        # Retired units still belong to this trade. Never extend this exception
+        # to another portfolio's private tokens or to new trades.
+        units = registry.catalog(book)
+        for symbol in (old["buy"], old["sell"], old.get("feeUnit")):
+            if symbol in units and not units[symbol]["enabled"]:
+                (coins if units[symbol]["kind"] == "coin" else fiat).add(symbol)
+    row = normalize(data, owner, coins, fiat)
     row["section"] = key
     clock = old.get("clock") if old and old["on"] == row["on"] else None
     check(
@@ -346,12 +368,12 @@ class Portfolio:
         paid = sold + fee if row["feeUnit"] == sell else sold
         received = bought - fee if row["feeUnit"] == buy else bought
         # Fiat fees change the external cash flow. Token fees change units actually moved.
-        if sell in FIAT:
+        if is_fiat(row, sell):
             outlay = amount * paid / sold if amount is not None else None
             self.deposits = total((self.deposits, outlay))
             self.holdings[owner, buy].add(received, outlay)
             return fee_short
-        if buy in FIAT:
+        if is_fiat(row, buy):
             proceeds = amount * received / bought if amount is not None else None
             self.withdrawals = total((self.withdrawals, proceeds))
         else:
@@ -359,8 +381,16 @@ class Portfolio:
             self.holdings[owner, buy].add(received, amount)
         return self.holdings[owner, sell].dispose(paid, proceeds) or fee_short
 
-    def snapshot(self, prices):
-        value = total(h.value(unit_price(symbol, prices)) for (_, symbol), h in self.holdings.items())
+    def value(self, prices):
+        return total(h.value(unit_price(symbol, prices)) for (_, symbol), h in self.holdings.items())
+
+    def funding(self):
+        if any(x is None for x in (self.deposits, self.withdrawals, self.opening)):
+            return None
+        return self.opening + self.deposits - self.withdrawals
+
+    def snapshot(self, prices, *, progress=None):
+        value = self.value(prices)
         net = (
             None
             if self.deposits is None or self.withdrawals is None
@@ -373,6 +403,18 @@ class Portfolio:
         gain = None
         if not short and not self.pending and value is not None and invested is not None:
             gain = value - invested
+        if progress is not None:
+            basis = total(h.cost for h in self.holdings.values())
+            progress.append(
+                dict(
+                    deposits=display(total((self.deposits, self.opening))),
+                    withdrawals=display(self.withdrawals),
+                    realized=display(total(h.realized for h in self.holdings.values())),
+                    unrealized=display(value - basis)
+                    if value is not None and basis is not None
+                    else None,
+                )
+            )
         return dict(
             net=display(net),
             invested=display(invested),
@@ -452,6 +494,68 @@ class Portfolio:
         )
 
 
+def performance(portfolio, result, flows, prices, fees, stable, on, estimated):
+    """Aggregate pools after valuation. Never transfer a book's cost basis to a second book."""
+    groups = defaultdict(list)
+    for (_, symbol), h in portfolio.holdings.items():
+        groups[symbol].append(h)
+    mismatched = {r["unit"] for r in result["holdings"] if D(r["difference"] or 0)}
+    contributions = []
+    stable_value = ZERO
+    for symbol, pools in groups.items():
+        price = unit_price(symbol, prices)
+        size = sum((h.size for h in pools), ZERO)
+        value = total(h.value(price) for h in pools)
+        if symbol in stable and value is not None:
+            stable_value += value
+        cost = total(h.cost for h in pools)
+        basis = (cost / size) if size > 0 and cost is not None else None
+        realized = total(h.realized for h in pools)
+        unrealized = None if value is None or cost is None else value - cost
+        if symbol in mismatched or any(h.short for h in pools):
+            realized = unrealized = None
+        contributions.append(
+            dict(
+                unit=symbol,
+                average=price_text(basis),
+                price=price_text(price),
+                spread=display((price / basis - 1) * 100) if basis and price is not None else None,
+                realized=display(realized),
+                unrealized=display(unrealized),
+                contribution=display(total((realized, unrealized))),
+            )
+        )
+    contributions.sort(
+        key=lambda r: (r["contribution"] is None, -abs(D(r["contribution"] or 0)), r["unit"])
+    )
+    value = portfolio.value(prices)
+    issue = ""
+    rate = None
+    if result["mismatches"] or any(h.short for h in portfolio.holdings.values()):
+        issue = "balance"
+    elif result["pending"]:
+        issue = "basis"
+    elif value is None or result["stale"]:
+        issue = "quotes"
+    elif estimated:
+        issue = "estimated"
+    else:
+        flows[on] += value
+        if len([v for v in flows.values() if v]) < 2:
+            issue = "dates"
+        else:
+            rate = xirr(flows)
+            if rate is None:
+                issue = "root"
+    return dict(
+        xirr=rate,
+        issue=issue,
+        stable=display(stable_value * 100 / value) if value and not result["mismatches"] else None,
+        fees={k: dec(v) for k, v in sorted(fees.items())},
+        contributions=contributions,
+    )
+
+
 def month_ends(start, on):
     end = previous_month_end(on)
     while end >= start:
@@ -476,7 +580,7 @@ def chronological(rows, *, by_time=False):
     return ordered
 
 
-def _analyze(settings, entries, accounts, on, prices, spot, *, compact):
+def _analyze(settings, entries, accounts, on, prices, spot, *, compact, stable=()):
     """Use the same cost pools and reconciliations in the wall and the journal."""
     rows = chronological(entries)
     balances = defaultdict(D)
@@ -486,7 +590,7 @@ def _analyze(settings, entries, accounts, on, prices, spot, *, compact):
     for p, size in accounts if mode != "none" else ():
         if mode == "selected" and p["id"] not in selected:
             continue
-        if p["unit"] in COINS:
+        if is_coin(p):
             balances[p["book"], p["unit"]] += size
         elif p["category"] == "crypto":
             excluded += 1
@@ -504,7 +608,8 @@ def _analyze(settings, entries, accounts, on, prices, spot, *, compact):
                 stale=entry["on"] != on,
             )
     portfolio = Portfolio()
-    history = []
+    history, progress = [], []
+    flows, fees = defaultdict(D), defaultdict(D)
     estimated = short = 0
     dates = list(month_ends(rows[0]["on"], on)) if rows and not compact else []
     with localcontext() as context:
@@ -512,23 +617,38 @@ def _analyze(settings, entries, accounts, on, prices, spot, *, compact):
         for row in rows:
             while dates and dates[-1] < row["on"]:
                 end = dates.pop()
-                history.append(dict(on=end, **portfolio.snapshot(prices.get(end))))
+                history.append(dict(on=end, **portfolio.snapshot(prices.get(end), progress=progress)))
             fixed = row["fixed"]
             quotes = {} if "USD" in fixed else prices.get(row["on"])
             row["values"] = amounts(row, quotes, fixed)
             entry = row["values"].get("USD")
             estimated += bool(entry and entry.get("estimated"))
+            before = portfolio.funding() if not compact else None
             row["short"] = portfolio.apply(row)
             short += row["short"]
             if not compact:
+                after = portfolio.funding()
+                if before is not None and after is not None and before != after:
+                    flows[row["on"]] += before - after
+                if D(row["fee"]):
+                    fees[row["feeUnit"]] += D(row["fee"])
                 row["section"] = settings["id"]
                 if entry and "USD" not in fixed and not entry.get("estimated"):
                     entry["source"] = "后补参考 · " + entry["source"]
                 for field in ("fixed", "origin", "order", "cny"):
                     row.pop(field, None)
         for end in reversed(dates):
-            history.append(dict(on=end, **portfolio.snapshot(prices.get(end))))
+            history.append(dict(on=end, **portfolio.snapshot(prices.get(end), progress=progress)))
         result = portfolio.summarize(current, balances)
+        if not compact:
+            portfolio.snapshot(current, progress=progress)
+            result["performance"] = performance(
+                portfolio, result, flows, current, fees, stable, on, estimated
+            )
+            if result["mismatches"]:
+                # Historical points aren't comparable until quantities agree.
+                progress = [dict(progress[-1], realized=None, unrealized=None)]
+            result["performance"]["progress"] = progress
     if compact:
         holdings = result["holdings"]
         return dict(
@@ -573,7 +693,8 @@ def overview(book, scope, section=specials.CRYPTO):
     )
     prices = DailyPrices(book)
     spot = pricing.latest(book, on, quotes=prices.quotes)
-    result = _analyze(settings, entries, accounts, on, prices, spot, compact=False)
+    stable = {k for k, v in registry.catalog(book).items() if v.get("stable")}
+    result = _analyze(settings, entries, accounts, on, prices, spot, compact=False, stable=stable)
     return dict(rev=book.rev, **result)
 
 

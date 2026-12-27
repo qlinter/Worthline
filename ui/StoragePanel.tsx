@@ -1,3 +1,5 @@
+import { systemLabels } from './displayLabels'
+import { tx } from './i18n'
 import { useEffect, useState } from 'react'
 import { Archive, Clock3, Database, FolderOpen, LockKeyhole, UserRound } from 'lucide-react'
 import { api, errorText } from './api'
@@ -38,7 +40,7 @@ export function FolderBrowser({
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       controller.abort()
-      fail('读取超时，请切换磁盘或返回填写路径')
+      fail(tx('读取超时，请切换磁盘或返回填写路径'))
     }, 6000)
     show(undefined)
     fail('')
@@ -56,21 +58,21 @@ export function FolderBrowser({
     }
   }, [path, target])
   return (
-    <Dialog title="选择文件夹" close={close}>
+    <Dialog title={tx('选择文件夹')} close={close}>
       <div className="spaced wrap">
         <button className="link" disabled={!path} onClick={() => visit('')}>
-          本机磁盘
+          {tx('本机磁盘')}
         </button>
         <button className="link" disabled={!listing?.folder} onClick={() => visit(listing?.parent || '')}>
-          上一级
+          {tx('上一级')}
         </button>
       </div>
-      <div className="folderPath">{path || '本机磁盘'}</div>
+      <div className="folderPath">{path || tx('本机磁盘')}</div>
       <div key={path} className="folderEntries">
         {error ? (
           <p role="alert">{error}</p>
         ) : !listing ? (
-          <p role="status">正在读取目录…</p>
+          <p role="status">{tx('正在读取目录…')}</p>
         ) : listing.entries.length ? (
           listing.entries.map((name) => (
             <button
@@ -90,19 +92,19 @@ export function FolderBrowser({
             </button>
           ))
         ) : (
-          <p>没有子文件夹</p>
+          <p>{tx('没有子文件夹')}</p>
         )}
       </div>
       <div className="actions">
         <button className="btn" onClick={close}>
-          返回
+          {tx('返回')}
         </button>
         <button
           className="btn primary"
           disabled={!listing?.folder}
           onClick={() => listing && select(listing.folder)}
         >
-          使用此文件夹
+          {tx('使用此文件夹')}
         </button>
       </div>
     </Dialog>
@@ -135,7 +137,7 @@ function DirectoryDialog({
     try {
       await api('storage/folder', { action: 'check', target, folder: folder.trim() }, signal)
     } catch (error) {
-      if (signal.aborted) throw Error('检查目录超时，未更改位置。请检查磁盘连接后重试。')
+      if (signal.aborted) throw Error(tx('检查目录超时，未更改位置。请检查磁盘连接后重试。'))
       throw error
     } finally {
       checkPath(false)
@@ -147,27 +149,30 @@ function DirectoryDialog({
     })
     enter('')
     await reload()
-    msg(warning || (ledger ? '主数据已迁移，原文件已备份' : '备份位置已更新，加密副本已创建'), !!warning)
+    msg(
+      warning || (ledger ? tx('主数据已迁移，原文件已备份') : tx('备份位置已更新，加密副本已创建')),
+      !!warning,
+    )
     close()
   }
   return (
     <>
-      <Dialog title={'更改' + names[target]} close={dismiss}>
+      <Dialog title={tx('更改{0}', tx(names[target]))} close={dismiss}>
         <form className="stack compact" onSubmit={task.submit(save)}>
-          <Field label={names[target]}>
+          <Field label={tx(names[target])}>
             <input
               value={folder}
               onChange={(e) => change(e.target.value)}
               required
               autoComplete="off"
-              placeholder="输入本机文件夹完整路径"
+              placeholder={tx('输入本机文件夹完整路径')}
               disabled={task.pending}
             />
           </Field>
           <div className="row wrap spaced">
             <button type="button" className="btn" disabled={task.pending} onClick={() => browse(true)}>
               <FolderOpen size={15} />
-              选择文件夹
+              {tx('选择文件夹')}
             </button>
             <button
               type="button"
@@ -175,16 +180,16 @@ function DirectoryDialog({
               disabled={task.pending || folder === defaultDir}
               onClick={() => change(defaultDir)}
             >
-              恢复默认路径
+              {tx('恢复默认路径')}
             </button>
           </div>
           <small>
             {ledger
-              ? '迁移前自动备份，校验成功后切换。请使用常连磁盘。'
-              : '新备份写入此处，已有备份保留在原位置。'}
+              ? tx('迁移前自动备份，校验成功后切换。请使用常连磁盘。')
+              : tx('新备份写入此处，已有备份保留在原位置。')}
           </small>
           {ledger && (
-            <Field label="当前登录密码">
+            <Field label={tx('当前登录密码')}>
               <input
                 type="password"
                 required
@@ -199,14 +204,14 @@ function DirectoryDialog({
           {task.pending && (
             <small role="status">
               {checking
-                ? '正在检查目录…'
+                ? tx('正在检查目录…')
                 : ledger
-                  ? '正在验证密码、备份并校验新账本…'
-                  : '正在写入并校验备份…'}
+                  ? tx('正在验证密码、备份并校验新账本…')
+                  : tx('正在写入并校验备份…')}
             </small>
           )}
           <Actions
-            label={task.pending ? '处理中…' : ledger ? '确认迁移' : '保存并备份'}
+            label={task.pending ? tx('处理中…') : ledger ? tx('确认迁移') : tx('保存并备份')}
             disabled={
               task.pending || !folder.trim() || folder.trim() === storage[target] || (ledger && !password)
             }
@@ -239,7 +244,7 @@ function StorageLocation({ kind, storage, hint }: { kind: Target; storage: Stora
       <div className="storageRow">
         <b>
           <Icon size={17} />
-          {names[kind]}
+          {tx(names[kind])}
         </b>
         <div className="storagePath">
           {storage[kind]}
@@ -250,19 +255,19 @@ function StorageLocation({ kind, storage, hint }: { kind: Target; storage: Stora
             <button
               className="link"
               disabled={task.pending}
-              aria-label={'打开' + names[kind]}
+              aria-label={tx('打开{0}', tx(names[kind]))}
               onClick={() => task.run(() => api('storage/folder', { target: kind, action: 'open' }))}
             >
-              打开
+              {tx('打开')}
             </button>
           )}
           <button
             className="link"
             disabled={task.pending}
-            aria-label={'更改' + names[kind]}
+            aria-label={tx('更改{0}', tx(names[kind]))}
             onClick={() => edit(true)}
           >
-            更改
+            {tx('更改')}
           </button>
         </div>
       </div>
@@ -278,31 +283,31 @@ export function BackupSettings({ storage, recent }: { storage: Storage; recent: 
   async function schedule(frequency: string) {
     const { warning } = await api<{ warning: string }>('storage', { target: 'frequency', frequency })
     await reload()
-    msg(warning || '自动备份频率已更新', !!warning)
+    msg(warning || tx('自动备份频率已更新'), !!warning)
   }
   return (
     <div className="storageRows backupSettings">
       <div className="storageRow frequencyRow">
         <b>
           <Clock3 size={17} />
-          自动备份
+          {tx('自动备份')}
         </b>
         <div className="frequencyChoice">
           <Select
-            name="自动备份频率"
+            name={tx('自动备份频率')}
             disabled={task.pending}
             value={storage.backupFrequency}
-            values={frequencies}
+            values={systemLabels(frequencies)}
             onChange={(value) => task.run(() => schedule(value))}
           />
           <small>
             {storage.backupFrequency === 'off'
-              ? '仍保留重要操作备份'
+              ? tx('仍保留重要操作备份')
               : storage.backupFrequency === 'rolling'
-                ? '保存时更新当天副本 · 保留 30 份'
+                ? tx('保存时更新当天副本 · 保留 30 份')
                 : storage.backupFrequency === 'save'
-                  ? '每次另存一份 · 保留 30 份'
-                  : '登录期间生效 · 保留 30 份'}
+                  ? tx('每次另存一份 · 保留 30 份')
+                  : tx('登录期间生效 · 保留 30 份')}
           </small>
         </div>
       </div>
@@ -318,53 +323,55 @@ export function StoragePanel() {
   const { storage } = state
   if (!storage)
     return (
-      <Panel title="数据存储与安全" action={<Tag>内存演示</Tag>}>
-        <small>演示模式下不保存数据或设置。</small>
+      <Panel title={tx('数据存储与安全')} action={<Tag>{tx('内存演示')}</Tag>}>
+        <small>{tx('演示模式下不保存数据或设置。')}</small>
       </Panel>
     )
   async function idle(minutes: string) {
     await api('storage', { target: 'idle', minutes: Number(minutes) })
     await reload()
-    msg('空闲 ' + minutes + ' 分钟后自动锁定')
+    msg(tx('空闲 {0} 分钟后自动锁定', minutes))
   }
   return (
-    <Panel className="storagePanel" title="数据存储与安全">
+    <Panel className="storagePanel" title={tx('数据存储与安全')}>
       <div className="storageRows">
         <div className="storageRow">
           <b>
             <UserRound size={17} />
-            登录用户
+            {tx('登录用户')}
           </b>
           <span className="storagePath">
             {storage.username}
-            <small>备份编号 · {storage.backupTag}</small>
+            <small>
+              {tx('备份编号 ·')} {storage.backupTag}
+            </small>
           </span>
           <button
             type="button"
             className="link"
-            aria-label="切换登录用户"
+            aria-label={tx('切换登录用户')}
             onClick={lockUser}
             disabled={task.pending}
           >
-            切换用户
+            {tx('切换用户')}
           </button>
         </div>
-        <StorageLocation kind="ledger" storage={storage} hint={'已加密 · ' + storage.filename} />
+        <StorageLocation kind="ledger" storage={storage} hint={tx('已加密 · {0}', storage.filename)} />
         <div className="storageRow">
           <b>
             <LockKeyhole size={17} />
-            空闲自动锁定
+            {tx('空闲自动锁定')}
           </b>
           <Select
-            name="空闲自动锁定"
+            name={tx('空闲自动锁定')}
             disabled={task.pending}
             value={String(storage.minutes)}
-            values={Object.fromEntries(storage.choices.map((n) => [n, n + ' 分钟']))}
+            values={Object.fromEntries(storage.choices.map((n) => [n, tx('{0} 分钟', n)]))}
             onChange={(v) => task.run(() => idle(v))}
           />
           <div className="row">
             <button className="link" onClick={() => open({ type: 'lock' })}>
-              立即锁定
+              {tx('立即锁定')}
             </button>
           </div>
         </div>

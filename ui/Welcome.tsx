@@ -1,14 +1,16 @@
+import { tx } from './i18n'
 import { useEffect, useId, useState, type ComponentProps } from 'react'
 import { ArrowRight, Eye, EyeOff, History, Power } from 'lucide-react'
 import { api } from './api'
 import type { Status, Auth } from './types'
 import { Brand, LoginName, useTask } from './shared'
+import { LanguagePicker } from './Language'
 import { Restore } from './DataCenter'
 
 function PasswordField({ label, ...props }: ComponentProps<'input'> & { label: string }) {
   const id = useId()
   const [visible, show] = useState(false)
-  const action = (visible ? '隐藏' : '显示') + label
+  const action = tx(visible ? '隐藏{0}' : '显示{0}', label)
   useEffect(() => {
     if (!visible) return
     const hide = () => show(false)
@@ -76,7 +78,7 @@ export function Welcome({
     setAdding(!adding)
   }
   async function auth(action: 'create' | 'unlock' | 'bind') {
-    if (action === 'create' && password !== repeat) throw new Error('两次输入的密码不一致')
+    if (action === 'create' && password !== repeat) throw new Error(tx('两次输入的密码不一致'))
     const result = await api<Auth>('auth', { action, username, password })
     setUsername('')
     setPassword('')
@@ -85,6 +87,7 @@ export function Welcome({
   }
   return (
     <main className="welcome">
+      <LanguagePicker login />
       <div className="welcomeCard">
         <section className="intro">
           <Brand />
@@ -150,12 +153,14 @@ export function Welcome({
         <section className="access" aria-labelledby="welcome-title">
           <div className="accessInner">
             <header className="accessTitle">
-              <h1 id="welcome-title">{upgrade ? '设置用户名' : exists ? '欢迎回来' : '新建用户'}</h1>
+              <h1 id="welcome-title">
+                {upgrade ? tx('设置用户名') : exists ? tx('欢迎回来') : tx('新建用户')}
+              </h1>
               {!status.storageError && (upgrade || (exists && !status.canAddAccount)) && (
                 <p>
                   {upgrade
-                    ? '首次升级会自动备份，原密码不变。'
-                    : '首次使用多用户功能，请先用原用户名和密码登录。'}
+                    ? tx('首次升级会自动备份，原密码不变。')
+                    : tx('首次使用多用户功能，请先用原用户名和密码登录。')}
                 </p>
               )}
             </header>
@@ -164,50 +169,52 @@ export function Welcome({
               onSubmit={task.submit(() => auth(upgrade ? 'bind' : exists ? 'unlock' : 'create'))}
             >
               <LoginName
-                label={upgrade ? '新用户名' : '用户名'}
+                label={upgrade ? tx('新用户名') : tx('用户名')}
                 value={username}
                 onChange={setUsername}
                 autoFocus
                 disabled={task.pending}
               />
               <PasswordField
-                label={upgrade ? '原密码' : '密码'}
+                label={upgrade ? tx('原密码') : tx('密码')}
                 name="password"
                 disabled={task.pending}
                 autoComplete={exists ? 'current-password' : 'new-password'}
                 minLength={8}
-                placeholder={upgrade ? '请输入原账本密码' : exists ? '请输入密码' : '至少 8 个字符'}
+                placeholder={
+                  upgrade ? tx('请输入原账本密码') : exists ? tx('请输入密码') : tx('至少 8 个字符')
+                }
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
               {!exists && (
                 <PasswordField
-                  label="确认密码"
+                  label={tx('确认密码')}
                   name="confirmPassword"
                   autoComplete="new-password"
                   disabled={task.pending}
-                  placeholder="再输入一次"
+                  placeholder={tx('再输入一次')}
                   value={repeat}
                   onChange={(e) => setRepeat(e.target.value)}
                 />
               )}
               {status.storageError && (
                 <p role="alert" className="error">
-                  {status.storageError}
+                  {tx(status.storageError)}
                 </p>
               )}
               {task.alert}
-              {(!exists || upgrade) && <small>用户名区分大小写，登录信息无法在线找回。</small>}
+              {(!exists || upgrade) && <small>{tx('用户名区分大小写，登录信息无法在线找回。')}</small>}
               <button className="btn primary big" disabled={task.pending || !!status.storageError}>
-                {upgrade ? '绑定并登录' : exists ? '登录' : '创建并进入'}
+                {upgrade ? tx('绑定并登录') : exists ? tx('登录') : tx('创建并进入')}
                 <ArrowRight size={17} aria-hidden />
               </button>
             </form>
             {status.canAddAccount && (
               <div className="accessSwitch">
-                {adding ? '已有用户名？' : '第一次使用？'}
+                {adding ? tx('已有用户名？') : tx('第一次使用？')}
                 <button className="link" disabled={task.pending} onClick={toggleCreate}>
-                  {adding ? '返回登录' : '新建用户'}
+                  {adding ? tx('返回登录') : tx('新建用户')}
                 </button>
               </div>
             )}
@@ -215,7 +222,7 @@ export function Welcome({
               {!exists || status.canAddAccount ? (
                 <button className="link" disabled={task.pending} onClick={() => setRestore(true)}>
                   <History aria-hidden />
-                  从备份恢复
+                  {tx('从备份恢复')}
                 </button>
               ) : (
                 <span>v{status.version}</span>
@@ -224,7 +231,7 @@ export function Welcome({
               {status.launcher && (
                 <button className="exitApp" disabled={task.pending} onClick={() => task.run(exit)}>
                   <Power size={15} />
-                  退出程序
+                  {tx('退出程序')}
                 </button>
               )}
             </div>

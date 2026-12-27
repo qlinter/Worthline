@@ -1,3 +1,4 @@
+import { countLabel, locale, notice, tx } from './i18n'
 import { cash, qty, hasSubcent, storedPercent } from './amounts'
 import { FlatAction } from './FlatAction'
 import { accountSources, matchesSource } from './reportSources'
@@ -69,13 +70,13 @@ export function Accounts() {
                 state.analysis.institutions[p.id] === '未填机构' ? '' : state.analysis.institutions[p.id],
                 p.unit,
                 p.region,
-                p.useLabel || p.use,
+                p.useLabel || tx(p.use),
                 p.note,
                 state.bookNames[p.book],
                 ...linkedSpecials(state, categoryKey(p), p).map((s) => s.name),
-                p.categoryLabel || p.category,
+                p.categoryLabel || tx(p.category),
                 p.area,
-                p.custodyLabel || p.custody,
+                p.custodyLabel || tx(p.custody || ''),
                 p.wallet,
                 p.network,
               ]
@@ -88,20 +89,20 @@ export function Accounts() {
         ? Number(b.cny) - Number(a.cny)
         : sort === 'time'
           ? a.checked.localeCompare(b.checked)
-          : a.name.localeCompare(b.name, 'zh'),
+          : a.name.localeCompare(b.name, locale()),
     )
   const { items, controls, setPage } = usePagination(list)
   useEffect(() => setPage(0), [query, tab, cat, unit, sort, v.scope, setPage])
   const closed = state.positions.filter((p) => p.closed && inScope(p, v.scope, state.members))
   return (
     <PageLayout page="accounts">
-      <Module id="metrics" label="资产概览">
+      <Module id="metrics" label={tx('资产概览')}>
         <Metrics view={v} />
       </Module>
-      <Module id="accounts" label="账户明细">
+      <Module id="accounts" label={tx('账户明细')}>
         <Panel
           className="accountList"
-          title={'账户明细 · ' + list.length}
+          title={tx('账户明细 · {0}', list.length)}
           action={<Tabs items={{ list: '账户列表', tree: '树状视图' }} value={layout} onChange={mode} />}
         >
           <div className="filters">
@@ -109,12 +110,12 @@ export function Accounts() {
             <div className="search">
               <Search size={16} />
               <input
-                aria-label="查找账户"
+                aria-label={tx('查找账户')}
                 value={query}
                 onChange={(e) => search(e.target.value)}
                 list="accountIssues"
                 type="search"
-                placeholder="账户、机构或未填项"
+                placeholder={tx('账户、机构或未填项')}
               />
               <datalist id="accountIssues">
                 {flags
@@ -122,31 +123,38 @@ export function Accounts() {
                   .map((g) => (
                     <option
                       key={g.label}
-                      value={g.label}
-                      label={new Set(g.rows.map((r) => r.item.id)).size + ' 项'}
+                      value={tx(g.label)}
+                      label={tx('{0} 项', new Set(g.rows.map((r) => r.item.id)).size)}
                     />
                   ))}
               </datalist>
             </div>
             <Select
-              name="分类筛选"
+              name={tx('分类筛选')}
               values={{
-                '': '全部分类',
+                '': tx('全部分类'),
                 ...optionLabels(state.categoryOptions),
               }}
               value={cat}
               onChange={filter}
             />
             <Select
-              name="单位筛选"
-              values={{ '': '全部单位', ...Object.fromEntries(state.units.map((s) => [s, s])) }}
+              name={tx('单位筛选')}
+              values={{
+                '': tx('全部单位'),
+                ...Object.fromEntries(
+                  Object.keys(state.currencies)
+                    .filter((s) => state.units.includes(s) || v.lines.some((p) => p.unit === s))
+                    .map((s) => [s, s]),
+                ),
+              }}
               value={unit}
               onChange={currency}
             />
             {layout === 'list' && (
               <Select
-                name="排序"
-                values={{ value: '金额从高到低', time: '最久未核优先', name: '按账户名称' }}
+                name={tx('排序')}
+                values={{ value: tx('金额从高到低'), time: tx('最久未核优先'), name: tx('按账户名称') }}
                 value={sort}
                 onChange={order}
               />
@@ -159,12 +167,12 @@ export function Accounts() {
               <table>
                 <thead>
                   <tr>
-                    <th>账户 / 机构</th>
-                    <th>分类</th>
-                    <th className="num">原币余额 / 数量</th>
-                    <th className="num">折合人民币</th>
-                    <th className="date">核对日</th>
-                    <th className="num">操作</th>
+                    <th>{tx('账户 / 机构')}</th>
+                    <th>{tx('分类')}</th>
+                    <th className="num">{tx('原币余额 / 数量')}</th>
+                    <th className="num">{tx('折合人民币')}</th>
+                    <th className="date">{tx('核对日')}</th>
+                    <th className="num">{tx('操作')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -184,7 +192,7 @@ export function Accounts() {
                             v.scope === 'family' || p.book !== v.scope ? state.bookNames[p.book] : '',
                             p.institution,
                             p.region,
-                            p.useLabel || (p.use === '自由' ? '' : p.use),
+                            p.useLabel || (p.use === '自由' ? '' : tx(p.use)),
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -192,18 +200,18 @@ export function Accounts() {
                       </td>
                       <td>
                         {p.transit ? (
-                          <Tag>{p.categoryLabel || p.category}</Tag>
+                          <Tag>{p.categoryLabel || tx(p.category)}</Tag>
                         ) : (
                           <button
                             className={'tag categoryLink' + (p.sign === -1 ? ' warn' : '')}
-                            aria-label={'管理' + p.name + '的分类'}
-                            title={'管理分类 · ' + (p.categoryLabel || p.category)}
+                            aria-label={tx('管理{0}的分类', p.name)}
+                            title={tx('管理分类 · {0}', p.categoryLabel || tx(p.category))}
                             onClick={(e) => {
                               e.stopPropagation()
                               open({ type: 'categories', selected: categoryKey(p) })
                             }}
                           >
-                            {p.categoryLabel || p.category}
+                            {p.categoryLabel || tx(p.category)}
                           </button>
                         )}
                         {+p.share > 0 && (
@@ -216,26 +224,26 @@ export function Accounts() {
                         <UnitAmount value={p.value} unit={p.unit} />
                       </td>
                       <td className={'num ' + (p.sign === -1 ? 'negative' : '')}>
-                        <b>{p.cny === null ? '未覆盖' : signedCash(p)}</b>
+                        <b>{p.cny === null ? tx('未覆盖') : signedCash(p)}</b>
                       </td>
-                      <td className="date">
+                      <td className="date" data-label={tx('核对日')}>
                         <time>{p.checked}</time>
                         {p.transit ? (
-                          <Tag>在途</Tag>
+                          <Tag>{tx('在途')}</Tag>
                         ) : p.missing.length ? (
-                          <Tag kind="warn">缺价</Tag>
+                          <Tag kind="warn">{tx('缺价')}</Tag>
                         ) : p.stale.length ? (
-                          <Tag kind="warn">报价延迟</Tag>
+                          <Tag kind="warn">{tx('报价延迟')}</Tag>
                         ) : p.base !== p.actual ? (
-                          <Tag>推算</Tag>
+                          <Tag>{tx('推算')}</Tag>
                         ) : null}
                       </td>
                       <td className="num">
                         {!p.transit && (
                           <FlatAction
                             icon={Edit3}
-                            title="编辑账户"
-                            label={'编辑 ' + p.name}
+                            title={tx('编辑账户')}
+                            label={tx('编辑 {0}', p.name)}
                             onClick={(e) => {
                               e.stopPropagation()
                               open({ type: 'position', id: p.id, focus: matches?.get(p.id) })
@@ -249,12 +257,14 @@ export function Accounts() {
               </table>
             </div>
           ) : (
-            <Empty title={v.count ? '没有匹配的记录' : '暂无账户'} />
+            <Empty title={v.count ? tx('没有匹配的记录') : tx('暂无账户')} />
           )}
           {layout === 'list' && controls}
           {!!closed.length && (
             <details>
-              <summary>已关闭的账户 · {closed.length}</summary>
+              <summary>
+                {tx('已关闭的账户 ·')} {closed.length}
+              </summary>
               {closed.map((p) => (
                 <ClosedAccount key={p.id} account={p} />
               ))}
@@ -263,7 +273,7 @@ export function Accounts() {
         </Panel>
       </Module>
       {!!state.legacyEvents.length && (
-        <Module id="events" label="旧版流水">
+        <Module id="events" label={tx('旧版流水')}>
           <LegacyEvents key={v.scope} />
         </Module>
       )}
@@ -281,23 +291,26 @@ function ClosedAccount({ account }: { account: Position }) {
         {name}
       </button>
       <time>{closed}</time>
-      <button className="link dangerText" aria-label={'删除账户 ' + name} onClick={() => ask(true)}>
-        删除
+      <button className="link dangerText" aria-label={tx('删除账户 {0}', name)} onClick={() => ask(true)}>
+        {tx('删除')}
       </button>
       {confirm && (
-        <Dialog title="删除已关闭的账户" close={() => ask(false)}>
+        <Dialog title={tx('删除已关闭的账户')} close={() => ask(false)}>
           <form
             onSubmit={task.submit(async () => {
-              await mutate('remove_closed', { id, confirm: true }, '账户已删除')
+              await mutate('remove_closed', { id, confirm: true }, tx('账户已删除'))
               ask(false)
             })}
           >
             <Note warn>
-              确认删除「{state.bookNames[account.book]} · {name}
-              」？删除后无法撤销，历史核对、凭证和已确认报表仍会保留。凭证可在「数据管理 → 历史凭证」另存。
+              {tx('确认删除「')}
+              {state.bookNames[account.book]} · {name}
+              {tx(
+                '」？删除后无法撤销，历史核对、凭证和已确认报表仍会保留。凭证可在「数据管理 → 历史凭证」另存。',
+              )}
             </Note>
             {task.alert}
-            <Actions label="确认删除" cancel={() => ask(false)} disabled={task.pending} />
+            <Actions label={tx('确认删除')} cancel={() => ask(false)} disabled={task.pending} />
           </form>
         </Dialog>
       )}
@@ -328,13 +341,14 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
         {line && (
           <>
             <div className="valueBox">
-              <small>折合人民币</small>
+              <small>{tx('折合人民币')}</small>
               <h2>{cash(line.cny)}</h2>
               <p>
-                {balance(line.value, p.unit)} {p.unit}
+                {balance(state, line.value, p.unit)} {p.unit}
                 {line.required
                   .map(
-                    (s) => ' × ' + (state.current.prices[s] ? qty(state.current.prices[s].price, 2) : '缺价'),
+                    (s) =>
+                      ' × ' + (state.current.prices[s] ? qty(state.current.prices[s].price, 2) : tx('缺价')),
                   )
                   .join('')}
               </p>
@@ -344,55 +358,55 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
               return (
                 <div className="pair" key={s}>
                   <b>
-                    {s}/{isCoin(s) ? 'USD' : 'CNY'}
+                    {s}/{isCoin(state, s) ? 'USD' : 'CNY'}
                   </b>
-                  <span>{q ? q.source + ' · ' + quoted(q) : '暂无可信报价'}</span>
+                  <span>{q ? tx(q.source) + ' · ' + quoted(q) : tx('暂无可信报价')}</span>
                 </div>
               )
             })}
             {line.base !== line.value && (
               <Note>
-                划拨份额 · 账户全额 {balance(line.base, line.unit)} {line.unit}
+                {tx('划拨份额 · 账户全额')} {balance(state, line.base, line.unit)} {line.unit}
               </Note>
             )}
           </>
         )}
         <div className="kv accountRelations">
-          <span>所属账本</span>
+          <span>{tx('所属账本')}</span>
           {p.closed ? (
             <b>{state.bookNames[p.book]}</b>
           ) : (
             <button
               className="link"
               onClick={() => go('accounts', p.book)}
-              aria-label={'查看' + state.bookNames[p.book] + '的账户'}
+              aria-label={tx('查看{0}的账户', state.bookNames[p.book])}
             >
               {state.bookNames[p.book]}
               <ChevronRight />
             </button>
           )}
-          <span>账户分类</span>
+          <span>{tx('账户分类')}</span>
           {p.closed ? (
-            <b>{state.categoryOptions[category]?.name || p.category}</b>
+            <b>{state.categoryOptions[category]?.name || tx(p.category)}</b>
           ) : (
             <button
               className="link"
               onClick={() => open({ type: 'categories', selected: category })}
-              aria-label="管理当前分类"
+              aria-label={tx('管理当前分类')}
             >
-              {state.categoryOptions[category]?.name || p.category}
+              {state.categoryOptions[category]?.name || tx(p.category)}
               <ChevronRight />
             </button>
           )}
           {!p.closed && !debts.includes(p.category) && (
             <>
-              <span>关联专项</span>
+              <span>{tx('关联专项')}</span>
               <div className="row wrap">
                 {linked.map((s) => (
                   <button
                     key={s.id}
                     className="link"
-                    aria-label={'查看专项 ' + s.name}
+                    aria-label={tx('查看专项 {0}', s.name)}
                     onClick={() => {
                       if (
                         s.kind === 'crypto' &&
@@ -410,12 +424,12 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
                 {!linked.length &&
                   (state.specialLinks.some((s) => s.kind !== 'crypto') ? (
                     <button className="link" onClick={() => open({ type: 'categories', selected: category })}>
-                      设置关联
+                      {tx('设置关联')}
                       <ChevronRight />
                     </button>
                   ) : (
                     <button className="link" onClick={() => go('special')}>
-                      前往专项资产
+                      {tx('前往专项资产')}
                       <ChevronRight />
                     </button>
                   ))}
@@ -424,23 +438,23 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
           )}
         </div>
         <div className="kv">
-          <span>计算规则</span>
+          <span>{tx('计算规则')}</span>
           <b>
             {state.ruleNames.category[rule]}
             {rule === '理财' &&
-              (p.redeemDays || p.redeemConfirmed ? ' · ' + p.redeemDays + ' 天到账' : ' · 到账待确认')}
-            {rule === '定存' && p.renew && ' · 到期续存'}
-            {rule === '应收' && (p.certain ? ' · 已确认' : ' · 待确认')}
+              (p.redeemDays || p.redeemConfirmed ? tx(' · {0} 天到账', p.redeemDays) : tx(' · 到账待确认'))}
+            {rule === '定存' && p.renew && tx(' · 到期续存')}
+            {rule === '应收' && (p.certain ? tx(' · 已确认') : tx(' · 待确认'))}
           </b>
           {!debts.includes(p.category) && (
             <>
-              <span>资金限制</span>
-              <b>{state.useOptions[p.useKey || p.use]?.name || p.use}</b>
+              <span>{tx('资金限制')}</span>
+              <b>{state.useOptions[p.useKey || p.use]?.name || tx(p.use)}</b>
             </>
           )}
           {(p.area || p.custody) && (
             <>
-              <span>地区及托管</span>
+              <span>{tx('地区及托管')}</span>
               <b>
                 {[p.region, p.area, p.custody && state.custodyOptions[p.custody]?.name]
                   .filter(Boolean)
@@ -450,43 +464,46 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
           )}
           {p.wallet && (
             <>
-              <span>crypto 账户</span>
+              <span>{tx('crypto 账户')}</span>
               <b>{p.wallet}</b>
             </>
           )}
           {!!p.network && (
             <>
-              <span>网络 / 位置</span>
+              <span>{tx('网络 / 位置')}</span>
               <b>{p.network}</b>
             </>
           )}
           {!!p.due && (
             <>
-              <span>到期日</span>
+              <span>{tx('到期日')}</span>
               <b>{p.due}</b>
             </>
           )}
           {!!p.source && (
             <>
-              <span>原始来源</span>
-              <b>{p.source}</b>
+              <span>{tx('原始来源')}</span>
+              <b>{notice(p.source)}</b>
             </>
           )}
           {!!p.note && (
             <>
-              <span>备注</span>
+              <span>{tx('备注')}</span>
               <b>{p.note}</b>
             </>
           )}
           {+p.share > 0 && (
             <>
-              <span>{state.bookNames.edu}占用</span>
+              <span>
+                {state.bookNames.edu}
+                {tx('占用')}
+              </span>
               <b>{storedPercent(p.share)}</b>
             </>
           )}
         </div>
         <AccountEvidence id={id} items={data?.evidence ?? []} />
-        <h3>核对记录</h3>
+        <h3>{tx('核对记录')}</h3>
         {error ? (
           <Note warn>{error}</Note>
         ) : !data ? (
@@ -495,35 +512,35 @@ export function AccountDetail({ id, holding }: { id: string; holding?: Line }) {
           <BalanceHistory key={id} account={p} records={data} />
         )}
         {task.alert}
-        {confirm && <Note warn>余额归零后可关闭账户，历史记录保留。</Note>}
+        {confirm && <Note warn>{tx('余额归零后可关闭账户，历史记录保留。')}</Note>}
         {!p.closed && (
           <div className="actions">
             {confirm ? (
               <>
                 <button className="btn" onClick={() => ask(false)}>
-                  取消
+                  {tx('取消')}
                 </button>
                 <button
                   className="btn danger"
                   onClick={() =>
                     task.run(async () => {
-                      await mutate('close', { id }, '账户已关闭')
+                      await mutate('close', { id }, tx('账户已关闭'))
                       open(null)
                     })
                   }
                 >
-                  确认关闭
+                  {tx('确认关闭')}
                 </button>
               </>
             ) : (
               <>
                 <button className="link dangerText" onClick={() => ask(true)}>
-                  关闭账户
+                  {tx('关闭账户')}
                 </button>
                 <span className="grow" />
                 <button className="btn primary" onClick={() => open({ type: 'position', id, line })}>
                   <Edit3 size={15} />
-                  编辑
+                  {tx('编辑')}
                 </button>
               </>
             )}
@@ -552,11 +569,12 @@ function LegacyEvents() {
   return (
     <details className="panel legacy" open={pending.length > 0}>
       <summary>
-        旧版入账流水 · {legacy.length} 笔{pending.length > 0 && ' · ' + pending.length + ' 笔在途'}
+        {tx('旧版入账流水 ·')} {legacy.length} {countLabel(legacy.length, '笔')}
+        {pending.length > 0 && tx(' · {0} 笔在途', pending.length)}
       </summary>
 
       <Panel
-        title="历史流水"
+        title={tx('历史流水')}
         action={
           <Tabs
             items={{ all: '全部', pending: '在途', void: '已作废' }}
@@ -573,11 +591,11 @@ function LegacyEvents() {
             <table>
               <thead>
                 <tr>
-                  <th className="date">日期</th>
-                  <th>变动</th>
-                  <th>账户</th>
-                  <th className="num">发生额</th>
-                  <th>说明</th>
+                  <th className="date">{tx('日期')}</th>
+                  <th>{tx('变动')}</th>
+                  <th>{tx('账户')}</th>
+                  <th className="num">{tx('发生额')}</th>
+                  <th>{tx('说明')}</th>
                   <th />
                 </tr>
               </thead>
@@ -589,11 +607,15 @@ function LegacyEvents() {
                     </td>
                     <td>
                       <Tag>{e.type}</Tag>
-                      {e.pending && <Tag kind="warn">在途</Tag>}
+                      {e.pending && <Tag kind="warn">{tx('在途')}</Tag>}
                     </td>
                     <td>
                       <EventName item={e} positions={state.positions} />
-                      {e.arrived && <small>{e.arrived} 到账</small>}
+                      {e.arrived && (
+                        <small>
+                          {e.arrived} {tx('到账')}
+                        </small>
+                      )}
                     </td>
                     <td className="num">
                       <b>
@@ -601,15 +623,23 @@ function LegacyEvents() {
                       </b>
                       {e.unit !== e.targetUnit && (
                         <small>
-                          到账 <UnitAmount value={e.received} unit={e.targetUnit} />
+                          {tx('到账')} <UnitAmount value={e.received} unit={e.targetUnit} />
                         </small>
                       )}
-                      {+e.fee > 0 && <small>手续费 {balance(e.fee, e.unit)}</small>}
+                      {+e.fee > 0 && (
+                        <small>
+                          {tx('手续费')} {balance(state, e.fee, e.unit)}
+                        </small>
+                      )}
                     </td>
                     <td>
                       {e.note || '—'}
-                      {e.included && <small>含于同日核对</small>}
-                      {e.void && <small>作废 · {e.reason}</small>}
+                      {e.included && <small>{tx('含于同日核对')}</small>}
+                      {e.void && (
+                        <small>
+                          {tx('作废 ·')} {e.reason}
+                        </small>
+                      )}
                     </td>
                     <td>
                       <div className="row">
@@ -622,7 +652,7 @@ function LegacyEvents() {
                               setAction(e)
                             }}
                           >
-                            确认到账
+                            {tx('确认到账')}
                           </button>
                         )}
                       </div>
@@ -633,27 +663,29 @@ function LegacyEvents() {
             </table>
           </div>
         ) : (
-          <Empty title="暂无变动记录" />
+          <Empty title={tx('暂无变动记录')} />
         )}
         {controls}
       </Panel>
       {action && (
-        <Dialog title="确认旧版在途到账" close={() => setAction(null)}>
+        <Dialog title={tx('确认旧版在途到账')} close={() => setAction(null)}>
           <form
             onSubmit={task.submit(async () => {
-              await mutate('legacy_arrive', { id: action.id, on, included }, '已确认旧版转账到账')
+              await mutate('legacy_arrive', { id: action.id, on, included }, tx('已确认旧版转账到账'))
               setAction(null)
               setPage(0)
             })}
           >
             <p>
               <EventName item={action} positions={state.positions} /> ·{' '}
-              {balance(action.received, action.targetUnit)} {action.targetUnit}
+              {balance(state, action.received, action.targetUnit)} {action.targetUnit}
             </p>
             <Note warn>
-              确认后将移除在途金额，并按到账日计入收款账户。若当日实数已含此款，请勾选下方选项避免重复计算。
+              {tx(
+                '确认后将移除在途金额，并按到账日计入收款账户。若当日实数已含此款，请勾选下方选项避免重复计算。',
+              )}
             </Note>
-            <Field label="实际到账日期">
+            <Field label={tx('实际到账日期')}>
               <input
                 required
                 type="date"
@@ -665,10 +697,10 @@ function LegacyEvents() {
             </Field>
             <label className="check">
               <input type="checkbox" checked={included} onChange={(e) => include(e.target.checked)} />
-              收款账户当日实数已含这笔到账
+              {tx('收款账户当日实数已含这笔到账')}
             </label>
             {task.alert}
-            <Actions cancel={() => setAction(null)} label="确认到账" />
+            <Actions cancel={() => setAction(null)} label={tx('确认到账')} />
           </form>
         </Dialog>
       )}

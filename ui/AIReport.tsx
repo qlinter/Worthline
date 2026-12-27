@@ -1,7 +1,17 @@
+import { tx } from './i18n'
 import { memo, type ReactNode } from 'react'
 import { Clock3, History, ListChecks, PieChart, Sparkles } from 'lucide-react'
 
-const icons = { 资产体检: PieChart, 现金安排: Clock3, 月报复盘: History, 优先核对: ListChecks }
+const icons = {
+  资产体检: PieChart,
+  现金安排: Clock3,
+  月报复盘: History,
+  优先核对: ListChecks,
+  Portfolio: PieChart,
+  'Cash flow': Clock3,
+  Review: History,
+  Checks: ListChecks,
+}
 type Topic = keyof typeof icons
 type Section = { title?: Topic; lines: string[] }
 
@@ -10,7 +20,7 @@ type Section = { title?: Topic; lines: string[] }
 function sections(text: string) {
   const result: Section[] = [{ lines: [] }]
   const heading =
-    /^(?:#{1,6}\s*)?(?:\*{2})?(?:[（(]?(?:[一二三四五六七八九十]|\d{1,2})[)）、.．]\s*)?(?:\*{2})?[「【]?(资产体检|现金安排|月报复盘|优先核对|核心结论|要点摘要|摘要|核心摘要)[】」]?(?:\*{2})?\s*(?:[：:](?:\*{2})?\s*(.*))?$/
+    /^(?:#{1,6}\s*)?(?:\*{2})?(?:[（(]?(?:[一二三四五六七八九十]|\d{1,2})[)）、.．]\s*)?(?:\*{2})?[「【]?(资产体检|现金安排|月报复盘|优先核对|核心结论|要点摘要|摘要|核心摘要|Portfolio|Cash flow|Review|Checks|Summary|Key findings)[】」]?(?:\*{2})?\s*(?:[：:](?:\*{2})?\s*(.*))?$/i
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim()
     const match = trimmed.match(heading)
@@ -18,8 +28,9 @@ function sections(text: string) {
       result[result.length - 1].lines.push(trimmed)
       continue
     }
-    const title = match[1] as Topic
-    result.push({ title: Object.hasOwn(icons, title) ? title : undefined, lines: match[2] ? [match[2]] : [] })
+    const title = Object.keys(icons).find((k) => k.toLowerCase() === match[1].toLowerCase()) as
+      Topic | undefined
+    result.push({ title, lines: match[2] ? [match[2]] : [] })
   }
   return result.filter((s) => s.title || s.lines.some(Boolean))
 }
@@ -63,7 +74,7 @@ function content(lines: string[], link: LinkText) {
     const table = tableAt(lines, i)
     if (table) {
       blocks.push(
-        <div className="aiReportTable" key={i} role="region" aria-label="分析数据表" tabIndex={0}>
+        <div className="aiReportTable" key={i} role="region" aria-label={tx('分析数据表')} tabIndex={0}>
           <table>
             <thead>
               <tr>
@@ -132,7 +143,7 @@ export const AIReport = memo(function AIReport({ text, link = (s) => s }: { text
           <section key={i} className={title ? 'aiReportSection' : 'aiSummary'}>
             <h3>
               <Icon size={18} aria-hidden />
-              {title || '摘要'}
+              {title || tx('摘要')}
             </h3>
             <div className="aiReportBody">{body}</div>
           </section>

@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import { useState } from 'react'
 import { Columns3 } from 'lucide-react'
 import { Field, Note, Select } from './shared'
@@ -47,16 +48,19 @@ export function CryptoMapping({
   const [active, pick] = useState(() => Math.max(0, layouts.findIndex(incomplete)))
   const row = layouts[active]
   const set = (v: Partial<Layout>) => change(layouts.map((s, i) => (i === active ? { ...s, ...v } : s)))
-  const options = [['', '未指定'], ...row.headers.map((h, i) => [String(i), i + 1 + ' · ' + (h || '无列名')])]
+  const options = [
+    ['', tx('未指定')],
+    ...row.headers.map((h, i) => [String(i), i + 1 + ' · ' + (h || tx('无列名'))]),
+  ]
   function fields(labels: Record<string, string>) {
     return (
       <div className="mappingFields">
         {Object.entries(labels).map(([key, label]) => {
           const index = row.columns[key]
           return (
-            <Field key={key} label={label}>
+            <Field key={key} label={tx(label)}>
               <select
-                aria-label={label + '对应列'}
+                aria-label={tx('{0}对应列', label)}
                 value={index ?? ''}
                 onChange={(e) => {
                   const columns = { ...row.columns }
@@ -71,7 +75,9 @@ export function CryptoMapping({
                   </option>
                 ))}
               </select>
-              <small title={row.sample[index]}>示例　{row.sample[index] || '—'}</small>
+              <small title={row.sample[index]}>
+                {tx('示例')}　{row.sample[index] || '—'}
+              </small>
             </Field>
           )
         })}
@@ -82,21 +88,21 @@ export function CryptoMapping({
     <div className="mapping stack compact">
       <div className="row spaced wrap">
         <h3>
-          <Columns3 size={16} /> 列对应
+          <Columns3 size={16} /> {tx('列对应')}
         </h3>
         <small>
-          已选 {layouts.filter((t) => t.include).length} / {layouts.length} 张表
+          {tx('已选')} {layouts.filter((t) => t.include).length} / {layouts.length} {tx('张表')}
         </small>
       </div>
       {initial ? (
-        <Note>部分列名未能识别。请按第一条数据调整对应列，也可以跳过无关的工作表。</Note>
+        <Note>{tx('部分列名未能识别。请按第一条数据调整对应列，也可以跳过无关的工作表。')}</Note>
       ) : (
-        <small>应用后会重新生成预览，原来的勾选和拆分会重置。</small>
+        <small>{tx('应用后会重新生成预览，原来的勾选和拆分会重置。')}</small>
       )}
       <div className="mappingPicker">
-        <Field label="工作表">
+        <Field label={tx('工作表')}>
           <Select
-            name="选择工作表"
+            name={tx('选择工作表')}
             value={String(active)}
             values={Object.fromEntries(
               layouts.map((t, i) => [
@@ -104,8 +110,8 @@ export function CryptoMapping({
                 t.sheet +
                   ' · ' +
                   t.count +
-                  ' 行' +
-                  (!t.include ? ' · 跳过' : incomplete(t) ? ' · 待设置' : ''),
+                  tx(' 行') +
+                  (!t.include ? tx(' · 跳过') : incomplete(t) ? tx(' · 待设置') : ''),
               ]),
             )}
             onChange={(v) => pick(Number(v))}
@@ -113,24 +119,24 @@ export function CryptoMapping({
         </Field>
         <label className="check">
           <input type="checkbox" checked={row.include} onChange={(e) => set({ include: e.target.checked })} />
-          使用这张表
+          {tx('使用这张表')}
         </label>
       </div>
       {row.include && (
         <div key={active} className="stack compact">
           <div className="formGrid">
-            <Field label="交易格式">
+            <Field label={tx('交易格式')}>
               <Select
-                name="交易格式"
-                values={{ legs: '卖出与买入分列', pair: '交易对与买卖方向' }}
+                name={tx('交易格式')}
+                values={{ legs: tx('卖出与买入分列'), pair: tx('交易对与买卖方向') }}
                 value={row.mode}
                 onChange={(v) => set({ mode: v as Layout['mode'] })}
               />
             </Field>
-            <Field label="时间口径">
+            <Field label={tx('时间口径')}>
               <Select
-                name="时间口径"
-                values={{ local: '北京时间', utc: 'UTC 转北京时间' }}
+                name={tx('时间口径')}
+                values={{ local: tx('北京时间'), utc: tx('UTC 转北京时间') }}
                 value={row.utc ? 'utc' : 'local'}
                 onChange={(v) => set({ utc: v === 'utc' })}
               />
@@ -138,13 +144,15 @@ export function CryptoMapping({
           </div>
           <small>
             {row.mode === 'pair'
-              ? '交易对示例 BTC/USDT，方向填写 BUY 或 SELL。成交价、成交额至少选一列，两者都有时优先用成交额。'
-              : '按实际支付和收到的两个币种填写，两边的数量均使用正数。'}{' '}
-            日期按年、月、日排列。
+              ? tx(
+                  '交易对示例 BTC/USDT，方向填写 BUY 或 SELL。成交价、成交额至少选一列，两者都有时优先用成交额。',
+                )
+              : tx('按实际支付和收到的两个币种填写，两边的数量均使用正数。')}{' '}
+            {tx('日期按年、月、日排列。')}
           </small>
           {fields({ on: '日期或时间', clock: '单独时间', ...(row.mode === 'pair' ? pair : legs) })}
           <details>
-            <summary>选填列 · 手续费、路径、备注与折算</summary>
+            <summary>{tx('选填列 · 手续费、路径、备注与折算')}</summary>
             {fields(extra)}
           </details>
         </div>

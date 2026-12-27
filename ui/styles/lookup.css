@@ -135,7 +135,8 @@
     white-space: nowrap;
   }
   .sourceTools > select {
-    max-width: calc(100% - 100px);
+    max-width: calc(100% - 124px);
+    padding-inline: 8px;
   }
   .sourceTools > button {
     order: 1;
@@ -161,7 +162,12 @@
 
 .sourceMetric {
   text-align: left;
-  display: block;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0;
   white-space: normal;
   overflow-wrap: anywhere;
 }

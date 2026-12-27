@@ -1,3 +1,4 @@
+import { notice, tx } from './i18n'
 import { qty, sumValues } from './amounts'
 import { useRef, useState } from 'react'
 import { FileSpreadsheet, Columns3 } from 'lucide-react'
@@ -6,6 +7,7 @@ import {
   Actions,
   Dialog,
   Field,
+  FilePicker,
   Note,
   Select,
   useBook,
@@ -62,9 +64,12 @@ function OrderReview({
   const { items, offset, controls, setPage } = usePagination(sequence, pageSize)
   const unresolved = days.filter((d) => d.byTime && !decisions[d.on])
   return (
-    <section className="stack compact" aria-label="入账顺序">
+    <section className="stack compact" aria-label={tx('入账顺序')}>
       <div className="row wrap spaced">
-        <b>入账顺序{days.length === 1 ? ' · ' + on : ''}</b>
+        <b>
+          {tx('入账顺序')}
+          {days.length === 1 ? ' · ' + on : ''}
+        </b>
         {days.length > 1 && !!unresolved.length && (
           <button
             className="link"
@@ -74,19 +79,19 @@ function OrderReview({
               setPage(0)
             }}
           >
-            还有 {unresolved.length} 天待选择
+            {tx('还有')} {unresolved.length} {tx('天待选择')}
           </button>
         )}
       </div>
       {(days.length > 1 || day.byTime) && (
         <div className="formGrid">
           {days.length > 1 && (
-            <Field label="交易日期">
+            <Field label={tx('交易日期')}>
               <Select
-                name="核对交易日期"
+                name={tx('核对交易日期')}
                 value={on}
                 values={Object.fromEntries(
-                  days.map((d) => [d.on, d.on + (d.byTime && !decisions[d.on] ? ' · 待选择' : '')]),
+                  days.map((d) => [d.on, d.on + (d.byTime && !decisions[d.on] ? tx(' · 待选择') : '')]),
                 )}
                 onChange={(v) => {
                   pick(v)
@@ -96,11 +101,15 @@ function OrderReview({
             </Field>
           )}
           {day.byTime && (
-            <Field label="同日成交顺序">
+            <Field label={tx('同日成交顺序')}>
               <Select
-                name="同日成交顺序"
+                name={tx('同日成交顺序')}
                 value={mode}
-                values={{ '': '请选择 · 当前展示原顺序', time: '按成交时间重排', keep: '保留旧版顺序' }}
+                values={{
+                  '': tx('请选择 · 当前展示原顺序'),
+                  time: tx('按成交时间重排'),
+                  keep: tx('保留旧版顺序'),
+                }}
                 onChange={(v) => {
                   decide({ ...decisions, [on]: v })
                   setPage(0)
@@ -110,14 +119,16 @@ function OrderReview({
           )}
         </div>
       )}
-      {day.byTime && <Note warn>旧版顺序与成交时间不同，可能影响成本和已实现盈亏。仅重排有时间的成交。</Note>}
+      {day.byTime && (
+        <Note warn>{tx('旧版顺序与成交时间不同，可能影响成本和已实现盈亏。仅重排有时间的成交。')}</Note>
+      )}
       <div className="cryptoPreview">
         {items.map((row, i) => (
           <div className="executionRow" key={i}>
             <small>{offset + i + 1}</small>
-            <span>{row.clock?.replace(/\.0+$/, '') || '无时间'}</span>
+            <span>{row.clock?.replace(/\.0+$/, '') || tx('无时间')}</span>
             <b>{tradeLabel(row)}</b>
-            <small>{row.incoming ? '本次导入' : '已有记录'}</small>
+            <small>{row.incoming ? tx('本次导入') : tx('已有记录')}</small>
           </div>
         ))}
       </div>
@@ -153,28 +164,28 @@ function Split({ row, choice, patch }: { row: Row; choice: Choice; patch: (c: Pa
     buy = remainder(row.bought, choice.bought)
   return (
     <div className="cryptoSplit">
-      <Field label={first + ' 卖出数量'}>
+      <Field label={tx('{0} 卖出数量', first)}>
         <input
           maxLength={64}
           inputMode="decimal"
           value={choice.sold}
-          placeholder={row.sold + ' 以内'}
+          placeholder={tx('{0} 以内', row.sold)}
           onChange={(e) => patch({ sold: e.target.value })}
         />
       </Field>
-      <Field label={first + ' 对应买入 ' + row.buy}>
+      <Field label={tx('{0} 对应买入 {1}', first, row.buy)}>
         <input
           maxLength={64}
           inputMode="decimal"
           value={choice.bought}
-          placeholder={row.bought + ' 以内'}
+          placeholder={tx('{0} 以内', row.bought)}
           onChange={(e) => patch({ bought: e.target.value })}
         />
       </Field>
       <small>
         {sell && buy
           ? qty(sell) + ' ' + second + ' → ' + qty(buy) + ' ' + row.buy
-          : '两项都应大于零且小于原数量，余量计入 ' + second + '。'}
+          : tx('两项都应大于零且小于原数量，余量计入 {0}。', second)}
       </small>
     </div>
   )
@@ -243,13 +254,13 @@ export function CryptoImport({
   async function load(file: File) {
     reset()
     if (!/\.(xlsx|csv|tsv)$/i.test(file.name) || file.size > 5 * 1024 * 1024)
-      throw Error('请选择 5 MB 以内的 .xlsx、UTF-8 CSV 或 TSV 文件')
+      throw Error(tx('请选择 5 MB 以内的 .xlsx、UTF-8 CSV 或 TSV 文件'))
     const fmt = /\.xlsx$/i.test(file.name) ? 'xlsx' : 'csv'
     const query = new URLSearchParams({ owner, section: section.id, fmt })
     present(await api<Preview>('crypto/preview?' + query, file))
   }
   function present(doc: Preview) {
-    if (doc.section !== section.id || doc.owner !== owner) throw Error('导入位置已变化，请重新选择表格。')
+    if (doc.section !== section.id || doc.owner !== owner) throw Error(tx('导入位置已变化，请重新选择表格。'))
     configure(doc.pending ? doc.mapping : undefined)
     setFilter('')
     change(
@@ -296,7 +307,7 @@ export function CryptoImport({
         return
       }
       const result = await mutate('crypto_import', { ...data, orders: decisions })
-      if (!result.warning) msg('已将 ' + result.count + ' 笔交易导入「' + section.name + '」')
+      if (!result.warning) msg(tx('已将 {0} 笔交易导入「{1}」', result.count, section.name))
       done()
     } catch (error) {
       // A split can match a prior trade only after the user enters both amounts.
@@ -317,7 +328,7 @@ export function CryptoImport({
   }
   return (
     <Dialog
-      title="导入 Crypto 交易"
+      title={tx('导入 Crypto 交易')}
       desc={order ? section.name + ' · ' + owners[owner] : section.name}
       large
       close={close}
@@ -335,9 +346,9 @@ export function CryptoImport({
         }}
       >
         <div className="cryptoFile" hidden={!!order}>
-          <Field label="导入账本">
+          <Field label={tx('导入账本')}>
             <Select
-              name="导入账本"
+              name={tx('导入账本')}
               disabled={task.pending}
               values={owners}
               value={owner}
@@ -347,31 +358,30 @@ export function CryptoImport({
               }}
             />
           </Field>
-          <Field label="交易表文件">
-            <input
-              type="file"
-              ref={fileInput}
-              key={owner}
-              accept=".xlsx,.csv,.tsv"
-              disabled={task.pending}
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) void task.run(() => load(file))
-                else reset()
-              }}
-            />
-          </Field>
+          <FilePicker
+            label={tx('交易表文件')}
+            ref={fileInput}
+            key={owner}
+            accept=".xlsx,.csv,.tsv"
+            disabled={task.pending}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) void task.run(() => load(file))
+              else reset()
+            }}
+          />
         </div>
         {!preview ? (
           <div className="cryptoSheetHelp">
             <FileSpreadsheet size={26} />
             <div>
-              <b>支持 Excel（.xlsx）、UTF-8 CSV 和 TSV</b>
-              <p>买卖明细　日期、卖出币种、卖出数量、买入币种、买入数量</p>
-              <p>交易所成交　时间、交易对、方向、成交数量、成交价或成交额</p>
+              <b>{tx('支持 Excel（.xlsx）、UTF-8 CSV 和 TSV')}</b>
+              <p>{tx('买卖明细　日期、卖出币种、卖出数量、买入币种、买入数量')}</p>
+              <p>{tx('交易所成交　时间、交易对、方向、成交数量、成交价或成交额')}</p>
               <small>
-                日期和时间可合列或分列，可另加路径、备注和手续费。可多表导入，合计最多 2,000 行、5
-                MB。疑似重复会跳过，确认前不会写入账本。
+                {tx(
+                  '日期和时间可合列或分列，可另加路径、备注和手续费。可多表导入，合计最多 2,000 行、5 MB。疑似重复会跳过，确认前不会写入账本。',
+                )}
               </small>
             </div>
           </div>
@@ -384,11 +394,12 @@ export function CryptoImport({
             <div className="cryptoImportBar">
               <div>
                 <strong>
-                  {new Set(rows.map((r) => r.sheet)).size} 张表 · {rows.length} 行 · 已选 {selected.length} 行
+                  {new Set(rows.map((r) => r.sheet)).size} {tx('张表 ·')} {rows.length} {tx('行 · 已选')}{' '}
+                  {selected.length} {tx('行')}
                 </strong>
                 <small>
-                  混合币种 {rows.filter((r) => r.mixed).length} 行 · 重复{' '}
-                  {rows.filter((r) => r.duplicate).length} 行 · 错误 {invalid} 行
+                  {tx('混合币种')} {rows.filter((r) => r.mixed).length} {tx('行 · 重复')}{' '}
+                  {rows.filter((r) => r.duplicate).length} {tx('行 · 错误')} {invalid} {tx('行')}
                 </small>
               </div>
               <button
@@ -401,7 +412,7 @@ export function CryptoImport({
                 }}
               >
                 <Columns3 size={15} />
-                调整列对应
+                {tx('调整列对应')}
               </button>
               {!checkOrder && (
                 <button
@@ -410,17 +421,17 @@ export function CryptoImport({
                   disabled={!count || !!pending.length || stale || task.pending}
                   onClick={() => void task.run(() => apply(true))}
                 >
-                  查看入账顺序
+                  {tx('查看入账顺序')}
                 </button>
               )}
               <Select
-                name="筛选预览行"
+                name={tx('筛选预览行')}
                 value={filter}
                 values={{
-                  '': '全部记录',
-                  review: '混合、重复或错误 · ' + errors.length,
-                  pending: '待确认 · ' + pending.length,
-                  selected: '已选记录 · ' + selected.length,
+                  '': tx('全部记录'),
+                  review: tx('混合、重复或错误 · ') + errors.length,
+                  pending: tx('待确认 · ') + pending.length,
+                  selected: tx('已选记录 · ') + selected.length,
                 }}
                 onChange={setFilter}
               />
@@ -429,16 +440,17 @@ export function CryptoImport({
               .filter((m) => m.include && m.unusedTimes.length > 0)
               .map((m) => (
                 <Note key={m.sheet} warn>
-                  「{m.sheet}」的 {m.unusedTimes.join('、')} 列未用于成交时间。需要时请调整列对应。
+                  「{m.sheet}
+                  {tx('」的')} {m.unusedTimes.join(tx('、'))} {tx('列未用于成交时间。需要时请调整列对应。')}
                 </Note>
               ))}
             <div className="cryptoPreview" inert={task.pending}>
               <div className="cryptoPreviewRow cryptoPreviewHead" aria-hidden>
                 <span />
-                <span>日期 · 原表</span>
-                <span>卖出</span>
-                <span>买入</span>
-                <span>路径 / 美元折算</span>
+                <span>{tx('日期 · 原表')}</span>
+                <span>{tx('卖出')}</span>
+                <span>{tx('买入')}</span>
+                <span>{tx('路径 / 美元折算')}</span>
               </div>
               {items.map((row) => {
                 const c = choices[row.key]
@@ -449,7 +461,7 @@ export function CryptoImport({
                     <div className="cryptoPreviewRow">
                       <input
                         type="checkbox"
-                        aria-label={(row.duplicate ? '确认重复并导入 ' : '导入 ') + row.key}
+                        aria-label={(row.duplicate ? tx('确认重复并导入 ') : tx('导入 ')) + row.key}
                         disabled={!!row.error}
                         checked={c.include}
                         onChange={(e) => update({ include: e.target.checked })}
@@ -459,49 +471,53 @@ export function CryptoImport({
                         {row.clock && <small>{row.clock.replace(/\.0+$/, '')}</small>}
                         <small>{row.key}</small>
                       </div>
-                      <div>
+                      <div data-label={tx('卖出')}>
                         <b>{row.error ? row.sold : qty(row.sold)}</b> {row.sell}
                       </div>
-                      <div>
+                      <div data-label={tx('买入')}>
                         <b>{row.error ? row.bought : qty(row.bought)}</b> {row.buy}
                       </div>
                       <div>
                         {row.path || '—'}
-                        <small title={valuation?.source}>
+                        <small title={notice(valuation?.source)}>
                           {valuation
                             ? tradeDollars(valuation)
                             : row.mixed
                               ? c.sell
                                 ? c.sell === 'split'
-                                  ? '已拆分'
+                                  ? tx('已拆分')
                                   : c.sell
-                                : '待指定币种'
-                              : '待补折算'}
+                                : tx('待指定币种')
+                              : tx('待补折算')}
                         </small>
                       </div>
                     </div>
                     {(row.note || row.fee) && (
                       <small>
-                        {row.fee ? '手续费 ' + row.fee + ' ' + row.feeUnit + '　' : ''}
+                        {row.fee ? tx('手续费 {0} {1}　', row.fee, row.feeUnit) : ''}
                         {row.note}
                       </small>
                     )}
-                    {row.error && <small className="negative">{row.error} · 此行已跳过</small>}
+                    {row.error && (
+                      <small className="negative">
+                        {row.error} {tx('· 此行已跳过')}
+                      </small>
+                    )}
                     {row.duplicate && (
                       <small className="cryptoWarn">
-                        {c.include ? '已确认重复，仍将写入' : '疑似重复，勾选即确认再次导入'}
+                        {c.include ? tx('已确认重复，仍将写入') : tx('疑似重复，勾选即确认再次导入')}
                       </small>
                     )}
                     {row.mixed && !row.error && c.include && (
                       <div className="cryptoMixed">
-                        <Field label={'实际卖出币种 ' + row.key}>
+                        <Field label={tx('实际卖出币种 {0}', row.key)}>
                           <Select
-                            name={'实际卖出币种 ' + row.key}
+                            name={tx('实际卖出币种 {0}', row.key)}
                             value={c.sell}
                             values={{
-                              '': '请选择实际币种',
+                              '': tx('请选择实际币种'),
                               ...Object.fromEntries(row.mixed.map((s) => [s, s])),
-                              ...(!row.usd && !row.fee ? { split: '拆分为两笔' } : {}),
+                              ...(!row.usd && !row.fee ? { split: tx('拆分为两笔') } : {}),
                             }}
                             onChange={(sell) => update({ sell })}
                           />
@@ -512,20 +528,22 @@ export function CryptoImport({
                   </div>
                 )
               })}
-              {!items.length && <p className="cryptoBlank">没有符合条件的记录</p>}
+              {!items.length && <p className="cryptoBlank">{tx('没有符合条件的记录')}</p>}
             </div>
             {controls}
             {!!pending.length ? (
               <Note warn>
                 <button type="button" className="link" onClick={() => setFilter('pending')}>
-                  查看 {pending.length} 行待确认记录
+                  {tx('查看')} {pending.length} {tx('行待确认记录')}
                 </button>
-                <span>　请确认币种和拆分数量，或取消勾选。</span>
+                <span>　{tx('请确认币种和拆分数量，或取消勾选。')}</span>
               </Note>
             ) : (
               <small>
-                将写入「{owners[owner]}」。缺少成交日行情的记录可稍后补充。
-                {!state.demo && '导入前会自动备份。'}
+                {tx('将写入「')}
+                {owners[owner]}
+                {tx('」。缺少成交日行情的记录可稍后补充。')}
+                {!state.demo && tx('导入前会自动备份。')}
               </small>
             )}
           </>
@@ -533,14 +551,14 @@ export function CryptoImport({
         <Actions
           label={
             task.pending
-              ? '处理中…'
+              ? tx('处理中…')
               : mapping
-                ? '应用列设置'
+                ? tx('应用列设置')
                 : checkOrder
-                  ? '核对同日顺序'
+                  ? tx('核对同日顺序')
                   : preview
-                    ? '确认导入 ' + count + ' 笔'
-                    : '确认导入'
+                    ? tx('确认导入 {0} 笔', count)
+                    : tx('确认导入')
           }
           disabled={
             !preview ||
@@ -563,12 +581,12 @@ export function CryptoImport({
                 task.fail('')
               }}
             >
-              返回预览
+              {tx('返回预览')}
             </button>
           )}
           {(stale || task.error) && (
             <div className="cryptoFeedback">
-              {stale ? <Note warn>账本已更新，请重新预览文件。</Note> : task.alert}
+              {stale ? <Note warn>{tx('账本已更新，请重新预览文件。')}</Note> : task.alert}
             </div>
           )}
           {preview && (stale || task.error) && (
@@ -581,7 +599,7 @@ export function CryptoImport({
                 if (file) void task.run(() => load(file))
               }}
             >
-              重新预览
+              {tx('重新预览')}
             </button>
           )}
         </Actions>

@@ -1,0 +1,242 @@
+.catalogFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.catalogFilters .search {
+  max-width: 100%;
+  width: 280px;
+}
+.catalogFilters .search input {
+  height: var(--compact-height);
+  padding-block: 5px;
+  font-size: var(--type-caption);
+}
+.catalogFilters > input {
+  flex: 1;
+  min-width: 9em;
+}
+.currencyRow {
+  display: grid;
+  grid-template-columns: minmax(80px, 1.1fr) 2.4fr 1.3fr 1fr var(--action-size);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  font-size: var(--type-control);
+}
+.currencyRow > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.currencyRow > div:last-child {
+  text-align: center;
+}
+.currencyRow small,
+.currencyForm small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--type-caption);
+}
+.currencyLabels {
+  color: var(--muted);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  border: 0;
+  background: var(--panel-faint);
+  border-radius: 8px;
+}
+.currencyRow:not(.currencyLabels):is(:hover, :focus-within) {
+  background: var(--panel-faint);
+}
+.quoteShortcut {
+  font-size: inherit;
+  margin-left: 8px;
+}
+dialog:has(.currencyForm) {
+  width: min(490px, calc(100% - 20px));
+}
+dialog:has(.currencyForm) .dialogHeader {
+  padding-block: 14px;
+}
+.dialogBody:has(> .currencyForm) {
+  padding-block: 16px;
+}
+.currencyForm {
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.currencyForm .seg button {
+  flex: 1;
+}
+.currencyForm .formGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 12px;
+}
+.currencyForm .field {
+  gap: 3px;
+}
+.currencyOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.currencyOptions:empty {
+  display: none;
+}
+.currencyOptions small {
+  width: 100%;
+}
+.currencyForm .check {
+  margin: 0;
+  min-height: 26px;
+}
+.currencyForm .actions {
+  padding-top: 12px;
+  margin-top: 0;
+}
+.currencyUnit {
+  margin-right: auto;
+  min-width: 0;
+  font-size: var(--type-control);
+}
+.coinSelection,
+.coinSource {
+  margin-top: 0;
+  background: var(--panel-faint);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.coinSource[open] > summary {
+  margin-bottom: 6px;
+}
+.coinSelection {
+  border: 0;
+}
+.coinSelection .link {
+  flex-shrink: 0;
+}
+.coinMatches {
+  margin-top: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 104px;
+  overflow: auto;
+}
+.coinMatches button {
+  min-height: 49px;
+  padding: 4px 7px;
+  text-align: left;
+  justify-content: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--type-caption);
+}
+.coinMatches button:hover {
+  border-color: var(--accent);
+  background: var(--soft);
+  color: var(--accent-ink);
+}
+.currencyForm .catalogFilters {
+  margin: 6px 0 3px;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.currencyForm .catalogFilters input {
+  min-width: 0;
+}
+@media (max-height: 700px) {
+  dialog:has(.currencyForm) {
+    max-height: calc(100dvh - 20px);
+  }
+  dialog:has(.currencyForm) .dialogHeader,
+  .dialogBody:has(> .currencyForm) {
+    padding-block: 10px;
+  }
+  .currencyForm {
+    gap: 8px;
+  }
+  .currencyForm .field :is(input, select) {
+    height: 36px;
+    padding-block: 6px;
+  }
+  .currencyForm .actions {
+    padding-top: 8px;
+  }
+}
+@media (max-width: 460px) {
+  .currencyForm .formGrid:has(select) {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 400px) {
+  .currencyForm .catalogFilters .btn {
+    padding-inline: 8px;
+  }
+  .currencyUnit {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: 8px;
+  }
+  .currencyUnit b {
+    text-align: right;
+  }
+}
+@media (max-width: 680px) {
+  .currencyRow {
+    grid-template-columns: minmax(0, 1fr) auto var(--action-size);
+    gap: 4px 8px;
+    padding-inline: 0;
+  }
+  .currencyRow > div:first-child {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .currencyRow > div:first-child small {
+    display: inline;
+    margin-left: 8px;
+  }
+  .currencyRow > div:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: var(--type-caption);
+    color: var(--muted);
+  }
+  .currencyRow > div:nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: center;
+    font-size: var(--type-caption);
+  }
+  .currencyRow > div:nth-child(4) {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: center;
+  }
+  .currencyRow > div:last-child {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+  .currencyLabels {
+    display: none;
+  }
+  .currencyLabels + .currencyRow {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .catalogFilters .search {
+    width: 100%;
+  }
+  .coinMatches {
+    grid-template-columns: 1fr;
+  }
+}

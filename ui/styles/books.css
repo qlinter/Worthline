@@ -64,7 +64,7 @@ dialog:has(.bookList) {
 .bookBranches p {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-caption);
   line-height: 1.55;
 }
 .bookIdentity summary {
@@ -72,7 +72,7 @@ dialog:has(.bookList) {
   align-items: center;
   color: var(--muted);
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--type-caption);
   cursor: pointer;
 }
 .bookIdentity summary:hover {
@@ -84,7 +84,7 @@ dialog:has(.bookList) {
 .bookIdentity ul {
   padding: 0;
   list-style: none;
-  font-size: 14px;
+  font-size: var(--type-control);
   margin: 6px 0 0;
   max-height: 215px;
   overflow: auto;
@@ -94,14 +94,14 @@ dialog:has(.bookList) {
   padding: 5px 0;
 }
 .bookIdentity li small {
-  font-size: 12px;
+  font-size: var(--type-small);
 }
 .bookRow:has(details[open]) {
   align-items: start;
 }
 .bookActions .link,
 .bookSwitch {
-  font-size: 13px;
+  font-size: var(--type-caption);
   min-height: 34px;
 }
 .bookActions .icon {
@@ -178,7 +178,7 @@ dialog:has(.bookList) {
   gap: 10px;
 }
 .separateBooks h3 {
-  font-size: 14px;
+  font-size: var(--type-control);
   color: var(--sub);
 }
 .separateBooks .bookMark {

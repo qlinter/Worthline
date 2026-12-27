@@ -212,7 +212,7 @@
   color: white;
   padding: 5px 14px;
   border-radius: 7px;
-  font-size: 14px;
+  font-size: var(--type-control);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -231,7 +231,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 14px;
+    font-size: var(--type-control);
   }
   .layoutToolbar .link {
     margin-right: auto;
@@ -239,10 +239,10 @@
   .layoutToolbar .btn {
     min-height: 34px;
     padding: 5px 11px;
-    font-size: 13px;
+    font-size: var(--type-caption);
   }
   .layoutToolbar small {
-    font-size: 12px;
+    font-size: var(--type-small);
     margin-left: 6px;
   }
   .layoutEditing .moduleContent {

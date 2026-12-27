@@ -1,3 +1,4 @@
+import { systemLabels } from './displayLabels'
 import { Coins, ChartNoAxesCombined, Layers3, Target, WalletCards } from 'lucide-react'
 import type { SpecialLink } from './types'
 
@@ -40,6 +41,6 @@ export type SpecialCatalog = {
   rev: number
 }
 export const fieldMetrics = (section: Section, defaults: Record<string, string>): Metrics => ({
-  labels: { ...defaults, ...section.labels },
+  labels: { ...systemLabels(defaults), ...section.labels },
   hidden: section.hidden,
 })

@@ -1,3 +1,5 @@
+import { portfolioName } from './displayLabels'
+import { tx } from './i18n'
 import { cash, percentText } from './amounts'
 import { useEffect, useRef, useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
@@ -51,31 +53,31 @@ function GoalForm({
     <form
       className="stack specialGoalEditor"
       onSubmit={task.submit(async () => {
-        await mutate('settings', { goal, education: plan, section: section.id, rev }, '目标已保存')
+        await mutate('settings', { goal, education: plan, section: section.id, rev }, tx('目标已保存'))
         close()
       })}
     >
       <div className="formGrid">
-        <Field label={section.name + '目标'} hint="留空自动合计子目标">
+        <Field label={tx('{0}目标', section.name)} hint={tx('留空自动合计子目标')}>
           <input value={goal} inputMode="decimal" onChange={(e) => total(e.target.value)} />
         </Field>
-        <Field label="预计使用年份">
+        <Field label={tx('预计使用年份')}>
           <input
             value={plan.year}
-            placeholder="如 2040"
+            placeholder={tx('如 2040')}
             inputMode="numeric"
             maxLength={4}
             onChange={(e) => set({ ...plan, year: e.target.value })}
           />
         </Field>
-        <Field label="累计实际投入">
+        <Field label={tx('累计实际投入')}>
           <input
             value={plan.paid}
             inputMode="decimal"
             onChange={(e) => set({ ...plan, paid: e.target.value })}
           />
         </Field>
-        <Field label="累计已使用">
+        <Field label={tx('累计已使用')}>
           <input
             value={plan.spent}
             inputMode="decimal"
@@ -84,13 +86,13 @@ function GoalForm({
         </Field>
       </div>
       <div className="row spaced wrap">
-        <h3>阶段目标</h3>
+        <h3>{tx('阶段目标')}</h3>
         <button
           type="button"
           className="link"
           onClick={() => set({ ...plan, stages: [...plan.stages, { name: '', year: '', amount: '' }] })}
         >
-          添加子目标
+          {tx('添加子目标')}
         </button>
       </div>
       {plan.stages.map((s, i) => {
@@ -99,16 +101,16 @@ function GoalForm({
         }
         return (
           <div className="eduStage" key={i}>
-            <Field label="子目标名称">
+            <Field label={tx('子目标名称')}>
               <input
                 required
                 maxLength={60}
                 value={s.name}
-                placeholder="如 大学学费"
+                placeholder={tx('如 大学学费')}
                 onChange={(e) => edit({ name: e.target.value })}
               />
             </Field>
-            <Field label="使用年份">
+            <Field label={tx('使用年份')}>
               <input
                 inputMode="numeric"
                 maxLength={4}
@@ -116,7 +118,7 @@ function GoalForm({
                 onChange={(e) => edit({ year: e.target.value })}
               />
             </Field>
-            <Field label="目标金额">
+            <Field label={tx('目标金额')}>
               <input
                 required
                 inputMode="decimal"
@@ -129,14 +131,14 @@ function GoalForm({
               type="button"
               onClick={() => set({ ...plan, stages: plan.stages.filter((_, j) => i !== j) })}
             >
-              移除
+              {tx('移除')}
             </button>
           </div>
         )
       })}
 
       {task.alert}
-      <Actions cancel={close} label="保存设置" disabled={task.pending} />
+      <Actions cancel={close} label={tx('保存设置')} disabled={task.pending} />
     </form>
   )
 }
@@ -158,12 +160,12 @@ function GoalProgress({ plan, metrics }: { plan: Plan; metrics: Metrics }) {
       )}
       {plan.stages.length > 0 && (
         <div className="stageBox">
-          <b>阶段覆盖试算</b>
-          <small>按使用年份分配 · 已覆盖 / 目标</small>
+          <b>{tx('阶段覆盖试算')}</b>
+          <small>{tx('按使用年份分配 · 已覆盖 / 目标')}</small>
           {plan.stages.map((s, i) => (
             <div key={i} className="pair">
               <span>
-                {s.year || '待定'} · {s.name}
+                {s.year || tx('待定')} · {s.name}
               </span>
               <b>
                 {cash(s.funded)} / {cash(s.amount)}
@@ -191,7 +193,7 @@ function Goals({
   const [current, edit] = useState<{ plan: Plan; rev: number }>()
   const goal = plan.goal
   const percent = +goal > 0 && row.total !== null ? (Number(row.total) / Number(goal)) * 100 : null
-  const label = '设置' + row.name + '目标'
+  const label = tx('设置{0}目标', row.name)
   return (
     <div className="sectionGoals">
       <div className="specialNumbers">
@@ -199,9 +201,9 @@ function Goals({
           <div>
             <small>
               {metrics.labels.target}
-              {plan.year ? ' · ' + plan.year + ' 年' : ''}
+              {plan.year ? tx(' · {0} 年', plan.year) : ''}
             </small>
-            <strong>{goal ? cash(goal) : '未设置'}</strong>
+            <strong>{goal ? cash(goal) : tx('未设置')}</strong>
           </div>
         )}
         {percent !== null && !metrics.hidden.includes('gap') && (
@@ -211,7 +213,7 @@ function Goals({
           </div>
         )}
         <button type="button" className="quietAction" aria-label={label} onClick={() => edit({ plan, rev })}>
-          <Target aria-hidden size={15} /> {goal ? '调整目标' : '设置目标'}
+          <Target aria-hidden size={15} /> {goal ? tx('调整目标') : tx('设置目标')}
         </button>
       </div>
       {percent !== null && (
@@ -224,7 +226,7 @@ function Goals({
       )}
       {!compact && <GoalProgress plan={plan} metrics={metrics} />}
       {current && (
-        <Dialog large title={label} desc="人民币" close={() => edit(undefined)}>
+        <Dialog large title={label} desc={tx('人民币')} close={() => edit(undefined)}>
           <GoalForm initial={current.plan} section={row} rev={current.rev} close={() => edit(undefined)} />
         </Dialog>
       )}
@@ -270,14 +272,14 @@ function SpecialPanel({
               ? ''
               : metrics.labels.count + ' ' + count
             : count > 1
-              ? count + ' 个账户'
+              ? tx('{0} 个账户', count)
               : ''
         }
       />
       {showTotal && (
         <div className="specialSummary">
-          <small>{summary ? metrics.labels.total : '账户合计'}</small>
-          <strong>{row.total === null ? '待补报价' : cash(row.total)}</strong>
+          <small>{summary ? metrics.labels.total : tx('账户合计')}</small>
+          <strong>{row.total === null ? tx('待补报价') : cash(row.total)}</strong>
         </div>
       )}
       {!categories.length ? (
@@ -287,16 +289,16 @@ function SpecialPanel({
           onClick={() => open({ type: 'special', id: row.id })}
         >
           <Settings2 size={16} />
-          选择账户分类
+          {tx('选择账户分类')}
         </button>
       ) : !count ? (
         <button
           className="quietAction emptySpecialAction"
-          aria-label={'为' + row.name + '添加账户'}
+          aria-label={tx('为{0}添加账户', row.name)}
           onClick={addAccount}
         >
           <Plus size={15} />
-          添加账户
+          {tx('添加账户')}
         </button>
       ) : null}
       {returns ? (
@@ -326,7 +328,7 @@ function SpecialPanel({
                 label={totalLabel}
                 detail={p.checked}
               >
-                {p.cny === null ? '待补报价' : cash(p.cny)}
+                {p.cny === null ? tx('待补报价') : cash(p.cny)}
               </SpecialBalance>
             ))}
           </div>
@@ -342,8 +344,8 @@ function SpecialPanel({
               <button
                 key={key}
                 className="categoryLink"
-                title="管理分类"
-                aria-label={'管理分类 ' + state.categoryOptions[key].name}
+                title={tx('管理分类')}
+                aria-label={tx('管理分类 {0}', state.categoryOptions[key].name)}
                 onClick={() => open({ type: 'categories', selected: key })}
               >
                 {state.categoryOptions[key].name}
@@ -351,9 +353,9 @@ function SpecialPanel({
             ))}
           </div>
           {!!count && (
-            <button className="quietAction" aria-label={'为' + row.name + '添加账户'} onClick={addAccount}>
+            <button className="quietAction" aria-label={tx('为{0}添加账户', row.name)} onClick={addAccount}>
               <Plus size={15} />
-              添加账户
+              {tx('添加账户')}
             </button>
           )}
         </div>
@@ -386,10 +388,11 @@ export function Special({ selected }: { selected: string }) {
     return (
       <div className="panel specialEmpty">
         <Layers3 size={32} />
-        <h2>创建第一个专项</h2>
+        <h2>{tx('创建第一个专项')}</h2>
       </div>
     )
   const visible = data.sections
+    .map((row) => ({ ...row, name: portfolioName(row) }))
     .filter((row) => !selected || row.id === selected)
     .sort((a, b) => Number(b.id === presetId) - Number(a.id === presetId))
   return (

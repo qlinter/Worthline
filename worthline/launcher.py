@@ -16,11 +16,11 @@ from pathlib import Path
 from tkinter import messagebox
 
 from worthline import desktop
-from worthline.__main__ import DEFAULT_PORT, exclusive, make_server
+from worthline.__main__ import DEFAULT_PORT, exclusive, make_server, startup
 from worthline.api import app_root
 from worthline.browser_pages import BrowserPages
 
-TITLE = "Worthline · 启动器"
+TITLE = startup("Worthline · 启动器", "Worthline · Launcher")
 
 
 @cache
@@ -65,12 +65,19 @@ def wait_for_previous(name, marker):
     body = tk.Frame(window, bg="white", padx=26, pady=23)
     body.pack()
     font = "Microsoft YaHei UI"
-    tk.Label(body, text="新版本已就绪", font=(font, 15, "bold"), bg="white", fg="#11213d").pack(
-        anchor="w"
-    )
     tk.Label(
         body,
-        text="另一个版本的 Worthline 仍在运行。\n请先保存修改，再关闭原窗口或所有 Worthline 标签页。\n退出后将自动打开新版。",
+        text=startup("新版本已就绪", "Update ready"),
+        font=(font, 15, "bold"),
+        bg="white",
+        fg="#11213d",
+    ).pack(anchor="w")
+    tk.Label(
+        body,
+        text=startup(
+            "另一个版本的 Worthline 仍在运行。\n请先保存修改，再关闭原窗口或所有 Worthline 标签页。\n退出后将自动打开新版。",
+            "Another version of Worthline is running.\nSave your work and close the previous window or all Worthline tabs.\nThe updated app will open automatically.",
+        ),
         font=(font, 10),
         bg="white",
         fg="#405372",
@@ -91,15 +98,20 @@ def wait_for_previous(name, marker):
 
     tk.Button(
         row,
-        text="返回原窗口保存",
+        text=startup("返回原窗口保存", "Go back to save"),
         command=lambda: _event_exists(name, signal=True),
         bg="#255ddd",
         fg="white",
         **style,
     ).pack(side="left")
-    tk.Button(row, text="稍后再打开", command=window.destroy, bg="#edf3ff", fg="#24365a", **style).pack(
-        side="right"
-    )
+    tk.Button(
+        row,
+        text=startup("稍后再打开", "Open later"),
+        command=window.destroy,
+        bg="#edf3ff",
+        fg="#24365a",
+        **style,
+    ).pack(side="right")
     window.eval("tk::PlaceWindow . center")
     window.deiconify()
     window.lift()
@@ -191,7 +203,11 @@ class Launcher:
             anchor="w"
         )
         self.status = tk.Label(
-            body, text="正在启动本机服务…", font=(font, 11, "bold"), bg="white", fg="#11213d"
+            body,
+            text=startup("正在启动本机服务…", "Starting local service…"),
+            font=(font, 11, "bold"),
+            bg="white",
+            fg="#11213d",
         )
         self.status.pack(anchor="w", pady=(12, 4))
         address = tk.Entry(
@@ -202,7 +218,10 @@ class Launcher:
         address.pack(fill="x", ipady=6)
         tk.Label(
             body,
-            text="可复制上方地址打开账本。\n关闭最后一个账本页面后将自动退出。",
+            text=startup(
+                "可复制上方地址打开账本。\n关闭最后一个账本页面后将自动退出。",
+                "Copy the address above to open your book.\nClosing the last book tab will quit Worthline.",
+            ),
             justify="left",
             font=(font, 10),
             fg="#51627e",
@@ -213,7 +232,7 @@ class Launcher:
         style = dict(font=(font, 10), relief="flat", cursor="hand2", padx=16, pady=6)
         self.open_button = tk.Button(
             buttons,
-            text="打开账本",
+            text=startup("打开账本", "Open book"),
             command=self.open_page,
             state="disabled",
             bg="#255ddd",
@@ -224,7 +243,12 @@ class Launcher:
         )
         self.open_button.pack(side="left", fill="x", expand=True)
         self.exit_button = tk.Button(
-            buttons, text="退出程序", command=self.stop, bg="#eef3fa", fg="#293d61", **style
+            buttons,
+            text=startup("退出程序", "Quit"),
+            command=self.stop,
+            bg="#eef3fa",
+            fg="#293d61",
+            **style,
         )
         self.exit_button.pack(side="right", padx=(10, 0))
 
@@ -256,7 +280,12 @@ class Launcher:
             self.request_exit()
             if status == "failed":
                 messagebox.showerror(
-                    TITLE, "桌面窗口已意外关闭，请重新启动 Worthline。", parent=self.window
+                    TITLE,
+                    startup(
+                        "桌面窗口已意外关闭，请重新启动 Worthline。",
+                        "The desktop window closed unexpectedly. Restart Worthline.",
+                    ),
+                    parent=self.window,
                 )
 
     def open_page(self):
@@ -266,10 +295,12 @@ class Launcher:
         except (OSError, webbrowser.Error):
             opened = False
         if opened:
-            self.status.configure(text="本机服务运行中")
+            self.status.configure(text=startup("本机服务运行中", "Local service running"))
             self.window.withdraw()
         else:
-            self.status.configure(text="请复制下方地址，在浏览器中打开")
+            self.status.configure(
+                text=startup("请复制下方地址，在浏览器中打开", "Copy the address below into your browser")
+            )
             self.pages.opening(automatic=False)
             self.window.eval("tk::PlaceWindow . center")
             self.window.deiconify()
@@ -282,14 +313,21 @@ class Launcher:
 
     def stop(self):
         self.request_exit()
-        self.status.configure(text="正在安全退出…")
+        self.status.configure(text=startup("正在安全退出…", "Closing safely…"))
         self.open_button.configure(state="disabled")
         self.exit_button.configure(state="disabled")
 
     def poll(self):
         if not self.worker.is_alive():
             if not self.server.should_exit:
-                messagebox.showerror(TITLE, "本机服务已停止，请重新启动 Worthline。", parent=self.window)
+                messagebox.showerror(
+                    TITLE,
+                    startup(
+                        "本机服务已停止，请重新启动 Worthline。",
+                        "Local service stopped. Restart Worthline.",
+                    ),
+                    parent=self.window,
+                )
             self.window.destroy()
             return
         if self.server.started and not self.server.should_exit:
@@ -322,7 +360,7 @@ def check_build(*, window=False):
     """Isolated release probe. Never fall back to a browser or touch the regular profile."""
     bundle = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
     if not (bundle / "dist/index.html").is_file():
-        raise RuntimeError("应用构建不完整")
+        raise RuntimeError(startup("应用构建不完整", "The application build is incomplete."))
     desktop.check_build()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, local_socket(0) as sock:
         port = sock.getsockname()[1]
@@ -368,7 +406,13 @@ def main():
     except SystemExit as exc:
         messagebox.showinfo(TITLE, str(exc))
     except OSError:
-        messagebox.showerror(TITLE, "无法启动，请检查账本目录的读写权限及本机端口是否可用。")
+        messagebox.showerror(
+            TITLE,
+            startup(
+                "无法启动，请检查账本目录的读写权限及本机端口是否可用。",
+                "Cannot start. Check access to the data folder and availability of the local port.",
+            ),
+        )
 
 
 if __name__ == "__main__":

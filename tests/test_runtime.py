@@ -119,6 +119,7 @@ def test_balance_history_changes_are_scoped_ordered_and_backed_up(http):
     newest, previous, backfill, initial = response["history"]
     assert initial == original and previous["value"] == "300" and newest["value"] == "400"
     other = change("position", name="乙", category="活期", unit="CNY", on=today(), value=1)["id"]
+    assert http.get("/api/position/" + pid).json()["history"] == response["history"]
     patch = dict(id=pid, observation=previous["id"], value="310.000000000000001", on=end, note="更正")
     change("correct_balance", 409, **patch, rev=response["rev"])
     for invalid in (
@@ -504,6 +505,19 @@ def test_budget_total_is_read_only_and_base_rejects_stale_edits(http):
     assert result["totalOver"] == result["overBase"] == "100.01"
     assert result["calculatedOver"] == "0.00" and not result["rows"]
     assert http.get("/api/state").json()["current"]["net"] == "0.00"
+
+
+def test_backfill_queue_skips_existing_consolidated_days_and_duplicates(http, monkeypatch):
+    create(http)
+    runtime = http.app.state.runtime
+    monkeypatch.setattr("worthline.runtime.today", lambda: "2025-02-10")
+    with runtime.vault.change() as book:
+        ledger.position(book, dict(name="账户", category="活期", unit="CNY", value=1, on="2025-02-05"))
+        book.put("estimate", dict(scope="family", on="2025-02-08", net="1.00"))
+        book.put("estimate", dict(scope="main", on="2025-02-07", net="1.00"))
+    runtime.queue_recent()
+    runtime.queue_recent()
+    assert list(runtime.history) == ["2025-02-09", "2025-02-07", "2025-02-06", "2025-02-05"]
 
 
 def test_estimates_follow_backdated_balances_but_not_card_spending_or_frozen_history(http):

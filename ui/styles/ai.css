@@ -37,13 +37,13 @@
 .aiCoverage {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 20px 0;
+  padding: 18px 0;
   background: var(--panel-faint);
   border-radius: var(--radius);
 }
 .aiCoverage > div {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   padding-inline: clamp(12px, 2vw, 32px);
   gap: 14px;
 }
@@ -58,8 +58,9 @@
   color: var(--accent);
 }
 .aiCoverage svg {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
+  margin-top: 3px;
   padding: 8px;
   background: var(--soft);
   border-radius: 11px;
@@ -72,8 +73,8 @@
 .aiCoverage select {
   width: auto;
   max-width: 100%;
-  min-height: 30px;
-  height: 32px;
+  height: var(--compact-height);
+  padding-block: 4px;
   margin-top: 5px;
   font-size: var(--type-caption);
 }
@@ -124,7 +125,7 @@
   }
 }
 .aiOptions {
-  margin-top: 20px;
+  margin-top: var(--gap);
   gap: 16px;
 }
 .aiTarget {
@@ -138,17 +139,17 @@
   grid-auto-columns: minmax(0, 1fr);
   min-width: 0;
   background: var(--panel-active);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  gap: 3px;
+  border-radius: var(--control-radius);
+  gap: 2px;
   padding: 3px;
 }
 .aiChooser button {
   border-radius: 7px;
   color: var(--sub);
-  min-height: 34px;
-  font-size: var(--type-control);
-  font-weight: 500;
+  min-height: calc(var(--compact-height) - 6px);
+  padding: 5px 8px;
+  font-size: var(--type-caption);
+  font-weight: 600;
 }
 .aiChooser button[aria-pressed='true'] {
   color: var(--accent-ink);
@@ -366,10 +367,11 @@
   .aiReportTable :is(td, th) {
     padding: 8px 6px;
     min-width: 6em;
-    font-size: 12px;
+    font-size: var(--type-small);
   }
 }
 .aiConfig {
+  --ai-action-width: 156px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -388,7 +390,7 @@
 }
 .aiConfig small,
 .aiConfig .check {
-  font-size: 12px;
+  font-size: var(--type-small);
   color: var(--muted);
   font-weight: 400;
 }
@@ -401,7 +403,7 @@
 .aiEndpoint,
 .aiFieldAction {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) var(--ai-action-width);
   gap: 10px;
 }
 .aiFieldAction > input,
@@ -410,8 +412,6 @@
   width: 100%;
 }
 .aiFieldAction .btn {
-  min-width: 116px;
-  flex: none;
   padding-inline: 10px;
 }
 .aiConfig .aiTested {
@@ -462,21 +462,37 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .aiConfig {
+    --ai-action-width: 136px;
     gap: 14px;
   }
   .aiFieldAction .btn {
-    min-width: 96px;
     padding-inline: 6px;
-    font-size: 13px;
+    font-size: var(--type-caption);
   }
   .aiNative small {
     width: 100%;
     margin-left: 27px;
   }
 }
-@media (max-width: 400px) {
+@media (max-width: 420px) {
+  .aiFieldAction {
+    --ai-action-width: 96px;
+    gap: 6px;
+  }
+  :root[lang='en'] .aiFieldAction {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .aiChooser button {
-    font-size: 12px;
+    font-size: var(--type-small);
     gap: 2px;
   }
+}
+.aiAdditional {
+  gap: 10px 22px;
+  color: var(--sub);
+  font-size: var(--type-control);
+  padding-block: 10px;
+}
+.aiAdditional .check {
+  white-space: normal;
 }

@@ -26,6 +26,7 @@ FILES = (
     "tools/release_files.py",
     "tools/icon.mjs",
     "docs/使用说明.md",
+    "docs/UserGuide.md",
     "docs/legacy-cells.csv",
 )
 # The private build's tsconfig includes only files present in this snapshot.
@@ -35,6 +36,16 @@ TREES = {
     "ui": {".tsx", ".ts", ".css", ".svg", ".png", ".woff2"},
     "public": {".svg", ".ico", ".png", ".woff2", ".webp"},
 }
+
+
+def startup(zh, en):
+    # The fixed stub uses isolated Python before any application modules are available.
+    if sys.platform == "win32":
+        import ctypes
+
+        if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF != 4:
+            return en
+    return zh
 
 
 def fingerprint(root, output=None):
@@ -108,7 +119,7 @@ def build(src, cache, progress):
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
 
-        progress("正在检查构建环境…")
+        progress(startup("正在检查构建环境…", "Checking the build environment…"))
         npm_changed = any(
             not (cache / f).exists() or checksum(src / f) != checksum(cache / f) for f in LOCKS[2:]
         )
@@ -123,7 +134,12 @@ def build(src, cache, progress):
             run("npm.cmd", "ci", "--no-fund", "--no-audit", cwd=cache)
             (cache / "installing").unlink()
         run(cache / "uv.exe", "sync", "--locked", "--python", cache / "python/python.exe")
-        progress("正在检查账本服务并构建新版，首次更新可能需要几分钟…")
+        progress(
+            startup(
+                "正在检查账本服务并构建新版，首次更新可能需要几分钟…",
+                "Building Worthline. This may take a few minutes…",
+            )
+        )
         run(
             python,
             "-c",
@@ -131,7 +147,7 @@ def build(src, cache, progress):
             "create_app(root='build/check', offline=True)",
         )
         run(python, "tools/build_windows.py", "--launcher", "--exe-only")
-        progress("正在验证新版程序…")
+        progress(startup("正在验证新版程序…", "Verifying the update…"))
         run(src / "release" / EXE, "--check-build")
     target = src / "release" / EXE
     with target.open("rb") as stream:
@@ -145,7 +161,7 @@ def prepare(root, cache, progress, builder=build):
     key = fingerprint(root)
     if current and current[0] == key:
         return current[1]
-    progress("发现项目更新，正在准备新版本…")
+    progress(startup("发现项目更新，正在准备新版本…", "Preparing a project update…"))
     with tempfile.TemporaryDirectory(dir=cache, prefix="src-", ignore_cleanup_errors=True) as name:
         snapshot = Path(name)
         if fingerprint(root, snapshot) != key:
@@ -197,7 +213,7 @@ def main():
     if "--build-only" in sys.argv:
         with single_build(CACHE) as acquired:
             if not acquired:
-                raise RuntimeError("正在构建")
+                raise RuntimeError(startup("正在构建", "Build in progress"))
             print(prepare(ROOT, CACHE, print))
         return 0
     import ctypes
@@ -210,7 +226,7 @@ def main():
     browser = "--browser" in sys.argv or bool(ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000)
     window = tk.Tk()
     window.withdraw()
-    window.title("Worthline · 更新")
+    window.title(startup("Worthline · 更新", "Worthline · Update"))
     window.resizable(False, False)
     window.protocol("WM_DELETE_WINDOW", window.iconify)
     window.configure(bg="white")
@@ -235,7 +251,14 @@ def main():
 
     with single_build(CACHE) as acquired:
         if not acquired:
-            messagebox.showinfo("Worthline", "新版正在准备中，完成后会自动打开。", parent=window)
+            messagebox.showinfo(
+                "Worthline",
+                startup(
+                    "新版正在准备中，完成后会自动打开。",
+                    "An update is being prepared. Worthline will open when it is ready.",
+                ),
+                parent=window,
+            )
             return 0
         threading.Thread(target=worker, daemon=True).start()
         while True:
@@ -253,12 +276,18 @@ def main():
             window.withdraw()
             if isinstance(result, Exception):
                 current = active(CACHE)
-                msg = f"更新未完成。请检查 {CACHE} 下的 build.log 和 error.log。"
+                msg = startup(
+                    f"更新未完成。请检查 {CACHE} 下的 build.log 和 error.log。",
+                    f"Update failed. See build.log and error.log in {CACHE}.",
+                )
                 if not current:
                     messagebox.showerror("Worthline", msg, parent=window)
                     return 2
                 if not messagebox.askyesno(
-                    "Worthline", msg + "\n\n是否打开上次成功构建的版本？", default="no", parent=window
+                    "Worthline",
+                    msg + startup("\n\n是否打开上次成功构建的版本？", "\n\nOpen the last working build?"),
+                    default="no",
+                    parent=window,
                 ):
                     return 2
                 result = current[1]

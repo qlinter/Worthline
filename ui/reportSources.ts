@@ -1,3 +1,4 @@
+import { notice, tx } from './i18n'
 import { recentMonths } from './reports'
 import type { AccountFocus, Line, PendingCash, Plan, Report, State } from './types'
 
@@ -60,7 +61,7 @@ export function pendingRow(state: State, p: Line, pending: PendingCash): SourceR
     item: p,
     focus: cashFocus(state, p),
     quotes: p.missing,
-    note: [pending.due, ...pending.reasons].filter(Boolean).join(' · '),
+    note: [pending.due, ...pending.reasons.map((reason) => tx(reason))].filter(Boolean).join(' · '),
   }
 }
 
@@ -100,7 +101,7 @@ export function accountSources(state: State): Source[] {
           focus,
           note:
             focus === 'institution' && item.institution
-              ? '原填「' + item.institution + '」未识别为机构'
+              ? tx('原填「{0}」未识别为机构', item.institution)
               : undefined,
         })),
     }
@@ -118,7 +119,7 @@ export function accountSources(state: State): Source[] {
       aliases: ['未核对', '本月待核'],
       rows: lines
         .filter((p) => !p.transit && p.checked.slice(0, 7) !== view.on.slice(0, 7))
-        .map((item) => ({ item, note: '上次核对 ' + item.checked })),
+        .map((item) => ({ item, note: tx('上次核对 {0}', item.checked) })),
     },
     {
       section: '账户核对',
@@ -134,7 +135,7 @@ export function accountSources(state: State): Source[] {
       aliases: ['应收待确认'],
       rows: active
         .filter((p) => rule(state, p) === '应收' && !p.certain)
-        .map((item) => ({ item, focus: 'certain', note: item.due || '未填到期日' })),
+        .map((item) => ({ item, focus: 'certain', note: item.due || tx('未填到期日') })),
     },
     {
       section: '账户核对',
@@ -167,7 +168,7 @@ export function accountSources(state: State): Source[] {
     const item = index.get(c.id)
     if (!item) continue
     const rows = checks.get(c.kind) ?? []
-    rows.push({ item, note: c.reason, quotes: c.quotes, focus: c.focus })
+    rows.push({ item, note: notice(c.reason), quotes: c.quotes, focus: c.focus })
     checks.set(c.kind, rows)
   }
   for (const [kind, rows] of checks)
@@ -181,7 +182,7 @@ export function accountSources(state: State): Source[] {
 }
 
 export function matchesSource(s: Source, term: string) {
-  return s.label === term || !!s.aliases?.includes(term)
+  return [s.label, ...(s.aliases ?? [])].some((text) => text === term || tx(text).toLowerCase() === term)
 }
 
 export function reportSources(state: State, months?: number): Source[] {
@@ -237,11 +238,12 @@ export function reportSources(state: State, months?: number): Source[] {
         const account = r.position && index.get(r.position)
         const plan = r.planId && plans.get(r.planId)
         if (account) pending.push(pendingRow(state, account, r))
-        else if (plan) pending.push({ item: plan, note: [r.due, ...r.reasons].join(' · ') })
+        else if (plan)
+          pending.push({ item: plan, note: [r.due, ...r.reasons.map((reason) => tx(reason))].join(' · ') })
       }
       for (const r of flow.schedule) {
         const item = (r.position && index.get(r.position)) || (r.planId && plans.get(r.planId))
-        if (item) due.push({ item, note: r.due + (r.due < view.on ? ' · 逾期' : ''), amount: r.cny })
+        if (item) due.push({ item, note: r.due + (r.due < view.on ? tx(' · 逾期') : ''), amount: r.cny })
       }
       const available: SourceRow[] = []
       for (const part of analysis.availableParts) {
@@ -251,7 +253,7 @@ export function reportSources(state: State, months?: number): Source[] {
             item,
             inspect: true,
             amount: part.amount,
-            note: part.wait ? part.wait + ' 天后可用' : '当日可用',
+            note: part.wait ? tx('{0} 天后可用', part.wait) : tx('当日可用'),
           })
       }
       sources.push(
@@ -269,7 +271,9 @@ export function reportSources(state: State, months?: number): Source[] {
   }
   const reports = recentMonths(state, months).map((item) => ({
     item,
-    note: [item.review ? '待复核' : '', item.delayedQuotes ? '使用延迟报价' : ''].filter(Boolean).join(' · '),
+    note: [item.review ? tx('待复核') : '', item.delayedQuotes ? tx('使用延迟报价') : '']
+      .filter(Boolean)
+      .join(' · '),
   }))
   sources.push(
     { section: '月报复盘', label: '待复核月报', rows: reports.filter((r) => r.item.review) },

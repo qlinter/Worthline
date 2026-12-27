@@ -2,12 +2,14 @@
  * Explicit opt-in, isolated vault. Uses only fixed public symbols.
  * Never send a user's book to a provider. WL_E2E_LIVE=1 npm run e2e.
  */
-import { openPage, request } from './navigation'
+import { click, dialog, field, openPage, request } from './navigation'
 import { test, expect } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import type { State, Quote } from '../ui/types'
-test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart', async ({ page }) => {
-  test.setTimeout(185000)
+test('default feeds, opt-in JPY and AVAX, historical prices, automatic refresh and cached restart', async ({
+  page,
+}) => {
+  test.setTimeout(245000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/')
@@ -62,6 +64,26 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await expect(page.getByText('待获取', { exact: true })).toHaveCount(0, { timeout: 20000 })
   mkdirSync('tmp/screens', { recursive: true })
   await page.screenshot({ path: 'tmp/screens/live-market.png', fullPage: true })
+  // The baseline must work before subscribing to any additional public symbols.
+  await openPage(page, '币种管理')
+  await click(page, '添加币种')
+  await dialog(page).getByRole('combobox', { name: '法币目录', exact: true }).selectOption('JPY')
+  await expect(field(page, '开启联网报价')).not.toBeChecked()
+  await field(page, '开启联网报价').check()
+  await click(page, '确认添加')
+  await expect(dialog(page)).not.toBeVisible()
+  await click(page, '添加币种')
+  await dialog(page).getByRole('button', { name: 'Crypto', exact: true }).click()
+  await dialog(page)
+    .getByRole('button', { name: /AVAX.*Avalanche/ })
+    .click()
+  await expect(field(page, '开启联网报价')).not.toBeChecked()
+  await field(page, '开启联网报价').check()
+  await click(page, '确认添加')
+  await expect(dialog(page)).not.toBeVisible()
+  await openPage(page, '行情中心')
+  const all = [...list, 'AVAX', 'JPY'].sort()
+  await expect(page.locator('.marketTable tbody')).toHaveCount(all.length)
   const d = new Date(initial.today + 'T12:00:00Z')
   d.setUTCDate(d.getUTCDate() - 2)
   const day = d.toISOString().slice(0, 10)
@@ -70,8 +92,8 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await page.getByRole('button', { name: '补取这一天' }).click()
   const hist = () => request<Record<string, Quote>>(page, 'prices?on=' + day)
   await expect
-    .poll(async () => Object.keys(await hist()).length, { timeout: 49000, intervals: [1500, 2500, 5000] })
-    .toBe(15)
+    .poll(async () => Object.keys(await hist()).sort(), { timeout: 70000, intervals: [1500, 2500, 5000] })
+    .toEqual(all)
   for (const q of Object.values(await hist())) {
     expect(q.historical).toBe(true)
     expect(q.at.slice(0, 10) <= day).toBe(true)
@@ -89,6 +111,13 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
       { timeout: 105000, intervals: [10000, 12000, 11000] },
     )
     .toBe(2)
+  const refreshed = (await state()).current.prices
+  expect(Object.keys(refreshed).sort()).toEqual(all)
+  for (const symbol of ['AVAX', 'JPY']) {
+    expect(Number(refreshed[symbol].price)).toBeGreaterThan(0)
+    expect(refreshed[symbol].historical).not.toBe(true)
+    expect(refreshed[symbol].kind).not.toMatch(/demo|manual|import/)
+  }
   console.log(
     'automatic second poll',
     (await state()).market.sources.map((x) => [x.id, x.received, x.count]),
@@ -101,7 +130,7 @@ test('automatic 5 FX and 10 crypto, indexed history, locked and cached restart',
   await page.getByPlaceholder('请输入密码').fill(pw)
   await page.getByRole('button', { name: '登录' }).click()
   await expect(page.locator('.quickPrices')).toBeVisible()
-  expect(Object.keys((await state()).current.prices).length).toBe(15)
+  expect(Object.keys((await state()).current.prices).sort()).toEqual(all)
   expect((await state()).settings.auto).toBeFalsy()
   expect(errors).toEqual([])
 })

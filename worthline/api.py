@@ -26,17 +26,23 @@ from . import (
     crypto_ledger,
     crypto_sheet,
     crypto_table,
+    currencies,
     current_sheet,
     evidence,
     exports,
     insights,
     ledger,
     locations,
+    messages,
     migration,
     pricing,
     reports,
+    risk,
+    scenarios,
+    sheet_labels,
     sheets,
     specials,
+    timeline,
 )
 from .commands import BookCommands
 from .common import Issue, check, day, dec, today
@@ -55,8 +61,10 @@ def token(request):
     return request.headers.get("authorization", "").removeprefix("Bearer ")
 
 
-def json_error(msg, code=422):
-    return JSONResponse({"error": msg}, status_code=code)
+def json_error(req, msg, code=422):
+    return JSONResponse(
+        {"error": messages.english(msg) if messages.requested(req) else msg}, status_code=code
+    )
 
 
 def payload(data, filename, kind="application/octet-stream"):
@@ -105,9 +113,9 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     async def local(req, call):
         host = req.headers.get("host", "")
         if host not in hosts or (req.headers.get("origin") and req.headers["origin"] != "http://" + host):
-            return json_error("只接受本机同源访问", 403)
+            return json_error(req, "只接受本机同源访问", 403)
         if req.url.path.startswith("/api/") and req.headers.get("x-worthline") != "local":
-            return json_error("请从 Worthline 打开账本", 403)
+            return json_error(req, "请从 Worthline 打开账本", 403)
         if req.method not in ("GET", "HEAD"):
             limit = UPLOAD_LIMITS.get(req.url.path, 1024 * 1024)
             size = req.headers.get("content-length", "")
@@ -117,7 +125,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 or int(size) > limit
                 or "transfer-encoding" in req.headers
             ):
-                return json_error("请求内容过大或不完整", 413)
+                return json_error(req, "请求内容过大或不完整", 413)
         response = await call(req)
         response.headers.update(
             {
@@ -133,21 +141,21 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
 
     @app.exception_handler(Issue)
     async def issue(req, exc):
-        return json_error(exc.message, exc.status)
+        return json_error(req, exc.message, exc.status)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(req, exc):
-        return json_error("请求格式不正确")
+        return json_error(req, "请求格式不正确")
 
     async def invalid_type(req, exc):
-        return json_error("请检查输入字段、日期或数据类型")
+        return json_error(req, "请检查输入字段、日期或数据类型")
 
     for kind in (ValueError, KeyError, TypeError, AttributeError, DecimalException):
         app.add_exception_handler(kind, invalid_type)
 
     @app.exception_handler(OSError)
     async def storage_error(req, exc):
-        return json_error("本机文件读写失败，请检查目录权限和磁盘空间", 507)
+        return json_error(req, "本机文件读写失败，请检查目录权限和磁盘空间", 507)
 
     @contextmanager
     def session(request):
@@ -175,9 +183,9 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             }
 
     @app.post("/api/auth")
-    def auth(data: dict):
+    def auth(request: Request, data: dict):
         with runtime.lock:
-            return runtime.auth(data)
+            return runtime.auth(data, english=messages.requested(request))
 
     @app.get("/api/window")
     async def watch_window(request: Request):
@@ -271,11 +279,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 "drafts": b.all("draft"),
                 "checklist": checklist.progress(b, on, balances=balances),
                 "reports": history,
-                "estimates": [
-                    {"on": row["on"], "net": row["net"]}
-                    for row in b.all("estimate")
-                    if row["scope"] == scope
-                ],
+                "estimates": b.estimate_points(scope),
                 "delta": delta,
                 **reports.cash_outlook(current, plans),
                 "backups": v.backups()[:60],
@@ -404,6 +408,47 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         with session(request) as (_, b):
             return crypto_ledger.overview(b, scope, section)
 
+    @app.post("/api/analysis")
+    def analysis(request: Request, data: dict):
+        with session(request) as (_, b):
+            on = today()
+            check(
+                data.get("rev") == b.rev
+                and data.get("market") == runtime.market_rev
+                and data.get("on", on) == on,
+                "账本或行情已更新，请重新读取",
+                409,
+            )
+            scope = data["scope"]
+            mode = data.get("mode", "health")
+            check(scope in books.names(b), "账本无效")
+            if mode == "timeline":
+                return timeline.history(b, scope)
+            if mode == "attribution":
+                return timeline.attribution(b, scope, data["start"], data["end"])
+            view = ledger.valuation(b, on, scope)
+            if mode == "scenario":
+                return scenarios.simulate(view, b.all("plan"), data["scenario"])
+            if mode == "matrix":
+                return risk.matrix(view, data["row"], data["column"])
+            check(mode == "health", "请选择分析内容")
+            return risk.analyze(view, risk.preferences(b, scope), days=data.get("days", 30))
+
+    @app.get("/api/currencies")
+    def currency_options(request: Request):
+        with session(request) as (_, b):
+            return currencies.options(b)
+
+    @app.post("/api/currencies/search")
+    def currency_search(request: Request, data: dict):
+        with session(request):
+            check(not runtime.offline, "当前为离线模式")
+            check(data.get("confirm") is True, "请确认联网搜索")
+        matches = currencies.search(data.get("query"))
+        with session(request):
+            runtime.previews["currency"] = matches
+            return {"matches": matches}
+
     @app.post("/api/crypto/preview")
     async def crypto_preview(
         request: Request, owner: str, section: str = specials.CRYPTO, fmt: str = "xlsx"
@@ -415,14 +460,14 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
         with session(request) as (_, b):
             doc = crypto_sheet.mapped_preview(b, owner, section, tables)
             runtime.previews["crypto_import"] = doc
-            return crypto_sheet.public(doc)
+            return messages.preview(request, crypto_sheet.public(doc))
 
     @app.post("/api/crypto/map")
     def crypto_map(request: Request, data: dict):
         with session(request) as (_, b):
             doc = crypto_sheet.remap(b, runtime.previews.get("crypto_import"), data)
             runtime.previews["crypto_import"] = doc
-            return crypto_sheet.public(doc)
+            return messages.preview(request, crypto_sheet.public(doc))
 
     @app.post("/api/crypto/order")
     def crypto_order(request: Request, data: dict):
@@ -443,16 +488,22 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     def position(request: Request, pid: str, full: bool = False):
         with session(request) as (_, b):
             pos = b.require("position", pid)
+            inputs = ledger.ValuationInputs(b) if full else None
             return {
                 "rev": b.rev,
                 "position": ledger.normalize_use(pos),
-                "history": ledger.balance_history(b, pid),
+                "history": ledger.balance_history(b, pid, inputs=inputs),
                 "holding": next(
-                    (p for p in ledger.all_accounts(b, today())["lines"] if p["id"] == pid), None
+                    (
+                        p
+                        for p in ledger.all_accounts(b, today(), inputs=inputs)["lines"]
+                        if p["id"] == pid
+                    ),
+                    None,
                 )
                 if full
                 else None,
-                "evidence": [f for f in reversed(b.all("evidence")) if f["position"] == pid],
+                "evidence": b.for_position("evidence", pid)[::-1],
             }
 
     @app.get("/api/evidence")
@@ -530,7 +581,7 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                     runtime.previews["commit"] = doc
                 else:
                     runtime.previews.pop("commit", None)
-                return doc
+                return messages.preview(request, doc)
 
         return await run_in_threadpool(parse)
 
@@ -538,7 +589,10 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
     @app.get("/api/template")
     def template(request: Request):
         with session(request) as (_, book):
-            return payload(current_sheet.generate(book), "Worthline-accounts-" + today() + ".xlsx")
+            return payload(
+                current_sheet.generate(book, english=messages.requested(request)),
+                "Worthline-accounts-" + today() + ".xlsx",
+            )
 
     @app.post("/api/card-budget/export")
     def export_card_budget(request: Request, data: dict):
@@ -546,10 +600,13 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
             section = specials.require(b, data.get("section", "cards"), "budget")
             summary = card_budget.summary(b, today(), section["id"])
             tables = exports.card_budget_tables(summary, masked=data.get("full") is not True)
+            prefix = "cards"
             if section["id"] != "cards" or section["name"] != "球星卡":
+                prefix = "budget"
                 tables = {"专项月度记录": tables["球星卡月度记录"], "累计统计": tables["累计统计"]}
-                return payload(exports.workbook(tables), "Worthline-budget-" + summary["month"] + ".xlsx")
-            return payload(exports.workbook(tables), "Worthline-cards-" + summary["month"] + ".xlsx")
+            if messages.requested(request):
+                tables = sheet_labels.budget(tables)
+            return payload(exports.workbook(tables), f"Worthline-{prefix}-{summary['month']}.xlsx")
 
     @app.post("/api/export")
     def export(request: Request, data: dict):
@@ -562,10 +619,17 @@ def create_app(root=None, *, offline=False, dist=None, port=8765, dev=False):
                 view = ledger.valuation(b, today(), data["scope"])
                 events = b.all("event")
                 changes = reports.major_changes(b, data["scope"])["rows"]
-            tables = exports.tables(view, events, data.get("full") is not True, changes=changes)
+            english = messages.requested(request)
+            tables = exports.tables(
+                view, events, data.get("full") is not True, changes=changes, english=english
+            )
             name = "Worthline-" + view["on"]
             if data.get("format") == "csv":
-                return payload(exports.csv_bytes(tables["持仓"]), name + ".csv", "text/csv")
+                return payload(
+                    exports.csv_bytes(tables[sheet_labels.label("持仓", english)]),
+                    name + ".csv",
+                    "text/csv",
+                )
             return payload(exports.workbook(tables), name + ".xlsx")
 
     @app.post("/api/storage")

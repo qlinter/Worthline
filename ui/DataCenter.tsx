@@ -1,9 +1,22 @@
+import { countLabel, isEnglish, tx } from './i18n'
 import { cash } from './amounts'
 import { useState } from 'react'
 import { Download, ChevronRight } from 'lucide-react'
 import { BackupReminder } from './BackupReminder'
 import { FolderBrowser, StoragePanel } from './StoragePanel'
-import { useBook, Note, Tag, Actions, Dialog, Field, LoginName, Select, time, useTask } from './shared'
+import {
+  useBook,
+  Note,
+  Tag,
+  Actions,
+  Dialog,
+  Field,
+  FilePicker,
+  LoginName,
+  Select,
+  time,
+  useTask,
+} from './shared'
 import { reportBookName } from './reports'
 import { api, download } from './api'
 import { desktop } from './desktop'
@@ -16,33 +29,39 @@ export function DataCenter() {
   const { open, state } = useBook()
   return (
     <PageLayout page="data" className="dataPage">
-      <Module id="template" label="账户模板" pair="files">
+      <Module id="template" label={tx('账户模板')} pair="files">
         <AccountTemplate compact />
       </Module>
-      <Module id="export" label="导出当前估值" pair="files">
-        <button className="panel dataTile" aria-label="导出当前估值" onClick={() => open({ type: 'export' })}>
+      <Module id="export" label={tx('导出当前估值')} pair="files">
+        <button
+          className="panel dataTile"
+          aria-label={tx('导出当前估值')}
+          onClick={() => open({ type: 'export' })}
+        >
           <span className="metricIcon accentIcon">
             <Download />
           </span>
-          导出当前估值
+          {tx('导出当前估值')}
           <small>Excel / CSV</small>
           <ChevronRight />
         </button>
       </Module>
       {!state.demo && (
-        <Module id="backup" label="备份与恢复">
+        <Module id="backup" label={tx('备份与恢复')}>
           <BackupReminder />
         </Module>
       )}
-      <Module id="storage" label="数据存储与安全">
+      <Module id="storage" label={tx('数据存储与安全')}>
         <StoragePanel />
       </Module>
-      <Module id="evidence" label="历史凭证">
+      <Module id="evidence" label={tx('历史凭证')}>
         <EvidenceArchive />
       </Module>
-      <Module id="imports" label="导入记录">
+      <Module id="imports" label={tx('导入记录')}>
         <details className="panel importLog">
-          <summary>导入记录 · {state.imports.length}</summary>
+          <summary>
+            {tx('导入记录 ·')} {state.imports.length}
+          </summary>
           {state.imports.length ? (
             <div className="entryList">
               {state.imports.map((r) => (
@@ -50,34 +69,36 @@ export function DataCenter() {
                   <div className="grow">
                     <b>{r.filename}</b>
                     <small>
-                      {time(r.at)} · {r.count} 行
+                      {time(r.at)} · {r.count} {countLabel(r.count, '行')}
                     </small>
                   </div>
-                  <Tag kind={r.undone ? '' : 'ok'}>{r.undone ? '已撤回' : '已导入'}</Tag>
+                  <Tag kind={r.undone ? '' : 'ok'}>{r.undone ? tx('已撤回') : tx('已导入')}</Tag>
                   <ChevronRight size={16} />
                 </button>
               ))}
             </div>
           ) : (
-            <p className="emptySmall">暂无导入记录</p>
+            <p className="emptySmall">{tx('暂无导入记录')}</p>
           )}
         </details>
       </Module>
-      <Module id="audit" label="最近操作">
+      <Module id="audit" label={tx('最近操作')}>
         <details className="panel auditLog">
-          <summary>最近操作 · {state.audit.length}</summary>
+          <summary>
+            {tx('最近操作 ·')} {state.audit.length}
+          </summary>
           <div className="scrollList">
             {state.audit.length ? (
               state.audit.map((a) => (
                 <div key={a.id} className="pair">
-                  <span>{a.action}</span>
+                  <span>{tx(a.action)}</span>
                   <span className="muted">
                     {time(a.time)} · #{a.rev}
                   </span>
                 </div>
               ))
             ) : (
-              <p className="emptySmall">暂无修改记录</p>
+              <p className="emptySmall">{tx('暂无修改记录')}</p>
             )}
           </div>
         </details>
@@ -100,8 +121,8 @@ export function Backup() {
   return (
     <>
       <Dialog
-        title="创建备份"
-        desc={state.storage?.username + ' · 完整加密账本 (.wlb)'}
+        title={tx('创建备份')}
+        desc={tx('{0} · 完整加密账本 (.wlb)', state.storage?.username)}
         close={() => {
           if (!task.pending) open(null)
         }}
@@ -111,7 +132,7 @@ export function Backup() {
           onChange={() => task.fail('')}
           onSubmit={task.submit(async () => {
             if (independent && (password.length < 8 || password !== confirm))
-              throw Error('密码至少 8 位，且两次需一致')
+              throw Error(tx('密码至少 8 位，且两次需一致'))
             const passwordForCopy = independent ? password : ''
             if (mode === 'folder') {
               await api('backup', { password: passwordForCopy, toFolder: folder })
@@ -123,19 +144,19 @@ export function Backup() {
             open(null)
             msg(
               mode === 'download' && !desktop
-                ? '请确认下载完成，再验证下载的文件'
-                : '备份已保存，可在「验证或恢复备份」检查文件',
+                ? tx('请确认下载完成，再验证下载的文件')
+                : tx('备份已保存，可在「验证或恢复备份」检查文件'),
             )
             await reload()
           })}
         >
-          <Field label="保存位置">
+          <Field label={tx('保存位置')}>
             <Select
               disabled={task.pending}
               values={{
-                folder: '备份文件夹（默认）',
-                local: '另选文件夹（仅本次）',
-                download: desktop ? '另存为…' : '浏览器下载',
+                folder: tx('备份文件夹（默认）'),
+                local: tx('另选文件夹（仅本次）'),
+                download: desktop ? tx('另存为…') : tx('浏览器下载'),
               }}
               value={mode}
               onChange={selectMode}
@@ -145,8 +166,8 @@ export function Backup() {
           {local && (
             <div className="stack compact">
               <input
-                aria-label="备份目标文件夹"
-                placeholder="已有文件夹的完整路径"
+                aria-label={tx('备份目标文件夹')}
+                placeholder={tx('已有文件夹的完整路径')}
                 required
                 value={destination}
                 disabled={task.pending}
@@ -154,7 +175,7 @@ export function Backup() {
               />
               <div className="spaced wrap">
                 <button type="button" className="link" disabled={task.pending} onClick={() => browse(true)}>
-                  选择文件夹
+                  {tx('选择文件夹')}
                 </button>
                 <button
                   type="button"
@@ -162,7 +183,7 @@ export function Backup() {
                   disabled={task.pending || destination === folder}
                   onClick={() => saveTo(folder)}
                 >
-                  恢复默认路径
+                  {tx('恢复默认路径')}
                 </button>
               </div>
             </div>
@@ -178,11 +199,11 @@ export function Backup() {
               }}
               disabled={task.pending}
             />
-            自定义备份密码
+            {tx('自定义备份密码')}
           </label>
           {independent ? (
             <>
-              <Field label="备份密码">
+              <Field label={tx('备份密码')}>
                 <input
                   required
                   minLength={8}
@@ -193,7 +214,7 @@ export function Backup() {
                   onChange={(e) => p(e.target.value)}
                 />
               </Field>
-              <Field label="再次输入">
+              <Field label={tx('再次输入')}>
                 <input
                   required
                   type="password"
@@ -204,11 +225,11 @@ export function Backup() {
               </Field>
             </>
           ) : (
-            <small>默认使用当前登录密码。验证或恢复时请用备份时的密码。</small>
+            <small>{tx('默认使用当前登录密码。验证或恢复时请用备份时的密码。')}</small>
           )}
           {task.alert}
           <Actions
-            label={mode === 'download' && !desktop ? '下载 .wlb' : '保存 .wlb'}
+            label={mode === 'download' && !desktop ? tx('下载 .wlb') : tx('保存 .wlb')}
             disabled={task.pending || (local && !destination.trim())}
             cancel={() => {
               if (!task.pending) open(null)
@@ -270,11 +291,11 @@ export function Restore({
   }
   return (
     <Dialog
-      title={create ? '从备份恢复' : '验证或恢复备份'}
+      title={create ? tx('从备份恢复') : tx('验证或恢复备份')}
       desc={
         create
-          ? '验证后可恢复到新用户，已有用户不受影响。'
-          : '先验证文件，当前账本不会改变。验证通过后可选择恢复。'
+          ? tx('验证后可恢复到新用户，已有用户不受影响。')
+          : tx('先验证文件，当前账本不会改变。验证通过后可选择恢复。')
       }
       close={() => {
         if (!task.pending) close()
@@ -283,9 +304,9 @@ export function Restore({
       <form
         className="stack compact"
         onSubmit={task.submit(async () => {
-          if (!file) throw Error('请选择备份文件')
+          if (!file) throw Error(tx('请选择备份文件'))
           if (result && !restoring) return
-          if (result && confirm !== '恢复') throw Error('请输入「恢复」')
+          if (result && confirm !== (isEnglish() ? 'RESTORE' : '恢复')) throw Error(tx('请输入「恢复」'))
           const payload = new Blob([
             JSON.stringify({
               mode: create ? 'new' : 'current',
@@ -294,7 +315,7 @@ export function Restore({
               username,
               password,
               newUsername: create && restoring ? newUsername : undefined,
-              confirm: result ? confirm : '',
+              confirm: result ? '恢复' : '',
             }) + '\n',
             file,
           ])
@@ -312,27 +333,25 @@ export function Restore({
           <div className="checkSummary">
             <b>{file?.name}</b>
             <br />
-            <small className="storagePath">{username || '旧版备份'}</small>
+            <small className="storagePath">{username || tx('旧版备份')}</small>
           </div>
         ) : (
           <>
-            <Field label="加密备份文件">
-              <input
-                type="file"
-                required
-                accept=".wlb,.wlv"
-                disabled={task.pending}
-                onChange={(e) => {
-                  f(e.target.files?.[0])
-                  setUsername(current || '')
-                  p('')
-                  reset()
-                }}
-              />
-            </Field>
+            <FilePicker
+              label={tx('加密备份文件')}
+              required
+              accept=".wlb,.wlv"
+              disabled={task.pending}
+              onChange={(e) => {
+                f(e.target.files?.[0])
+                setUsername(current || '')
+                p('')
+                reset()
+              }}
+            />
             <LoginName
               backup
-              label="备份用户名"
+              label={tx('备份用户名')}
               value={username}
               onChange={(value) => {
                 setUsername(value)
@@ -340,7 +359,7 @@ export function Restore({
               }}
               disabled={task.pending || !create}
             />
-            <Field label="备份密码">
+            <Field label={tx('备份密码')}>
               <input
                 required
                 disabled={task.pending}
@@ -353,32 +372,33 @@ export function Restore({
                 }}
               />
             </Field>
-            <small>使用创建副本时的登录密码。若单独设置了备份密码，请输入该密码。</small>
+            <small>{tx('使用创建副本时的登录密码。若单独设置了备份密码，请输入该密码。')}</small>
           </>
         )}
         {result && (
           <>
             <Note>
-              校验通过，含 {result.counts.position || 0} 个账户，{result.counts.change || 0} 笔重大资产变动，
-              {result.counts.card_budget || 0} 条专项预算记录，
-              {!!result.counts.crypto_trade && `${result.counts.crypto_trade} 笔 Crypto 投资记录，`}
-              {!!result.counts.event && `${result.counts.event} 笔旧版流水，`}
-              {result.counts.snapshot || 0} 份报表，
-              {!!result.counts.ai_report && `${result.counts.ai_report} 份 AI 分析报告，`}
-              {result.counts.evidence || 0} 份附件。
+              {tx('校验通过，含')} {result.counts.position || 0} {tx('个账户，')}
+              {result.counts.change || 0} {tx('笔重大资产变动，')}
+              {result.counts.card_budget || 0} {tx('条专项预算记录，')}
+              {!!result.counts.crypto_trade && tx('{0} 笔 Crypto 投资记录，', result.counts.crypto_trade)}
+              {!!result.counts.event && tx('{0} 笔旧版流水，', result.counts.event)}
+              {result.counts.snapshot || 0} {tx('份报表，')}
+              {!!result.counts.ai_report && tx('{0} 份 AI 分析报告，', result.counts.ai_report)}
+              {result.counts.evidence || 0} {tx('份附件。')}
             </Note>
             {result.matched && (
               <p className="small">
                 {result.matched === 'latest'
-                  ? '最新备份已验证。'
+                  ? tx('最新备份已验证。')
                   : result.matched === 'earlier'
-                    ? '已验证较早的副本，最新备份状态不变。'
-                    : '文件可读，未匹配当前账本的手动备份记录。'}
+                    ? tx('已验证较早的副本，最新备份状态不变。')
+                    : tx('文件可读，未匹配当前账本的手动备份记录。')}
               </p>
             )}
             {!!result.reports.length && (
               <details>
-                <summary>查看备份中的报表摘要</summary>
+                <summary>{tx('查看备份中的报表摘要')}</summary>
                 {result.reports.map((r) => (
                   <div className="pair" key={r.id}>
                     <span>
@@ -394,7 +414,7 @@ export function Restore({
                 {create ? (
                   <>
                     <LoginName
-                      label="新用户名"
+                      label={tx('新用户名')}
                       value={newUsername}
                       onChange={(value) => {
                         setNewUsername(value)
@@ -404,14 +424,18 @@ export function Restore({
                       disabled={task.pending}
                     />
                     <small>
-                      {result.nameInUse && '原用户名已使用，请为副本另取名称。'}
-                      新用户用本次备份密码登录。
+                      {result.nameInUse && tx('原用户名已使用，请为副本另取名称。')}
+                      {tx('新用户用本次备份密码登录。')}
                     </small>
                   </>
                 ) : (
-                  <Note warn>将替换「{current}」的整份账本。替换前会自动备份，登录密码和本机设置不变。</Note>
+                  <Note warn>
+                    {tx('将替换「')}
+                    {current}
+                    {tx('」的整份账本。替换前会自动备份，登录密码和本机设置不变。')}
+                  </Note>
                 )}
-                <Field label="输入「恢复」继续">
+                <Field label={tx('输入「恢复」继续')}>
                   <input value={confirm} onChange={(e) => c(e.target.value)} autoComplete="off" />
                 </Field>
               </>
@@ -430,21 +454,23 @@ export function Restore({
                 beginRestore(true)
               }}
             >
-              {create ? '恢复到新用户' : '继续恢复主数据'}
+              {create ? tx('恢复到新用户') : tx('继续恢复主数据')}
             </button>
             <button type="button" className="btn primary" onClick={close}>
-              完成验证
+              {tx('完成验证')}
             </button>
           </div>
         ) : (
           <Actions
-            label={result ? '确认恢复' : '仅验证文件'}
+            label={result ? tx('确认恢复') : tx('仅验证文件')}
             cancel={() => {
               if (!task.pending) close()
             }}
             disabled={
               task.pending ||
-              (!!result && (confirm !== '恢复' || (create && (!newUsername || originalTaken))))
+              (!!result &&
+                (confirm !== (isEnglish() ? 'RESTORE' : '恢复') ||
+                  (create && (!newUsername || originalTaken))))
             }
           />
         )}

@@ -1,6 +1,7 @@
+import { countLabel, tx } from './i18n'
 import { cash, sumValues } from './amounts'
-import { useState, useEffect } from 'react'
-import { api, errorText } from './api'
+import { useState } from 'react'
+import { usePreview } from './useResource'
 import type { ChangeDetail } from './types'
 import type { Account } from './MonthlyChecklist'
 import { Tag, useBook, balance } from './shared'
@@ -25,31 +26,14 @@ export function MonthComparison({
 }) {
   const { open, state } = useBook()
   const [full, expand] = useState(false)
-  const [result, set] = useState<Comparison>()
-  const [error, fail] = useState('')
-  useEffect(() => {
-    let active = true
-    set(undefined)
-    fail('')
-    if (invalid) return
-    const timer = setTimeout(
-      () =>
-        api<Comparison>('monthly-analysis', { on, items, rev: revision })
-          .then((r) => {
-            if (active) set(r)
-          })
-          .catch((e) => {
-            if (active) fail(errorText(e))
-          }),
-      200,
-    )
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [revision, on, items, invalid, state.market.revision])
-  if (invalid || error) return <p className="error">{error || '请先修正无效金额。'}</p>
-  if (!result) return <p>正在计算环比…</p>
+  const { data: result, error } = usePreview<Comparison>(
+    'monthly-analysis',
+    invalid ? null : { on, items, rev: revision },
+    200,
+    state.market.revision,
+  )
+  if (invalid || error) return <p className="error">{error || tx('请先修正无效金额。')}</p>
+  if (!result) return <p>{tx('正在计算环比…')}</p>
   const pending = rows.filter((p) => !p.debt && !p.done)
   const covered = pending.flatMap((p) => result.rows[p.id].after ?? [])
   const ranked = rows
@@ -60,30 +44,34 @@ export function MonthComparison({
   return (
     <div className="insightBox monthlyCompare">
       <div className="row spaced wrap">
-        <b>月度环比 · 对比 {result.previous}</b>
-        <Tag>{dirty ? '输入预览' : Object.keys(items).length ? '含暂存值' : '已保存余额'}</Tag>
+        <b>
+          {tx('月度环比 · 对比')} {result.previous}
+        </b>
+        <Tag>{dirty ? tx('输入预览') : Object.keys(items).length ? tx('含暂存值') : tx('已保存余额')}</Tag>
       </div>
       <div className="insightStats">
         <div>
-          <small>资产增加最多</small>
+          <small>{tx('资产增加最多')}</small>
           <b>{top(ranked[0], 1)}</b>
         </div>
         <div>
-          <small>资产减少最多</small>
+          <small>{tx('资产减少最多')}</small>
           <b>{top(ranked.at(-1), -1)}</b>
         </div>
         <div>
-          <small>尚未确认资产 · {pending.length} 项</small>
+          <small>
+            {tx('尚未确认资产 ·')} {pending.length} {countLabel(pending.length, '项')}
+          </small>
           <b>
             {cash(sumValues(covered))}
-            {pending.length !== covered.length ? ' · 部分缺价' : ''}
+            {pending.length !== covered.length ? tx(' · 部分缺价') : ''}
           </b>
         </div>
       </div>
-      {dirty && <small>记录变动前请先暂存或更新余额。</small>}
+      {dirty && <small>{tx('记录变动前请先暂存或更新余额。')}</small>}
       {shown.length > 12 && (
         <button className="link" onClick={() => expand(!full)}>
-          {full ? '只看前 12 项' : '展开全部 ' + shown.length + ' 项对比'}
+          {full ? tx('只看前 12 项') : tx('展开全部 {0} 项对比', shown.length)}
         </button>
       )}
       {shown.slice(0, full ? undefined : 12).map((p) => {
@@ -92,17 +80,19 @@ export function MonthComparison({
         return (
           <div className="auditRow row wrap" key={p.id}>
             <div className="grow">
-              <b>{p.name}</b> {p.debt && <Tag>负债</Tag>} {c.alert && <Tag kind="warn">变化较大</Tag>}
+              <b>{p.name}</b> {p.debt && <Tag>{tx('负债')}</Tag>}{' '}
+              {c.alert && <Tag kind="warn">{tx('变化较大')}</Tag>}
               <small>
                 {c.before === null
-                  ? '无上月记录'
-                  : '上月 ' + balance(c.before, p.unit) + '（核对于 ' + c.previousChecked + '）'}{' '}
-                → 本月 {balance(items[p.id] && items[p.id] !== 'keep' ? items[p.id] : p.base, p.unit)}{' '}
+                  ? tx('无上月记录')
+                  : tx('上月 {0}（核对于 {1}）', balance(state, c.before, p.unit), c.previousChecked)}{' '}
+                {tx('→ 本月')}{' '}
+                {balance(state, items[p.id] && items[p.id] !== 'keep' ? items[p.id] : p.base, p.unit)}{' '}
                 {p.unit}
               </small>
               <small>
-                原币或数量变化 {balance(c.amount, p.unit)} · 人民币变化 {cash(c.delta, true)}{' '}
-                {c.delayed ? ' · 报价延迟' : ''}
+                {tx('原币或数量变化')} {balance(state, c.amount, p.unit)} {tx('· 人民币变化')}{' '}
+                {cash(c.delta, true)} {c.delayed ? tx(' · 报价延迟') : ''}
               </small>
             </div>
             {c.delta !== null && Number(c.delta) !== 0 && (
@@ -118,18 +108,17 @@ export function MonthComparison({
                       type: '其他',
                       direction,
                       amount: c.delta!.replace(/^-/, ''),
-                      note:
-                        p.name +
-                        ' · 对比 ' +
-                        result.previous +
-                        ' 的' +
-                        (p.debt ? '负债' : '资产') +
-                        '账面变化（含估值影响）',
+                      note: tx(
+                        '{0} · 对比 {1} 的{2}账面变化（含估值影响）',
+                        p.name,
+                        result.previous,
+                        tx(p.debt ? '负债' : '资产'),
+                      ),
                     },
                   })
                 }
               >
-                记录重大变动
+                {tx('记录重大变动')}
               </button>
             )}
           </div>

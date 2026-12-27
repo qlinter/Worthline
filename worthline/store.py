@@ -177,6 +177,23 @@ class Ledger:
         rows = self.db.execute("SELECT body FROM records WHERE kind='audit' ORDER BY rowid DESC LIMIT 30")
         return [decode_record("audit", body) for (body,) in rows]
 
+    def for_position(self, kind, pid):
+        """Keep insertion order, decoding only records for the selected account."""
+        rows = self.db.execute(
+            "SELECT body FROM records WHERE kind=? AND json_extract(body,'$.position')=? ORDER BY rowid",
+            (kind, pid),
+        )
+        return [decode_record(kind, body) for (body,) in rows]
+
+    def estimate_points(self, scope, since=""):
+        rows = self.db.execute(
+            """SELECT json_extract(body,'$.on'), json_extract(body,'$.net') FROM records
+               WHERE kind='estimate' AND json_extract(body,'$.scope')=?
+               AND json_extract(body,'$.on')>=? ORDER BY rowid""",
+            (scope, since),
+        )
+        return [{"on": on, "net": net} for on, net in rows]
+
     def _import_index(self):
         """Keep only committed summaries for this unlock. Full batches load on demand."""
         if self._imports is not None:
@@ -235,6 +252,8 @@ class Ledger:
                     )
                 }
                 header["bookNames"] = snap.get("bookNames", {})
+                if snap["scope"] == "family" and "members" in snap:
+                    header["members"] = tuple(snap["members"])
                 header["delayedQuotes"] = bool(snap.get("stale"))
                 header["evidenceIds"] = tuple(f["id"] for f in snap.get("evidence", []))
                 if not self.db.in_transaction:

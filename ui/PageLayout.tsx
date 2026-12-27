@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import {
   Children,
   isValidElement,
@@ -12,6 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 import { Check, GripVertical, PanelsTopLeft, RotateCcw } from 'lucide-react'
 import type { Page } from './pages'
+import { readPreference, savePreference } from './preferences'
 import { MoveButtons, useBook } from './shared'
 
 type ModuleProps = { id: string; label: string; pair?: string; children: ReactNode }
@@ -23,7 +25,7 @@ export function Module({ children }: ModuleProps) {
 
 function readOrder(key: string): string[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) || '[]')
+    const value: unknown = JSON.parse(readPreference(key) || '[]')
     if (Array.isArray(value)) return [...new Set(value.filter((id) => typeof id === 'string'))]
   } catch {
     // Private browsing or a preference from an incompatible version.
@@ -48,7 +50,7 @@ export function PageLayout({
   className = '',
   children,
 }: {
-  page: Page
+  page: Page | 'insights.risk' | 'insights.scenario' | 'history.trend' | 'history.attribution'
   className?: string
   children: ReactNode
 }) {
@@ -133,13 +135,9 @@ export function PageLayout({
     if (!draft) return
     remember(draft)
     finish()
-    try {
-      if (draft.length) localStorage.setItem(key, JSON.stringify(draft))
-      else localStorage.removeItem(key)
-      msg(draft.length ? '已保存本页布局' : '已恢复本页默认布局')
-    } catch {
-      msg('无法保存布局，本次调整仅在当前页面有效。', true)
-    }
+    if (savePreference(key, draft.length ? JSON.stringify(draft) : null))
+      msg(draft.length ? tx('已保存本页布局') : tx('已恢复本页默认布局'))
+    else msg(tx('无法保存布局，本次调整仅在当前页面有效。'), true)
   }
   function move(id: string, to: number) {
     const from = order.indexOf(id)
@@ -150,7 +148,7 @@ export function PageLayout({
     pendingGrip.current = id
     // Keep hidden modules in the draft even if the page is filtered before Save.
     edit(arrange([...new Set([...(draft ?? saved), ...order])], next))
-    announce(modules.get(id)!.label + '已移至第 ' + (to + 1) + ' 位')
+    announce(tx('{0}已移至第 {1} 位', modules.get(id)!.label, to + 1))
   }
   function target(x: number, y: number) {
     const node = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-module]')
@@ -207,9 +205,9 @@ export function PageLayout({
           <button
             className="layoutToggle"
             ref={toggle}
-            aria-label="自定义布局"
+            aria-label={tx('自定义布局')}
             aria-pressed={editing}
-            title="自定义布局"
+            title={tx('自定义布局')}
             onClick={() => {
               if (editing) return finish()
               announce('')
@@ -224,26 +222,26 @@ export function PageLayout({
       {editing && (
         <div className="layoutToolbar" ref={toolbar}>
           <div>
-            <b>调整布局</b>
-            <small>拖动模块或用方向键排序</small>
+            <b>{tx('调整布局')}</b>
+            <small>{tx('拖动模块或用方向键排序')}</small>
           </div>
           <button
             className="link"
             type="button"
             onClick={() => {
               edit([])
-              announce('已预览默认布局')
+              announce(tx('已预览默认布局'))
             }}
           >
             <RotateCcw size={14} />
-            恢复默认
+            {tx('恢复默认')}
           </button>
           <button className="btn" onClick={finish}>
-            取消
+            {tx('取消')}
           </button>
           <button className="btn primary" onClick={save}>
             <Check size={15} />
-            保存布局
+            {tx('保存布局')}
           </button>
           <span role="status" className="layoutStatus">
             {announcement}
@@ -263,7 +261,7 @@ export function PageLayout({
                   <button
                     type="button"
                     className="moduleGrip"
-                    aria-label={'拖动' + label}
+                    aria-label={tx('拖动{0}', label)}
                     onPointerDown={(e) => begin(e, id)}
                     onPointerMove={track}
                     onPointerUp={drop}

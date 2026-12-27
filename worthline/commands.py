@@ -10,12 +10,14 @@ from . import (
     checklist,
     crypto_ledger,
     crypto_sheet,
+    currencies,
     evidence,
     insights,
     ledger,
     migration,
     pricing,
     reports,
+    risk,
     specials,
     targets,
 )
@@ -111,7 +113,9 @@ class BookCommands:
     def __init__(self, runtime: Runtime):
         self.runtime = runtime
         self.actions = {
+            "currency": Action("管理币种", self.manage_currency, reply=True),
             "book": Action("管理账本与合并范围", save_book, reply=True),
+            "risk": Action("设置关注阈值和目标配置", risk.configure),
             "analysis": Action("设置估值对照和检查阈值", insights.configure),
             "rename_rule": Action("修改计算规则名称", ledger.rename_rule),
             "position": Action("维护账户", save_position, reply=True, refresh=True),
@@ -167,6 +171,9 @@ class BookCommands:
             "evidence": Action("保存凭证", lambda b, d: {"id": evidence.add(b, d)["id"]}, reply=True),
             "remove_evidence": Action("移除未引用凭证", lambda b, d: evidence.remove(b, d["id"])),
         }
+
+    def manage_currency(self, book, data):
+        return currencies.manage(book, data, matches=self.runtime.previews.get("currency", ()))
 
     def reconcile(self, book, data):
         prices = self.runtime.pinned({**data, "scope": checklist.proposal_key(data)})

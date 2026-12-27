@@ -1,3 +1,5 @@
+import { tx } from './i18n'
+import { preferenceEvents, readPreference, savePreference } from './preferences'
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
 
@@ -6,18 +8,13 @@ type Mode = keyof typeof modes
 const baseKey = 'worthline.theme'
 let key = ''
 const media = window.matchMedia('(prefers-color-scheme: dark)')
-const listeners = new Set<() => void>()
+const { subscribe, notify } = preferenceEvents()
 let mode: Mode = 'system'
 const normalize = (value: string | null): Mode => (value === 'light' || value === 'dark' ? value : 'system')
 export function useProfileTheme(profile?: string, demo = false) {
   useLayoutEffect(() => {
     key = profile ? baseKey + '.' + profile : demo ? baseKey : ''
-    mode = 'system'
-    try {
-      if (key) mode = normalize(localStorage.getItem(key))
-    } catch {
-      // Storage may be disabled. The active tab can still change its appearance.
-    }
+    mode = normalize(key ? readPreference(key) : null)
     paint()
   }, [profile, demo])
 }
@@ -26,13 +23,7 @@ function paint() {
   const dark = mode === 'dark' || (mode === 'system' && media.matches)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#090f1c' : '#f3f6fb')
-  listeners.forEach((fn) => fn())
-}
-function subscribe(fn: () => void) {
-  listeners.add(fn)
-  return () => {
-    listeners.delete(fn)
-  }
+  notify()
 }
 paint()
 media.addEventListener('change', paint)
@@ -49,26 +40,22 @@ export function ThemePicker() {
   const value = useSyncExternalStore(subscribe, () => mode)
   const Icon = value === 'system' ? Monitor : value === 'light' ? Sun : Moon
   return (
-    <label className="themePicker" title={'配色 · ' + modes[value]}>
+    <label className="themePicker" title={tx('配色 · {0}', tx(modes[value]))}>
       <Icon size={17} aria-hidden="true" />
-      <span>配色</span>
-      <span className="themeValue">{modes[value]}</span>
+      <span>{tx('配色')}</span>
+      <span className="themeValue">{tx(modes[value])}</span>
       <select
-        aria-label="配色"
+        aria-label={tx('配色')}
         value={value}
         onChange={(e) => {
           mode = normalize(e.target.value)
-          try {
-            localStorage.setItem(key, mode)
-          } catch {
-            /* Tab only. */
-          }
+          if (key) savePreference(key, mode)
           paint()
         }}
       >
         {Object.entries(modes).map(([k, v]) => (
           <option key={k} value={k}>
-            {v}
+            {tx(v)}
           </option>
         ))}
       </select>

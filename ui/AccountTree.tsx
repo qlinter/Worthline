@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import { cash, sumValues } from './amounts'
 import { useState } from 'react'
 import { ChevronRight, ChevronDown, ChevronsDownUp, ChevronsUpDown } from 'lucide-react'
@@ -20,20 +21,20 @@ function Reference({
 }) {
   const known = item && item.before !== null
   return (
-    <div className="treeReference" title={known ? '余额核对日 ' + item.previousChecked : undefined}>
+    <div className="treeReference" title={known ? tx('余额核对日 {0}', item.previousChecked) : undefined}>
       <time dateTime={on}>{on}</time>
       <span>{known ? cash(item.beforeCny) : '—'}</span>
       <small className={item?.delta ? tone(item.delta) : ''}>
         {error
-          ? '读取失败'
+          ? tx('读取失败')
           : pending
-            ? '读取中…'
+            ? tx('读取中…')
             : !known
-              ? '无记录'
+              ? tx('无记录')
               : item.delta === null
-                ? '缺价'
-                : '变化 ' + cash(item.delta, true)}
-        {known && item.delayed && <em> · 延迟</em>}
+                ? tx('缺价')
+                : tx('变化 {0}', cash(item.delta, true))}
+        {known && item.delayed && <em> {tx('· 延迟')}</em>}
       </small>
     </div>
   )
@@ -105,7 +106,7 @@ export function AccountTree({
             >
               {p.name}
               <small>
-                {p.categoryLabel || p.category} · {p.checked}
+                {p.categoryLabel || tx(p.category)} · <span>{p.checked}</span>
               </small>
             </button>
             <span>
@@ -121,11 +122,13 @@ export function AccountTree({
             <button
               className="textBtn treeAmount"
               disabled={p.transit}
-              aria-label={'编辑 ' + p.name}
+              aria-label={tx('编辑 {0}', p.name)}
               onClick={() => open({ type: 'position', id: p.id, line: p, focus: matches?.get(p.id) })}
             >
               <UnitAmount value={p.value} unit={p.unit} />
-              <small>折合 {cash(p.cny)}</small>
+              <small>
+                {tx('折合')} {cash(p.cny)}
+              </small>
             </button>
             <Reference on={month} item={c} />
             <Reference on={annual?.on ?? year} item={annual?.rows[p.id]} pending={!annual} error={!!error} />
@@ -157,11 +160,18 @@ export function AccountTree({
           >
             {shown ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             <span>
-              {branch(lines[0])[depth]} <small>· {lines.length}</small>
+              {(depth === 0 &&
+                (!lines[0].categoryLabel ||
+                  lines[0].sign < 0 ||
+                  ['现金', '活期', '定存', '理财'].includes(lines[0].category))) ||
+              (depth === 2 && institutions[lines[0].id] === '未填机构')
+                ? tx(branch(lines[0])[depth])
+                : branch(lines[0])[depth]}{' '}
+              <small>· {lines.length}</small>
             </span>
             <b>
               {nums.length ? cash(sumValues(nums)) : '—'}
-              {nums.length < lines.length ? ' · 缺价' : ''}
+              {nums.length < lines.length ? tx(' · 缺价') : ''}
             </b>
           </button>
           {shown &&
@@ -171,7 +181,7 @@ export function AccountTree({
     })
   }
   const branches = level(rows, 0)
-  const action = allOpen ? '全部折叠' : '全部展开'
+  const action = tx(allOpen ? '全部折叠' : '全部展开')
   function toggleAll() {
     const next = new Set(expanded)
     for (const row of rows) {
@@ -198,11 +208,16 @@ export function AccountTree({
         </button>
         <label className="check">
           <input type="checkbox" checked={hide} onChange={(e) => zero(e.target.checked)} />
-          隐藏零余额
+          {tx('隐藏零余额')}
         </label>
       </div>
-      {error && <Note warn>同比读取失败，{error}</Note>}
-      {rows.length ? branches : <p>当前筛选范围内没有可显示的账户。</p>}
+      {error && (
+        <Note warn>
+          {tx('同比读取失败，')}
+          {error}
+        </Note>
+      )}
+      {rows.length ? branches : <p>{tx('当前筛选范围内没有可显示的账户。')}</p>}
     </div>
   )
 }

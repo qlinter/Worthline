@@ -12,7 +12,8 @@ from pathlib import Path
 
 from defusedxml import ElementTree as ET
 
-from . import books, current_sheet, sheets
+from . import books, currencies, current_sheet, sheets
+from . import sheet_labels as labels
 from .accounts import (
     BUILTINS,
     DEFAULT_RULE,
@@ -312,25 +313,39 @@ def legacy(wb, archive):
     }
 
 
-def standardized(table, options=None, purposes=None, custodies=None, owners=None):
+def standardized(table, options=None, purposes=None, custodies=None, owners=None, units=None):
+    headers = [str(c or "").strip() for c in next(table, [])]
+    english = labels.EN["账户名称"] in headers
+    if english:
+        headers = [labels.COLUMN_KEYS.get(h, h) for h in headers]
     owners = owners or {k: SCOPES[k] for k in ("main", "edu")}
     by_book = {label: key for label, key in IMPORT_BOOKS.items() if key in owners}
     by_book.update({name: key for key, name in owners.items()})
-    rule_keys = {label: key for key, label in RULES["category"].items()}
+    by_book.update({v: k for k, v in labels.choices(owners, english).items()})
+    rule_keys = {labels.label(label, english): key for key, label in RULES["category"].items()}
     use_names = {}
     ambiguous = set()
+    use_labels = labels.options(purposes or {}, english)
     for key, item in (purposes or {}).items():
         if item.get("ambiguous"):
             ambiguous.add(item["ambiguous"])
-        if item["name"] in use_names:
-            ambiguous.add(item["name"])
-        use_names[item["name"]] = key
-    custody_names = {item["name"]: key for key, item in (custodies or {}).items()}
+        if use_labels[key] in use_names:
+            ambiguous.add(use_labels[key])
+        use_names[use_labels[key]] = key
+    custody_names = {v: k for k, v in labels.options(custodies or {}, english).items()}
     # A deleted built-in from an older worksheet may be remapped during preview.
     allowed_uses = {**{key: {"base": key} for key in BUILTINS["use"]}, **(purposes or {})}
     allowed_custodies = set(BUILTINS["custody"]) | set(custodies or {})
-    by_name = {item["name"]: (key, item["base"]) for key, item in (options or {}).items()}
-    headers = [str(c or "").strip() for c in next(table, [])]
+    categories = options or {}
+    by_name = {v: (k, categories[k]["base"]) for k, v in labels.options(categories, english).items()}
+    if english:
+        # Recognize system values even in a standalone CSV or after a preset was removed.
+        for key in BUILTINS["category"]:
+            by_name.setdefault(labels.EN[key], (key, key))
+        for key in BUILTINS["use"]:
+            use_names.setdefault(labels.EN[key], key)
+        for key in BUILTINS["custody"]:
+            custody_names.setdefault(labels.EN[key], key)
     check(
         not set(headers).intersection({"账户编号", "余额记录", "原余额", "上次核对"}),
         "请使用完整的当前账户 Excel 模板，保留原工作表和列",
@@ -352,6 +367,14 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
         }
         if "余额或数量" not in row:
             continue
+        if english:
+            for field in ("到期续存", "确认收回"):
+                if field in row:
+                    row[field] = {"Yes": "是", "No": "否"}.get(row[field], row[field])
+            if row.get("计入方式") == labels.EN["完整持仓"]:
+                row["计入方式"] = "完整持仓"
+            if row.get(USE_COLUMN) == labels.EN["在途"] and row[USE_COLUMN] not in use_names:
+                row[USE_COLUMN] = "在途"
         check(
             row.get("计入方式", "完整持仓") == "完整持仓" and row.get(USE_COLUMN) != "在途",
             f"第 {n} 行是归属份额或在途金额，请只导入完整底层账户，避免重复计入",
@@ -398,6 +421,7 @@ def standardized(table, options=None, purposes=None, custodies=None, owners=None
                 "certain": row.get("确认收回") == "是",
             },
             owners=owners,
+            units=units,
             purposes=allowed_uses,
             custodies=allowed_custodies,
         )
@@ -430,20 +454,23 @@ def sheet_preview(kind, rows):
     }
 
 
-def parse_file(filename, blob, options=None, purposes=None, custodies=None, owners=None):
+def parse_file(filename, blob, options=None, purposes=None, custodies=None, owners=None, units=None):
     try:
         if filename.lower().endswith(".csv"):
-            return standardized(sheets.csv_rows(blob), options, purposes, custodies, owners)
+            return standardized(sheets.csv_rows(blob), options, purposes, custodies, owners, units)
         check(filename.lower().endswith(".xlsx"), "仅支持 .xlsx 或 UTF-8 CSV")
         with sheets.workbook(blob) as (wb, archive):
             if set(wb.sheetnames) == {MAIN, EDU}:
                 return legacy(wb, archive)
-            current = CURRENT_SHEET in wb.sheetnames
-            check(
-                current or "持仓" in wb.sheetnames or len(wb.sheetnames) == 1,
-                "无法识别双账本模板，请使用标准表",
-            )
-            ws = wb[CURRENT_SHEET] if current else wb["持仓"] if "持仓" in wb.sheetnames else wb.active
+            names = [
+                name
+                for k in (CURRENT_SHEET, "持仓")
+                for name in (k, labels.EN[k])
+                if name in wb.sheetnames
+            ]
+            check(len(names) == 1 or len(wb.sheetnames) == 1, "无法识别双账本模板，请使用标准表")
+            ws = wb[names[0]] if names else wb.active
+            current = ws.title in (CURRENT_SHEET, labels.EN[CURRENT_SHEET])
             check(
                 (ws.max_row or 0) <= (10001 if current else sheets.ROW_LIMIT + 1)
                 and (ws.max_column or 0) <= 32,
@@ -459,7 +486,7 @@ def parse_file(filename, blob, options=None, purposes=None, custodies=None, owne
             return (
                 current_sheet.parse(values())
                 if current
-                else standardized(values(), options, purposes, custodies, owners)
+                else standardized(values(), options, purposes, custodies, owners, units)
             )
     except Issue:
         raise
@@ -490,7 +517,9 @@ def preview(book, filename, blob):
     options = catalogs["category"]
     info = books.scope_info(book)
     owners = info["owners"]
-    doc = parse_file(filename, blob, options, catalogs["use"], catalogs["custody"], owners)
+    doc = parse_file(
+        filename, blob, options, catalogs["use"], catalogs["custody"], owners, currencies.enabled(book)
+    )
     if doc["format"] == "legacy":
         check("main" in owners, "旧表需要原个人账本，请改用标准持仓模板")
         if info["canAddEducation"]:
@@ -560,6 +589,7 @@ def commit(book, doc, data):
     catalogs = option_catalogs(book)
     options = catalogs["category"]
     owners = books.names(book, owners=True)
+    units = currencies.enabled(book)
     for row in sorted(doc["rows"], key=lambda r: r.get("on") or on):
         source = row["source"]
         if source not in choices:
@@ -603,6 +633,7 @@ def commit(book, doc, data):
                 **({"category": options[category_key]["base"]} if category_key else {}),
             },
             owners=owners,
+            units=units,
             purposes=catalogs["use"],
             custodies=catalogs["custody"],
         )

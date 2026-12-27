@@ -2,9 +2,9 @@
 
 import re
 
-from .accounts import DEBT, UNITS
+from . import currencies
+from .accounts import DEBT, is_coin
 from .common import check, dec, num, string, today, uid
-from .markets import COINS
 
 CRYPTO = "crypto-investment"
 PRESETS = {
@@ -138,7 +138,8 @@ def investment_settings(book, data, old, trades):
     reconcile = data.get("reconcile", old.get("reconcile", "none"))
     check(reconcile in ("all", "selected", "none"), "请选择持仓核对方式")
     accounts = data.get("accounts", old.get("accounts", [])) if reconcile == "selected" else []
-    available = {p["id"] for p in book.all("position") if not p.get("closed") and p["unit"] in COINS}
+    units = currencies.catalog(book)
+    available = {p["id"] for p in book.all("position") if not p.get("closed") and is_coin(p)}
     check(
         isinstance(accounts, list)
         and all(k in available or k in old.get("accounts", []) for k in accounts),
@@ -156,7 +157,7 @@ def investment_settings(book, data, old, trades):
             re.fullmatch(r"[A-Z0-9]{1,16}", symbol) and not symbol.isdigit(), "代币代码请用英文字母和数字"
         )
         check(
-            symbol not in (*UNITS, "RMB", "CNH") and symbol not in tokens,
+            symbol not in (*units, "RMB", "CNH") and symbol not in tokens,
             symbol + " 在系统或专项中已存在",
         )
         raw = item.get("price", "")
@@ -165,7 +166,7 @@ def investment_settings(book, data, old, trades):
         at = prior.get("on") if price == prior.get("price") and not item.get("update") else today()
         tokens[symbol] = dict(symbol=symbol, price=price, on=at if price else "")
     used = {t[k] for t in trades for k in ("buy", "sell", "feeUnit") if t.get(k)}
-    missing = used - set(UNITS) - tokens.keys()
+    missing = used - set(units) - tokens.keys()
     check(not missing, "已有交易使用 " + "、".join(sorted(missing)) + "，请保留代币代码")
     return dict(
         reconcile=reconcile,

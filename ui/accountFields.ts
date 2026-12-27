@@ -20,7 +20,7 @@ export function linkedSpecials(state: State, key: string, holding?: { id?: strin
   return state.specialLinks.filter((section) =>
     section.kind === 'crypto'
       ? holding &&
-        isCoin(holding.unit) &&
+        isCoin(state, holding.unit) &&
         (section.reconcile === 'all' || section.accounts?.includes(holding.id || ''))
       : section.categories.includes(key),
   )

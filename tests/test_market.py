@@ -263,6 +263,53 @@ def test_removed_quote_preserves_only_former_estimate_days(book, other):
         assert not book.get("estimate", "main:" + later)
 
 
+def test_historical_quote_series_matches_independent_daily_reads(book):
+    days = [f"2025-02-{n:02}" for n in range(1, 11)]
+
+    def quote(symbol, price, start, kind="reference", *, at=None, until=None):
+        time = (at or start) + "T12:00:00+08:00"
+        return dict(symbol=symbol, price=price, on=start, at=time, received=time, kind=kind, until=until)
+
+    quotes = [
+        quote("USD", "7.3", days[3], at=days[5]),
+        quote("USD", "7.1", days[1]),
+        quote("USD", "7.2", days[2], "manual", until=days[4]),
+        quote("USD", "7.4", days[3], "manual", until=days[3]),
+        quote("EUR", "8.1", days[1], until=days[1]),
+        quote("EUR", "8.2", days[1]),
+        quote("SGD", "5", days[3], "import", until=days[3]),
+    ]
+    book.put("sync", {"on": days[5], "failed": ["USD"]})
+    series = dict(P.prices_by_day(book, reversed(days), quotes))
+    assert series == {on: P.latest(book, on, quotes=quotes) for on in days}
+    assert series[days[0]] == {}
+    assert [series[d]["USD"]["price"] for d in days[1:6]] == ["7.1", "7.2", "7.4", "7.2", "7.3"]
+    assert series[days[5]]["USD"]["cached"] and not series[days[6]]["USD"]["cached"]
+    assert series[days[1]]["EUR"]["price"] == "8.1" and series[days[2]]["EUR"]["price"] == "8.2"
+    assert series[days[6]]["EUR"]["stale"] and "SGD" not in series[days[4]]
+
+
+def test_estimate_totals_match_full_views_after_backdated_corrections(book):
+    first, second, last = "2025-01-01", "2025-01-03", "2025-01-05"
+    p = L.position(
+        book, dict(name="活期", unit="CNY", category="活期", value="100", on=first, share="20")
+    )
+    L.position(book, dict(name="负债", unit="CNY", category="借款", value="30", on=first))
+    L.position(book, dict(name="外币", unit="USD", category="活期", value="5", on=second))
+    L.position(book, dict(name="清零", unit="HKD", category="活期", value="0", on=first))
+    for on, amount in [(last, "60"), (second, "90"), (second, "80")]:
+        L.record_balance(book, dict(id=p["id"], on=on, value=amount))
+    P.set_override(book, dict(on=last, symbol="USD", price="7", reason="核对"))
+    inputs = L.ValuationInputs(book)
+    for on, net in [(last, "65.00"), (first, "70.00"), (second, "50.00")]:
+        full = L.valuations(book, on)
+        summary = L.valuations(book, on, inputs=inputs, summary=True)
+        assert summary["main"]["net"] == net
+        assert summary["main"]["missing"] == (["USD"] if on == second else [])
+        fields = ("net", "count", "checked", "missing", "stale", "prices")
+        assert summary == {key: {f: view[f] for f in fields} for key, view in full.items()}
+
+
 def test_revaluation_reuses_raw_inputs_but_selects_each_days_balance_and_price(book, monkeypatch):
     first, middle, last = "2025-01-02", "2025-01-03", "2025-01-04"
     p = L.position(book, dict(name="美元", unit="USD", category="活期", value="10", on=first, share="20"))
@@ -288,6 +335,7 @@ def test_revaluation_reuses_raw_inputs_but_selects_each_days_balance_and_price(b
         "observation",
         "event",
         "quote",
+        "sync",
         "category",
         "use",
         "custody",

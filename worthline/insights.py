@@ -6,8 +6,17 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal as D
 
-from . import books, ledger, markets, pricing
-from .accounts import DEBT, UNITS, calculation, education_share, free_share, immediate, redemption
+from . import books, currencies, ledger, pricing
+from .accounts import (
+    DEBT,
+    UNITS,
+    calculation,
+    education_share,
+    free_share,
+    immediate,
+    is_coin,
+    redemption,
+)
 from .common import ONE, ZERO, check, day, dec, money, num, previous_month_end
 
 CASH_WINDOWS = (30, 90)
@@ -21,7 +30,12 @@ def preferences(book):
 def configure(book, data):
     old = preferences(book)
     fx = data.get("fx", old["fx"])
-    check(isinstance(fx, dict) and set(fx) <= set(markets.FIAT), "请使用支持的外币")
+    check(
+        isinstance(fx, dict)
+        and set(fx)
+        <= {k for k, r in currencies.catalog(book).items() if r["kind"] == "fx" and k != "CNY"},
+        "请使用支持的外币",
+    )
     fx = {k: dec(num(v, positive=True, label=k + " 汇率")) for k, v in fx.items() if v != ""}
     limit = num(data.get("limit", old["limit"]), positive=True, label="机构占比")
     change = num(data.get("change", old["change"]), positive=True, label="变动比例")
@@ -62,6 +76,21 @@ def layer(p):
     return "非流动资产"
 
 
+def available_days(p, on):
+    """First day available, before restrictions. An overdue asset is not a new inflow."""
+    if immediate(p):
+        return 0
+    rule = calculation(p)
+    if rule == "理财":
+        return redemption(p)
+    if p.get("due") and (
+        (rule == "定存" and not p.get("renew")) or (rule == "应收" and p.get("certain"))
+    ):
+        wait = (date.fromisoformat(p["due"]) - on).days
+        return wait if wait >= 0 else None
+    return None
+
+
 def availability_totals(view, *, contributions=None):
     windows = dict.fromkeys(CASH_WINDOWS, ZERO)
     on = date.fromisoformat(view["on"])
@@ -72,18 +101,8 @@ def availability_totals(view, *, contributions=None):
         share = free_share(p, view["scope"])
         if not share:
             continue
-        rule = calculation(p)
-        if rule == "活期":
-            wait = 0
-        elif rule == "理财":
-            wait = redemption(p)
-            if wait is None:
-                continue
-        elif p["due"] and (
-            (rule == "定存" and not p.get("renew")) or (rule == "应收" and p.get("certain"))
-        ):
-            wait = (date.fromisoformat(p["due"]) - on).days
-        else:
+        wait = available_days(p, on)
+        if wait is None:
             continue
         contribution = value * share
         if contributions is not None and contribution and 0 <= wait <= max(windows):
@@ -192,6 +211,13 @@ def checks(view, changes):
     sources = defaultdict(list)
     on = view["on"]
 
+    extra = {p["unit"] for p in view["lines"] if p["unit"] not in UNITS}
+    pattern = (
+        re.compile(r"(?<![A-Z0-9])(?:" + "|".join(map(re.escape, (*UNITS, *extra))) + r")(?![A-Z0-9])")
+        if extra
+        else UNIT_PATTERN
+    )
+
     def warn(p, kind, reason, **target):
         # Link the finding to its actual input without parsing translated messages.
         findings.append(dict(id=p["id"], name=p["name"], kind=kind, reason=reason, **target))
@@ -214,11 +240,11 @@ def checks(view, changes):
                 warn(p, "流动性", "疑似定期存款，请检查分类和到期日", focus="category")
             if src == "Blance Sheet!G46":
                 warn(p, "流动性", "澳门账户手填合计，请确认是否包含投资")
-        labels = set(UNIT_PATTERN.findall(name.upper()))
+        labels = set(pattern.findall(name.upper()))
         if (
             len(labels) == 1
             and p["unit"] not in labels
-            and not (p["category"] == "crypto" and p["unit"] not in markets.COINS)
+            and not (p["category"] == "crypto" and not is_coin(p))
         ):
             warn(
                 p,
@@ -246,9 +272,9 @@ def checks(view, changes):
             for p in group:
                 warn(p, "查重", "同名、同单位且原始余额相同，请核实是否重复")
     for group in digital.values():
-        if len({p["unit"] in markets.COINS for p in group}) > 1:
+        if len({is_coin(p) for p in group}) > 1:
             for p in group:
-                if p["unit"] not in markets.COINS:
+                if not is_coin(p):
                     warn(p, "查重", "同一机构另有代币数量，请确认总估值没有包含明细")
     for total, parts in ledger.LEGACY_PARTS.items():
         if sources[total] and any(sources[k] for k in parts):
@@ -322,7 +348,7 @@ def distribution(view):
             )
         if p["category"] == "crypto":
             unit = p["unit"]
-            add("数字币种", unit if unit in markets.COINS else "合并估值 · " + unit, p, amount, unit)
+            add("数字币种", unit if is_coin(p) else "合并估值 · " + unit, p, amount, unit)
             add("保管位置", p.get("wallet") or (inst if inst != "未填机构" else "未填位置"), p, amount)
             add("网络", p["network"] or "未填网络", p, amount)
     result = {}

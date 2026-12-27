@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from decimal import Decimal as D
 
-from . import insights, ledger, reports
+from . import insights, ledger, reports, risk, scenarios
 from .accounts import CATEGORIES, RULES, UNITS, calculation, counts_as_cash, education_share
 from .common import ONE, REGIONS, ZERO, check, day, dec, money, previous_month_end, region_name, today
 
@@ -28,10 +28,6 @@ def _totals(view):
     return dict(assets=assets, debts=debts, net=assets - debts, cash=cash)
 
 
-def _percent(value, base):
-    return money(value * 100 / base) if base else None
-
-
 def _metrics(totals, amount):
     return {label: amount(totals[key]) for key, label in METRICS.items()}
 
@@ -39,9 +35,9 @@ def _metrics(totals, amount):
 def _ratios(totals):
     assets, debts, cash = totals["assets"], totals["debts"], totals["cash"]
     return {
-        "负债占资产": _percent(debts, assets),
-        "自由现金占资产": _percent(cash, assets),
-        "自由现金覆盖负债": _percent(cash, debts),
+        "负债占资产": risk.percent(debts, assets),
+        "自由现金占资产": risk.percent(cash, assets),
+        "自由现金覆盖负债": risk.percent(cash, debts),
     }
 
 
@@ -92,12 +88,12 @@ def _portfolio(book, view, inputs, totals, amount, include_amounts):
     assets = totals["assets"]
     proportions = {
         **_ratios(totals),
-        "最大单一账户占资产": _percent(max(holdings, default=ZERO), assets),
-        "前三大账户合计占资产": _percent(sum(sorted(holdings, reverse=True)[:3], ZERO), assets),
-        "最大已知机构占资产": _percent(max(institutions.values()), assets) if institutions else None,
-        "未填机构占资产": _percent(unassigned, assets),
-        "延迟报价涉及资产占比": _percent(stale, assets),
-        "含专项现金占资产": _percent(all_cash, assets),
+        "最大单一账户占资产": risk.percent(max(holdings, default=ZERO), assets),
+        "前三大账户合计占资产": risk.percent(sum(sorted(holdings, reverse=True)[:3], ZERO), assets),
+        "最大已知机构占资产": risk.percent(max(institutions.values()), assets) if institutions else None,
+        "未填机构占资产": risk.percent(unassigned, assets),
+        "延迟报价涉及资产占比": risk.percent(stale, assets),
+        "含专项现金占资产": risk.percent(all_cash, assets),
     }
     changes = insights.compare_month(book, view, inputs=inputs)
     checks = insights.checks(view, changes)
@@ -115,7 +111,9 @@ def _portfolio(book, view, inputs, totals, amount, include_amounts):
         result[label] = {k: amount(v) for k, v in sorted(values.items())}
         if include_amounts:
             base = totals["debts"] if label.endswith("负债") else assets
-            result[label + "组内占比（%）"] = {k: _percent(v, base) for k, v in sorted(values.items())}
+            result[label + "组内占比（%）"] = {
+                k: risk.percent(v, base) for k, v in sorted(values.items())
+            }
     return result
 
 
@@ -146,11 +144,11 @@ def _cash(book, view, totals, amount):
         )
         result[f"未来{days}天"] = {
             "可用资金（未扣支出）": amount(available[days]),
-            "可用资金占总资产（%）": _percent(available[days], totals["assets"]),
+            "可用资金占总资产（%）": risk.percent(available[days], totals["assets"]),
             "预计流入": amount(income),
             "预计流出": amount(expense),
             "预计净流入": amount(income - expense),
-            "期初自由现金覆盖流出（%）": _percent(D(flow["initial"]), expense),
+            "期初自由现金覆盖流出（%）": risk.percent(D(flow["initial"]), expense),
             "预计期末现金": amount(flow["end"]),
             "预计最低现金": amount(flow["low"]),
             "首次到达低点日期": day(low_on, future=True),
@@ -185,7 +183,79 @@ def _change_sources(before, after, previous, current, amount):
     return {label: amount(comparison["parts"][key]) for key, label in labels.items()}
 
 
-def _history(book, view, inputs, totals, amount, limit):
+def _structure(view, totals):
+    # Only stable accounting categories, never category aliases or identifiers.
+    grouped = defaultdict(D)
+    for line in view.get("lines", ()):
+        if line["sign"] > 0 and line.get("cny") is not None:
+            key = line["category"]
+            grouped[key if key in CATEGORIES else "其他"] += D(line["cny"])
+    return {k: risk.percent(v, totals["assets"]) for k, v in sorted(grouped.items()) if v}
+
+
+def _extended(view, amount):
+    result = risk.analyze(view, {"limits": {}, "targets": {}})
+    names = {
+        "illiquid": "非流动资产占比",
+        "restricted": "受限资产占比",
+        "shortCoverage": "30天偿债覆盖率",
+        "topInstitutions": "前三大机构占比",
+        "category": "最大分类占比",
+        "currency": "最大计价币种占比",
+        "token": "最大单币占总资产",
+    }
+    return {
+        "风险指标（%）": {
+            names[m["key"]]: m["ratio"]
+            for m in result["metrics"] + result["concentration"]
+            if m["key"] in names
+        },
+        "累计可用（未扣支出，不相加）": {
+            str(w["days"]) + "天": amount(w["amount"]) for w in result["windows"]
+        },
+        "无到期日负债项数": len(result["undated"]),
+    }
+
+
+def _simulation(book, view, conditions, amount):
+    # Keep identifiers, plan text, quote tickers, institutions and account
+    # balances local. The ranking is anonymous and includes only impacts.
+    result = scenarios.simulate(view, book.all("plan"), conditions)
+    changes = {
+        "模拟净资产": amount(result["net"]),
+        "模拟自由现金": amount(result["cash"]),
+        "净资产变化": amount(result["delta"]),
+        "自由现金变化": amount(result["cashDelta"]),
+        "净资产变化率（%）": result["percent"],
+        "影响最大五项（按绝对值排序）": [
+            {
+                "序号": i,
+                "净资产影响": amount(row["change"]),
+                "自由现金影响": amount(row["cash"]),
+                "价格变化（%）": row["market"],
+                "汇率变化（%）": row["fx"],
+                "暂不可用": row["blocked"],
+            }
+            for i, row in enumerate(result["ranking"][:5], 1)
+        ],
+    }
+    flow = result["forecast"]
+    if flow:
+        changes["模拟现金预测"] = {
+            "天数": flow["days"],
+            "预计期末现金": amount(flow["end"]),
+            "预计最低现金": amount(flow["low"]),
+            "预计缺口": amount(flow["gap"]),
+            "首次缺口日期": day(flow["first"], future=True) if flow["first"] else None,
+            "计入主动赎回": flow["redeem"],
+            "含延迟收入": bool(conditions.get("delay")),
+            "含提前还款": bool(conditions.get("repay")),
+            "额外支出": amount(conditions.get("expense") or 0),
+        }
+    return changes
+
+
+def _history(book, view, inputs, totals, amount, limit, extended):
     if not limit:
         return {"已确认月报": [], "月报复盘": "本次不包含月报。"}
     months = [
@@ -206,15 +276,25 @@ def _history(book, view, inputs, totals, amount, limit):
             "待复核": bool(row["review"]),
             "使用延迟报价": bool(snapshot.get("stale")),
         }
+        if extended:
+            record["按基础类别的资产占比（%）"] = _structure(snapshot, values)
         if view["scope"] == "family":
             record["与当前合并范围一致"] = (
                 set(snapshot["members"]) == set(view["members"]) if "members" in snapshot else None
             )
-        if previous is not None:
+        comparable = view["scope"] != "family"
+        if previous is not None and not comparable:
+            comparable = (
+                "members" in snapshot
+                and "members" in latest
+                and set(snapshot["members"]) == set(latest["members"])
+            )
+            record["与上份合并范围一致"] = comparable
+        if previous is not None and comparable:
             record["较上份净资产变化"] = amount(values["net"] - previous["net"])
             record["与上份连续"] = previous_month_end(row["on"]) == series[-1]["日期"]
             if previous["net"] > 0:
-                record["较上份净资产变化率（%）"] = _percent(
+                record["较上份净资产变化率（%）"] = risk.percent(
                     values["net"] - previous["net"], previous["net"]
                 )
             if row["id"] == months[0]["id"]:
@@ -227,7 +307,7 @@ def _history(book, view, inputs, totals, amount, limit):
     result = {"已确认月报": series}
     if latest is None:
         result["月报复盘"] = "当前账本暂无已确认月报，无法比较月度变化。"
-    else:
+    elif view["scope"] != "family" or series[-1]["与当前合并范围一致"]:
         result["当前较最近月报变化"] = _metrics({k: totals[k] - previous[k] for k in METRICS}, amount)
         result["当前较最近月报净资产变化来源"] = _change_sources(
             latest,
@@ -237,13 +317,13 @@ def _history(book, view, inputs, totals, amount, limit):
             amount,
         )
         if previous["net"] > 0:
-            result["当前较最近月报净资产变化率（%）"] = _percent(
+            result["当前较最近月报净资产变化率（%）"] = risk.percent(
                 totals["net"] - previous["net"], previous["net"]
             )
     return result
 
 
-def summarize(book, scope, mode, *, months=MONTH_LIMIT):
+def summarize(book, scope, mode, *, months=MONTH_LIMIT, extended=False, scenario=None):
     """Use one valuation and one unrounded denominator for the entire report."""
     check(mode in ("ratio", "amount"), "请选择数据范围")
     check(type(months) is int and months in HISTORY_OPTIONS, "请选择月报范围")
@@ -274,5 +354,9 @@ def summarize(book, scope, mode, *, months=MONTH_LIMIT):
     }
     summary.update(_portfolio(book, view, inputs, totals, amount, mode == "amount"))
     summary.update(_cash(book, view, totals, amount))
-    summary.update(_history(book, view, inputs, totals, amount, months))
+    summary.update(_history(book, view, inputs, totals, amount, months, extended))
+    if extended:
+        summary["结构与风险"] = _extended(view, amount)
+    if scenario is not None:
+        summary["情景模拟（假设）"] = _simulation(book, view, scenario, amount)
     return summary

@@ -17,6 +17,16 @@ from worthline.api import app_root, create_app
 DEFAULT_PORT = 8765
 
 
+def startup(zh, en):
+    """The Windows UI language is available before the browser profile loads."""
+    if sys.platform == "win32":
+        import ctypes
+
+        if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF != 4:
+            return en
+    return zh
+
+
 @contextmanager
 def exclusive(root):
     root.mkdir(parents=True, exist_ok=True)
@@ -35,7 +45,12 @@ def exclusive(root):
 
                 fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise SystemExit("此账本已有实例运行，请使用已打开的窗口。") from None
+            raise SystemExit(
+                startup(
+                    "此账本已有实例运行，请使用已打开的窗口。",
+                    "This book is already open. Use the existing window.",
+                )
+            ) from None
         yield
 
 
@@ -70,7 +85,10 @@ def main():
     with exclusive(args.data):
         url = f"http://127.0.0.1:{args.port}"
         server = make_server(args.data, args.port, offline=args.offline, dev=args.dev)
-        print(f"\n  Worthline v{VERSION}   {url}\n  请保持此窗口运行，按 Ctrl+C 安全退出。\n", flush=True)
+        hint = startup(
+            "请保持此窗口运行，按 Ctrl+C 安全退出。", "Keep this window open. Press Ctrl+C to quit."
+        )
+        print(f"\n  Worthline v{VERSION}   {url}\n  {hint}\n", flush=True)
         if not args.no_browser:
 
             def open_ui():

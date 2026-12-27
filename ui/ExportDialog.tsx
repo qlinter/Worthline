@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import { useState } from 'react'
 import { download } from './api'
 import { desktop } from './desktop'
@@ -12,7 +13,11 @@ export function ExportDialog(props: ExportProps) {
   const [format, setFormat] = useState('xlsx')
   const [full, setFull] = useState(false)
   const close = props.budget ? props.close : () => open(null)
-  const title = props.budget ? '导出' + props.name + '预算与消费' : props.id ? '导出确认版本' : '导出当前估值'
+  const title = props.budget
+    ? tx('导出{0}预算与消费', props.name)
+    : props.id
+      ? tx('导出确认版本')
+      : tx('导出当前估值')
   return (
     <Dialog title={title} close={close}>
       <form
@@ -23,7 +28,8 @@ export function ExportDialog(props: ExportProps) {
             : await download('export', { format, full, scope, snapshot: props.id })
           if (!saved) return
           close()
-          msg((props.budget ? '预算与消费文件' : '文件') + (desktop ? '已保存' : '已生成'))
+          const file = props.budget ? tx('预算与消费文件') : tx('文件')
+          msg(desktop ? tx('{0}已保存', file) : tx('{0}已生成', file))
         })}
       >
         {!props.budget && (
@@ -31,11 +37,11 @@ export function ExportDialog(props: ExportProps) {
         )}
         <label className="check">
           <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
-          {props.budget ? '导出完整金额和备注' : '导出完整金额、账户名称和备注'}
+          {props.budget ? tx('导出完整金额和备注') : tx('导出完整金额、账户名称和备注')}
         </label>
-        {full && <Note warn>完整导出为明文，请妥善保管。</Note>}
+        {full && <Note warn>{tx('完整导出为明文，请妥善保管。')}</Note>}
         {task.alert}
-        <Actions label={full ? '确认完整导出' : '脱敏导出'} disabled={task.pending} cancel={close} />
+        <Actions label={full ? tx('确认完整导出') : tx('脱敏导出')} disabled={task.pending} cancel={close} />
       </form>
     </Dialog>
   )

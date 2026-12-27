@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import defaultdict
 from decimal import Decimal as D
 from functools import cached_property
 from itertools import chain
+from operator import itemgetter
 
-from . import books, specials
+from . import books, currencies, specials
 from .accounts import (
     BUILTINS,
     CATEGORIES,
@@ -17,12 +19,12 @@ from .accounts import (
     OPTION_TITLES,
     RESERVED,
     RULES,
-    UNITS,
     AccountIndex,
     calculation,
     category_key,
     counts_as_cash,
     free_share,
+    is_coin,
     normalize_use,
     portion,
     pos_data,
@@ -99,6 +101,7 @@ def option_catalogs(book):
 def account_options(book, *, catalogs=None):
     if catalogs is None:
         catalogs = option_catalogs(book)
+    units = currencies.catalog(book)
     rules = rule_names(book)
     if "edu" not in books.names(book, owners=True):
         rules["use"].pop("教育基金")
@@ -109,7 +112,8 @@ def account_options(book, *, catalogs=None):
         "ruleNames": rules,
         "uses": BUILTINS["use"],
         "custodies": CUSTODIES,
-        "units": UNITS,
+        "units": [key for key, r in units.items() if r["enabled"]],
+        "currencies": units,
         **{kind + "Options": choices for kind, choices in catalogs.items()},
     }
 
@@ -325,8 +329,10 @@ def position(book, data, *, batch="", source=""):
         merged["redeemConfirmed"] = redemption(current) is not None
     if current and "use" in data and "useKey" not in data and current["use"] != data["use"]:
         merged.pop("useKey", None)
+    units = currencies.catalog(book)
     fields = pos_data(
         merged,
+        units={k: r for k, r in units.items() if r["enabled"] or (current and current["unit"] == k)},
         owners=books.names(book, owners=True),
         purposes=option_list(book, "use"),
         custodies=option_list(book, "custody"),
@@ -353,7 +359,7 @@ def position(book, data, *, batch="", source=""):
         require_settled(book, current["id"])
     if fields["unit"] != current["unit"]:
         check(
-            not any(r["position"] == current["id"] for r in book.all("return_entry")),
+            not book.for_position("return_entry", current["id"]),
             "已有投入与回收明细，不能更改计价单位",
         )
     AccountIndex(book.all("position"), exclude=current["id"]).check_unique(fields)
@@ -418,6 +424,25 @@ class ValuationInputs:
         self.options = option_catalogs(book)
 
     @cached_property
+    def by_position(self):
+        """Stable ordering keeps the last correction on a given day effective."""
+        groups = defaultdict(list)
+        for row in self.observations:
+            groups[row["position"]].append(row)
+        for group in groups.values():
+            group.sort(key=itemgetter("on"))
+        return groups
+
+    def observations_on(self, on):
+        selected = {}
+        date_key = itemgetter("on")
+        for position, group in self.by_position.items():
+            i = bisect_right(group, on, key=date_key)
+            if i:
+                selected[position] = group[i - 1]
+        return selected
+
+    @cached_property
     def history(self):
         return self._book.all("position_history")
 
@@ -430,15 +455,9 @@ class ValuationInputs:
         return books.scope_info(self._book)
 
 
-def balances(book, on, *, inputs=None):
+def balances(book, on, *, inputs=None, labels=True):
     inputs = inputs or ValuationInputs(book)
-    obs = {}
-    for o in inputs.observations:
-        if o["on"] > on:
-            continue
-        key = o["position"]
-        if key not in obs or o["on"] >= obs[key]["on"]:
-            obs[key] = o
+    obs = inputs.observations_on(on)
     events = active_events(inputs.events, on)
     accounts = inputs.positions
     if on < today():
@@ -500,7 +519,9 @@ def balances(book, on, *, inputs=None):
                 "transit": True,
             }
             rows.append((temp, {"on": e["on"], "value": e["amount"], "id": e["id"]}, D(e["amount"])))
-    return [(labeled(p, inputs.options), o, v) for p, o, v in rows], events
+    if labels:
+        rows = [(labeled(p, inputs.options), o, v) for p, o, v in rows]
+    return rows, events
 
 
 def editable_balances(book, on, *, rows=None):
@@ -526,10 +547,12 @@ def record_balance(book, data):
     return row
 
 
-def balance_history(book, pid):
+def balance_history(book, pid, *, inputs=None):
     # Match balances(): the last inserted record wins when dates are equal.
-    rows = [o for o in reversed(book.all("observation")) if o["position"] == pid]
-    return sorted(rows, key=lambda o: o["on"], reverse=True)
+    if inputs is not None:
+        return inputs.by_position.get(pid, [])[::-1]
+    rows = book.for_position("observation", pid)
+    return sorted(rows, key=itemgetter("on"))[::-1]
 
 
 def revise_balance(book, data, *, remove):
@@ -541,9 +564,7 @@ def revise_balance(book, data, *, remove):
     check(old["position"] == pid, "该记录不属于此账户")
     check(old["mode"] != "关闭", "系统关闭记录不可更改")
     others = [
-        o["on"]
-        for o in book.all("observation")
-        if o["position"] == pid and o["id"] != key and o["mode"] != "关闭"
+        o["on"] for o in book.for_position("observation", pid) if o["id"] != key and o["mode"] != "关闭"
     ]
     on = old["on"]
     if remove:
@@ -652,7 +673,7 @@ def valuation(book, on, scope="main", *, prices=None, inputs=None):
     return valuations(book, on, (scope,), prices=prices, inputs=inputs)[scope]
 
 
-def valuations(book, on, scopes=None, *, prices=None, inputs=None):
+def valuations(book, on, scopes=None, *, prices=None, inputs=None, summary=False):
     """Value several scopes from one dated balance calculation and one set of quotes."""
     day(on)
     inputs = inputs or ValuationInputs(book)
@@ -661,17 +682,20 @@ def valuations(book, on, scopes=None, *, prices=None, inputs=None):
         scopes = catalog["scopes"]
     if prices is None:
         prices = latest(book, on, quotes=inputs.quotes)
-    rows, _ = balances(book, on, inputs=inputs)
-    return {scope: scope_value(rows, on, scope, prices, catalog) for scope in scopes}
+    rows, _ = balances(book, on, inputs=inputs, labels=not summary)
+    return {scope: scope_value(rows, on, scope, prices, catalog, summary=summary) for scope in scopes}
 
 
-def scope_value(rows, on, scope, prices, catalog):
+def scope_value(rows, on, scope, prices, catalog, *, summary=False):
     """Filter for display without changing the physical rows used by the checklist."""
     check(scope in catalog["scopes"], "无效范围")
     members = catalog["members"]
     if scope == "family":
         rows = (r for r in rows if r[0]["book"] in members)
-    return {**_value(rows, on, scope, prices), "bookNames": catalog["scopes"], "members": members}
+    result = _value(rows, on, scope, prices, summary=summary)
+    if not summary:
+        result.update(bookNames=catalog["scopes"], members=members)
+    return result
 
 
 def all_accounts(book, on, *, prices=None, inputs=None):
@@ -683,8 +707,9 @@ def all_accounts(book, on, *, prices=None, inputs=None):
     return _value(rows, on, "family", prices)
 
 
-def _value(rows, on, scope, prices):
+def _value(rows, on, scope, prices, *, summary=False):
     assets = liabilities = cash = all_cash = ZERO
+    count = checked = 0
     lines = []
     missing = set()
     stale = set()
@@ -694,22 +719,29 @@ def _value(rows, on, scope, prices):
             continue
         unit = p["unit"]
         quantity = qty * share
-        price, fx, requires = rates(unit, prices)
+        price, fx, requires = rates(unit, prices, coin=is_coin(p))
         gaps = [s for s in requires if s not in prices] if quantity else []
         old = [s for s in requires if s in prices and prices[s]["stale"]] if quantity else []
         missing.update(gaps)
         stale.update(old)
         raw = value_at(quantity, price, fx)
-        free = ZERO
+        count += 1
+        checked += o["on"] == on
+        direction = sign(p)
         if raw is not None:
-            if sign(p) < 0:
+            if direction < 0:
                 liabilities += raw
             else:
                 assets += raw
-                if counts_as_cash(p):
-                    all_cash += raw
-                    free = raw * free_share(p, scope)
-                    cash += free
+        # Daily estimates need only net, completeness and counts. Avoid creating
+        # account details or formatting decimal strings for every historical day.
+        if summary:
+            continue
+        free = ZERO
+        if raw is not None and direction > 0 and counts_as_cash(p):
+            all_cash += raw
+            free = raw * free_share(p, scope)
+            cash += free
         lines.append(
             {
                 **normalize_use(p),
@@ -726,24 +758,29 @@ def _value(rows, on, scope, prices):
                 "required": requires,
                 "missing": gaps,
                 "stale": old,
-                "sign": sign(p),
+                "sign": direction,
                 "cny": None if raw is None else dec(raw),
                 "free": dec(free),
             }
         )
+    totals = {
+        "net": money(assets - liabilities),
+        "count": count,
+        "checked": checked,
+        "missing": sorted(missing),
+        "stale": sorted(stale),
+        "prices": prices,
+    }
+    if summary:
+        return totals
     return {
+        **totals,
         "on": on,
         "scope": scope,
         "lines": lines,
-        "prices": prices,
-        "missing": sorted(missing),
-        "stale": sorted(stale),
         "assets": money(assets),
         "debts": money(liabilities),
         "cash": money(cash),
         "allCash": money(all_cash),
         "pendingOwners": [],
-        "net": money(assets - liabilities),
-        "count": len(lines),
-        "checked": sum(1 for line in lines if line["checked"] == on),
     }

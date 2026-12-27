@@ -1,3 +1,4 @@
+import { isEnglish, tx } from './i18n'
 import { cash, unitPrice, sumValues, percentText } from './amounts'
 import { useState } from 'react'
 import { Module, PageLayout } from './PageLayout'
@@ -29,7 +30,7 @@ import { Trend, Donut, sliceColor } from './Charts'
 import { categoryKey } from './accountFields'
 import { CashSummary } from './Insights'
 import type { View } from './types'
-import { pointsOf } from './reports'
+import { pointsOf, sameCoverage } from './reports'
 
 export function Metrics({ view }: { view: View }) {
   const [all, toggle] = useState(false)
@@ -48,25 +49,27 @@ export function Metrics({ view }: { view: View }) {
         <div className={'metric ' + kind} key={kind}>
           <div className="metricLabel">
             <Icon size={16} aria-hidden />
-            {name}
-            {!!view.missing.length && kind !== 'net' && <span className="partial">· 部分</span>}
+            {tx(name)}
+            {!!view.missing.length && kind !== 'net' && <span className="partial">{tx('· 部分')}</span>}
             {kind === 'net' && <small>CNY</small>}
             {kind === 'available' && view.cash !== view.allCash && (
               <button
                 className="cashMode"
-                title={all ? '切换到自由现金，净资产不变' : '计入专项现金，仅切换现金口径，净资产不变'}
-                aria-label={all ? '仅看自由现金' : '含专项现金'}
+                title={
+                  all ? tx('切换到自由现金，净资产不变') : tx('计入专项现金，仅切换现金口径，净资产不变')
+                }
+                aria-label={all ? tx('仅看自由现金') : tx('含专项现金')}
                 aria-pressed={all}
                 onClick={() => toggle(!all)}
               >
                 <ArrowLeftRight />
                 {all ? (
                   <>
-                    <span className="fullLabel">仅看自由现金</span>
-                    <span className="shortLabel">仅自由</span>
+                    <span className="fullLabel">{tx('仅看自由现金')}</span>
+                    <span className="shortLabel">{tx('仅自由')}</span>
                   </>
                 ) : (
-                  '含专项'
+                  tx('含专项')
                 )}
               </button>
             )}
@@ -85,34 +88,47 @@ function MarketPreview() {
   return (
     <section className="panel">
       <div className="panelHead">
-        <h2>行情速览</h2>
-        <More onClick={() => go('markets')}>全部 {marketSymbols.length} 个品种</More>
+        <h2>{tx('行情速览')}</h2>
+        <More onClick={() => go('markets')}>
+          {tx('全部')} {marketSymbols(state).length} {tx('个品种')}
+        </More>
       </div>
       <div className="quickPrices">
-        {['USD', 'HKD', 'SGD', 'BTC', 'ETH', 'SOL'].map((k) => {
-          const q = prices[k]
-          return (
-            <div key={k}>
-              <span>
-                {k} / {['USD', 'HKD', 'SGD'].includes(k) ? 'CNY' : 'USD'}
-              </span>
-              <strong title={q?.price}>{unitPrice(q?.price)}</strong>
-              <small className={q?.stale ? 'negative' : ''} title={q ? q.source + ' · ' + quoted(q) : ''}>
-                {q
-                  ? q.stale
-                    ? '已延迟'
-                    : q.kind === 'demo'
-                      ? '模拟'
-                      : q.kind === 'manual'
-                        ? '手填'
-                        : quoted(q).slice(5).replace('-', '/')
-                  : state.market.busy.length
-                    ? '取价中'
-                    : '待更新'}
-              </small>
-            </div>
-          )
-        })}
+        {Array.from(new Set(['USD', 'HKD', 'SGD', 'BTC', 'ETH', 'SOL', ...marketSymbols(state)]))
+          .filter((k) => state.currencies[k]?.enabled)
+          .slice(0, 6)
+          .map((k) => {
+            const q = prices[k]
+            return (
+              <div key={k}>
+                <span>
+                  {k} / {state.currencies[k].kind === 'fx' ? 'CNY' : 'USD'}
+                </span>
+                <strong title={q?.price}>{unitPrice(q?.price)}</strong>
+                <small
+                  className={q?.stale ? 'negative' : ''}
+                  title={q ? tx(q.source) + ' · ' + quoted(q) : ''}
+                >
+                  {q
+                    ? q.stale
+                      ? tx('已延迟')
+                      : q.kind === 'demo'
+                        ? tx('模拟')
+                        : q.kind === 'manual'
+                          ? tx('手填')
+                          : isEnglish()
+                            ? shortDate(q.at) +
+                              (['manual', 'demo', 'reference', 'import'].includes(q.kind)
+                                ? ''
+                                : ' ' + q.at.slice(11, 16))
+                            : quoted(q).slice(5).replace('-', '/')
+                    : state.market.busy.length
+                      ? tx('取价中')
+                      : tx('待更新')}
+                </small>
+              </div>
+            )
+          })}
       </div>
     </section>
   )
@@ -127,38 +143,40 @@ function Net() {
   return (
     <Panel
       className="netChart"
-      title="净资产趋势"
+      title={tx('净资产趋势')}
       action={<Tabs value={range} onChange={setRange} items={{ '6': '半年', '12': '一年', all: '全部' }} />}
     >
       <div className="diff">
-        {base && delta ? (
+        {base && delta && !sameCoverage(base, state.members) ? (
+          tx('合并范围不同或未知')
+        ) : base && delta ? (
           <>
             <span className={tone(delta.total)}>
               {+delta.total < 0 ? <ArrowDownRight /> : +delta.total > 0 ? <ArrowUpRight /> : null}
               <Secret>{cash(delta.total, true)}</Secret>
               {+base.net > 0 && <Secret>{percentText((+delta.total / +base.net) * 100, true)}</Secret>}
             </span>
-            <span>较 {shortDate(base.on)} 确认</span>
+            <span>{tx('较 {0} 确认', shortDate(base.on))}</span>
           </>
         ) : v.missing.length ? (
-          '缺价，暂停对比'
+          tx('缺价，暂停对比')
         ) : null}
       </div>
       <div className="trendWrap">
         {points.length > 1 ? (
           <Trend points={points} onSelect={(p) => p.id && open({ type: 'snapshot', id: p.id })} />
         ) : (
-          <Empty title="暂无足够的历史数据" />
+          <Empty title={tx('暂无足够的历史数据')} />
         )}
       </div>
       <div className="netFoot">
         <div>
           <span className="key" />
-          已确认
+          {tx('已确认')}
           <span className="key dash" />
-          估算
+          {tx('估算')}
         </div>
-        <More onClick={() => go('history')}>查看历史</More>
+        <More onClick={() => go('history')}>{tx('查看历史')}</More>
       </div>
     </Panel>
   )
@@ -169,7 +187,7 @@ function Allocation({ view }: { view: View }) {
   const total = +view.assets
   for (const p of view.lines) {
     if (p.sign !== 1 || !p.cny || +p.cny <= 0) continue
-    const name = by === '币种' ? p.unit : by === '地区' ? p.region : p.categoryLabel || p.category
+    const name = by === '币种' ? p.unit : by === '地区' ? p.region : p.categoryLabel || tx(p.category)
     const id = by === '类别' ? categoryKey(p) : name
     const group = data.get(id)
     if (group) group.amounts.push(p.cny)
@@ -183,17 +201,17 @@ function Allocation({ view }: { view: View }) {
     .sort((x, y) => y.value - x.value)
   return (
     <Panel
-      title="资产结构"
+      title={tx('资产结构')}
       action={
         <select
-          aria-label="资产结构维度"
+          aria-label={tx('资产结构维度')}
           className="smallSelect"
           value={by}
           onChange={(e) => set(e.target.value)}
         >
-          <option>类别</option>
-          <option>币种</option>
-          <option>地区</option>
+          <option value="类别">{tx('类别')}</option>
+          <option value="币种">{tx('币种')}</option>
+          <option value="地区">{tx('地区')}</option>
         </select>
       }
       className="allocation"
@@ -201,10 +219,10 @@ function Allocation({ view }: { view: View }) {
       {rows.length && total > 0 ? (
         <>
           <div className="donutWrap">
-            <Donut data={rows} dimension={by} />
+            <Donut data={rows} dimension={tx(by)} />
             <div className="donutCenter">
               <b>{rows.length}</b>
-              <span>{by === '类别' ? '类资产' : by}</span>
+              <span>{by === '类别' ? tx('类资产') : tx(by)}</span>
             </div>
           </div>
           <div className="legend">
@@ -221,7 +239,7 @@ function Allocation({ view }: { view: View }) {
           </div>
         </>
       ) : (
-        <Empty title="暂无可计价资产" />
+        <Empty title={tx('暂无可计价资产')} />
       )}
     </Panel>
   )
@@ -234,13 +252,13 @@ function Contributions() {
   return (
     <Panel
       className="contributions"
-      title="账户变化"
-      action={<More onClick={() => go('history')}>全部分析</More>}
+      title={tx('账户变化')}
+      action={<More onClick={() => go('history')}>{tx('全部分析')}</More>}
     >
       <div className="changeHead">
-        <span>账户</span>
-        <span>变动幅度</span>
-        <span>较上次确认</span>
+        <span>{tx('账户')}</span>
+        <span>{tx('变动幅度')}</span>
+        <span>{tx('较上次确认')}</span>
       </div>
       {changes.length ? (
         <div className="moves">
@@ -265,7 +283,7 @@ function Contributions() {
           ))}
         </div>
       ) : (
-        <Empty title={d ? '暂无余额变化' : '暂无可比记录'} />
+        <Empty title={d ? tx('暂无余额变化') : tx('暂无可比记录')} />
       )}
     </Panel>
   )
@@ -281,50 +299,50 @@ export function Overview() {
     <div className="stack">
       {v.missing.length > 0 && (
         <Note warn>
-          缺少 {v.missing.join('、')} 报价，已排除缺价项。
+          {tx('缺少')} {v.missing.join(tx('、'))} {tx('报价，已排除缺价项。')}
           <button className="link" onClick={() => go('markets')}>
-            查看行情
+            {tx('查看行情')}
           </button>
           <button className="link" onClick={() => go('insights', '缺价')}>
-            涉及账户
+            {tx('涉及账户')}
           </button>
         </Note>
       )}
       {!!v.stale.length && (
         <Note warn>
-          {v.stale.join('、')} 报价已延迟。{' '}
+          {v.stale.join(tx('、'))} {tx('报价已延迟。')}{' '}
           <button className="link" onClick={() => go('markets')}>
-            查看取价依据
+            {tx('查看取价依据')}
           </button>
           <button className="link" onClick={() => go('insights', '报价延迟')}>
-            涉及账户
+            {tx('涉及账户')}
           </button>
         </Note>
       )}
       <PageLayout page="overview" className="dashboard">
         {!!v.count && (
-          <Module id="metrics" label="资产概览">
+          <Module id="metrics" label={tx('资产概览')}>
             <Metrics view={v} />
           </Module>
         )}
         {!v.count && (
-          <Module id="start" label="首次录入">
+          <Module id="start" label={tx('首次录入')}>
             <section className="panel startCard">
               <div>
                 <div className="bigNet">
-                  <small>净资产 · CNY</small>
+                  <small>{tx('净资产 · CNY')}</small>
                   <Secret>¥ —</Secret>
                 </div>
-                <h2>添加第一笔余额</h2>
+                <h2>{tx('添加第一笔余额')}</h2>
 
                 <div className="row wrap">
                   <button className="btn primary" onClick={() => open({ type: 'position' })}>
                     <Plus size={16} />
-                    添加账户
+                    {tx('添加账户')}
                   </button>
                   <button className="btn" onClick={() => open({ type: 'import' })}>
                     <FileSpreadsheet size={16} />
-                    导入表格
+                    {tx('导入表格')}
                   </button>
                 </div>
               </div>
@@ -356,32 +374,32 @@ export function Overview() {
           </Module>
         )}
         {(!!v.count || state.reports.some((r) => r.scope === v.scope)) && (
-          <Module id="trend" label="净资产趋势" pair="overview">
+          <Module id="trend" label={tx('净资产趋势')} pair="overview">
             <Net />
           </Module>
         )}
         {!!v.count && (
-          <Module id="allocation" label="资产结构" pair="overview">
+          <Module id="allocation" label={tx('资产结构')} pair="overview">
             <Allocation view={v} />
           </Module>
         )}
         {!!v.count && (
-          <Module id="cash" label="资金可用性">
+          <Module id="cash" label={tx('资金可用性')}>
             <CashSummary />
           </Module>
         )}
         {!!v.count && (
-          <Module id="changes" label="账户变化">
+          <Module id="changes" label={tx('账户变化')}>
             <Contributions />
           </Module>
         )}
-        <Module id="market" label="行情速览">
+        <Module id="market" label={tx('行情速览')}>
           <MarketPreview />
         </Module>
         {dates.length > 0 && (
-          <Module id="fresh" label="余额核对">
+          <Module id="fresh" label={tx('余额核对')}>
             <div className="fresh">
-              <span>余额核对</span>
+              <span>{tx('余额核对')}</span>
               <time>
                 {dates[0]}
                 {dates[0] !== dates.at(-1) ? ' — ' + dates.at(-1) : ''}

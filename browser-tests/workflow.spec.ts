@@ -2,7 +2,6 @@ import { btn, click, openPage, lastMonth } from './navigation'
 import { test, expect, Page } from '@playwright/test'
 import { mkdirSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 
 const modal = (p: Page) => p.getByRole('dialog')
@@ -287,6 +286,7 @@ test('new vault, import, edits, quote overrides, monthly reconciliation, backup 
   await openPage(page, '重大资产变动')
   await expect(page.locator('.activityTable')).toContainText('合成收入')
   await openPage(page, '历史分析')
+  await click(page, '历史报表')
   await page.getByRole('row').filter({ hasText: '65,300' }).click()
   await expect(modal(page)).toContainText('65,300.00')
   await modal(page)
@@ -300,7 +300,7 @@ test('new vault, import, edits, quote overrides, monthly reconciliation, backup 
   await openPage(page, '数据管理')
   await expect(page.locator('.sideBottom')).toBeVisible()
   await expect(page.locator('.topline .themePicker')).toHaveCount(0)
-  await page.locator('.settingsList select').selectOption('dark')
+  await page.getByLabel('配色', { exact: true }).selectOption('dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByText('原科目模板')).toHaveCount(0)
   await expect(page.getByText('精简模板')).toHaveCount(0)
@@ -337,7 +337,7 @@ sys.stdout.buffer.write(stream.getvalue())`,
   await expect(diff).toContainText('51,234.56')
   await click(page, '确认更新 1 个余额')
   await click(page, '完成')
-  const dir = resolve('tmp', 'storage-' + randomUUID())
+  const dir = test.info().outputPath('storage')
   const copies = resolve(dir, '自设 备份'),
     ledger = resolve(dir, '自设 主数据')
   const panel = page.locator('.storagePanel')

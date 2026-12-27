@@ -1,5 +1,7 @@
 """Goal milestones, contributions and recoveries do not change account balances."""
 
+from calendar import monthrange
+from datetime import date
 from decimal import Decimal as D
 
 from . import specials
@@ -126,18 +128,27 @@ def record_return(book, data):
     return {"id": key}
 
 
-def store(p, entries=()):
-    cost = D(p.get("cost", "0"))
+def store(p, entries, on):
+    end = date.fromisoformat(on)
+    prior = end.replace(year=end.year - 1, day=min(end.day, monthrange(end.year - 1, end.month)[1]))
+    start = prior.isoformat()
+    recent = ZERO
+    initial = cost = D(p.get("cost", "0"))
     collected = opening_recovery(p)
     for row in entries:
         if row["field"] == "cost":
             cost += D(row["amount"])
         elif row["field"] == "recovered":
             collected += D(row["amount"])
+            if start < row["on"] <= on:
+                recent += D(row["amount"])
     gain = D(p["value"]) + collected - cost
     return {
         **p,
         "entries": sorted(entries, key=lambda r: (r["on"], r["updated"]), reverse=True),
+        "initial": dec(initial),
+        "additional": dec(cost - initial),
+        "recent": dec(recent),
         "cost": dec(cost),
         "remaining": dec(max(ZERO, cost - collected)),
         "collected": dec(collected),

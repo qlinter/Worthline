@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { english } from './ui/english'
 import { guideBasics, guideTitles } from './ui/pages'
 export default defineConfig({
   plugins: [
@@ -9,7 +10,10 @@ export default defineConfig({
       transform(markdown, id) {
         if (!id.endsWith('.md?guide')) return
         // Share the first paragraph of each topic with the UI, not the full manual.
-        const pages = new Set<string>([guideBasics, ...Object.values(guideTitles)])
+        const en = id.endsWith('UserGuide.md?guide')
+        const pages = new Set<string>(
+          [guideBasics, ...Object.values(guideTitles)].map((title) => (en ? english[title] : title)),
+        )
         const summaries = new Map<string, { name: string; description: string }[]>()
         for (const section of markdown.replaceAll('\r\n', '\n').split(/^## /m).slice(1)) {
           const [heading, ...topics] = section.split(/^### /m)
@@ -40,7 +44,11 @@ export default defineConfig({
     target: 'es2022',
     rollupOptions: {
       output: {
-        manualChunks: { chartCore: ['echarts/core', 'zrender'], react: ['react', 'react-dom/client'] },
+        manualChunks: {
+          vocabulary: ['./ui/english.ts'],
+          chartCore: ['echarts/core', 'zrender'],
+          react: ['react', 'react-dom/client'],
+        },
       },
     },
   },

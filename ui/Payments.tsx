@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import { cash, qty, hasSubcent } from './amounts'
 import { Pencil, Ban, ArrowUpRight } from 'lucide-react'
 import { FlatAction } from './FlatAction'
@@ -66,10 +67,10 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
   const warning = stale ? (
     <Note warn>
       {!latest
-        ? '这笔计划已不在当前账本范围，请关闭后重新选择。'
+        ? tx('这笔计划已不在当前账本范围，请关闭后重新选择。')
         : cancel
-          ? '这笔计划已有新修改，请关闭后重新核对再取消。'
-          : '这笔计划已有新修改。载入最新计划会替换当前填写的内容。'}
+          ? tx('这笔计划已有新修改，请关闭后重新核对再取消。')
+          : tx('这笔计划已有新修改。载入最新计划会替换当前填写的内容。')}
       {latest && !cancel && (
         <button
           type="button"
@@ -80,12 +81,12 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
             task.fail('')
           }}
         >
-          载入最新计划
+          {tx('载入最新计划')}
         </button>
       )}
     </Note>
   ) : unavailable ? (
-    <Note warn>所属账本已变化，请重新选择。</Note>
+    <Note warn>{tx('所属账本已变化，请重新选择。')}</Note>
   ) : null
   const cancelling = cancel && original
   const submit = task.submit(async () => {
@@ -94,13 +95,13 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
       await mutate(
         'plan',
         { id: original.id, action: 'cancel', confirm: true },
-        '计划已取消，可在其他收支计划中恢复',
+        tx('计划已取消，可在其他收支计划中恢复'),
       )
     } else {
       await mutate(
         'plan',
         original ? { ...form, id: original.id, action: 'edit' } : form,
-        original ? '收支计划已更新' : '已添加收支计划',
+        original ? tx('收支计划已更新') : tx('已添加收支计划'),
       )
     }
     open(null)
@@ -109,8 +110,8 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
     <>
       {warning || task.alert}
       <Actions
-        label={cancelling ? '确认取消计划' : original ? '保存计划' : '添加计划'}
-        cancelLabel={cancelling ? '保留计划' : undefined}
+        label={cancelling ? tx('确认取消计划') : original ? tx('保存计划') : tx('添加计划')}
+        cancelLabel={cancelling ? tx('保留计划') : undefined}
         cancel={dismiss}
         disabled={task.pending || stale || unavailable}
       />
@@ -118,7 +119,7 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
   )
   if (cancelling)
     return (
-      <Dialog title="取消收支计划">
+      <Dialog title={tx('取消收支计划')}>
         <form className="stack compact" onSubmit={submit}>
           <div className="pair planSummary">
             <div className="grow">
@@ -129,20 +130,20 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
             </div>
             <strong>{cash((original.income ? '' : '-') + original.amount, true)}</strong>
           </div>
-          <Note>取消后将移出余额预测，实际余额不会变化。可在「其他收支计划」中恢复。</Note>
+          <Note>{tx('取消后将移出余额预测，实际余额不会变化。可在「其他收支计划」中恢复。')}</Note>
           {actions}
         </form>
       </Dialog>
     )
   return (
     <Dialog
-      title={original ? '编辑收支计划' : '新增收支计划'}
+      title={original ? tx('编辑收支计划') : tx('新增收支计划')}
       close={dismiss}
-      desc={original ? '仅调整余额预测，不会修改账户余额。' : '已入账的应收应付无需重复添加。'}
+      desc={original ? tx('仅调整余额预测，不会修改账户余额。') : tx('已入账的应收应付无需重复添加。')}
     >
       <form onSubmit={submit}>
         <div className="formGrid">
-          <Field label="名称" wide>
+          <Field label={tx('名称')} wide>
             <input
               required
               autoFocus
@@ -152,16 +153,16 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
             />
           </Field>
           {combined && (
-            <Field label="所属账本" wide>
+            <Field label={tx('所属账本')} wide>
               <Select
-                name="所属账本"
+                name={tx('所属账本')}
                 value={form.book}
                 values={owners}
                 onChange={(book) => set({ ...form, book })}
               />
             </Field>
           )}
-          <Field label="预计日期">
+          <Field label={tx('预计日期')}>
             <input
               required
               type="date"
@@ -169,11 +170,11 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
               onChange={(e) => set({ ...form, due: e.target.value })}
             />
           </Field>
-          <Field label="金额 CNY">
+          <Field label={tx('金额 CNY')}>
             <input
               required
               inputMode="decimal"
-              placeholder="正数，最多两位小数"
+              placeholder={tx('正数，最多两位小数')}
               value={form.amount}
               onChange={(e) => set({ ...form, amount: e.target.value })}
             />
@@ -184,14 +185,18 @@ export function PaymentEdit({ plan, cancel = false }: { plan?: Plan; cancel?: bo
               checked={form.income}
               onChange={(e) => set({ ...form, income: e.target.checked })}
             />
-            预计收入（不勾选为支出）
+            {tx('预计收入（不勾选为支出）')}
           </label>
         </div>
         {original && hasSubcent(original.amount) && (
-          <Note warn>原计划金额超过两位小数，预测沿用逐笔四舍五入。请核实并改为精确到分的金额。</Note>
+          <Note warn>{tx('原计划金额超过两位小数，预测沿用逐笔四舍五入。请核实并改为精确到分的金额。')}</Note>
         )}
         {(original?.done || original?.cancelled) && (
-          <Note>保存后仍为{original.cancelled ? '已取消' : '已完成'}，不会重新计入预测。</Note>
+          <Note>
+            {tx('保存后仍为')}
+            {original.cancelled ? tx('已取消') : tx('已完成')}
+            {tx('，不会重新计入预测。')}
+          </Note>
         )}
         {actions}
       </form>
@@ -203,7 +208,7 @@ export function Plans() {
   const { state, mutate, open } = useBook()
   const task = useTask()
   const [period, choose] = useState(String(state.liquidity[0].days))
-  const periods = Object.fromEntries(state.liquidity.map(({ days }) => [days, days + ' 天']))
+  const periods = Object.fromEntries(state.liquidity.map(({ days }) => [days, tx('{0} 天', days)]))
   const x = state.liquidity.find((flow) => String(flow.days) === period) ?? state.liquidity[0]
   const plans = new Map(state.plans.map((p) => [p.id, p]))
   const included = new Set(x.schedule.map((row) => row.planId))
@@ -223,8 +228,8 @@ export function Plans() {
       <div className="planActions">
         <FlatAction
           icon={Pencil}
-          label={'编辑计划 ' + plan.name}
-          title="编辑计划"
+          label={tx('编辑计划 {0}', plan.name)}
+          title={tx('编辑计划')}
           disabled={task.pending}
           onClick={() => open({ type: 'payment', plan })}
         />
@@ -234,18 +239,18 @@ export function Plans() {
           onClick={() =>
             task.run(() =>
               cancelled
-                ? mutate('plan', { id, action: 'restore' }, '已恢复计划')
-                : mutate('plan', { id, done: !done }, done ? '已重新安排' : '已标为完成'),
+                ? mutate('plan', { id, action: 'restore' }, tx('已恢复计划'))
+                : mutate('plan', { id, done: !done }, done ? tx('已重新安排') : tx('已标为完成')),
             )
           }
         >
-          {cancelled ? '恢复计划' : done ? '重新安排' : '标为完成'}
+          {cancelled ? tx('恢复计划') : done ? tx('重新安排') : tx('标为完成')}
         </button>
         {!done && !cancelled && (
           <FlatAction
             icon={Ban}
-            label={'取消计划 ' + plan.name}
-            title="取消计划"
+            label={tx('取消计划 {0}', plan.name)}
+            title={tx('取消计划')}
             disabled={task.pending}
             onClick={() => open({ type: 'payment', plan, cancel: true })}
           />
@@ -255,42 +260,48 @@ export function Plans() {
   }
   return (
     <PageLayout page="payments">
-      <Module id="forecast" label="余额预测">
-        <Panel title="余额预测" action={<Tabs value={period} items={periods} onChange={choose} />}>
+      <Module id="forecast" label={tx('余额预测')}>
+        <Panel title={tx('余额预测')} action={<Tabs value={period} items={periods} onChange={choose} />}>
           <div className="cashStrip">
             <div>
-              <small>当前自由现金</small>
+              <small>{tx('当前自由现金')}</small>
               <strong>{cash(x.initial)}</strong>
             </div>
             <div>
-              <small>区间最低余额</small>
+              <small>{tx('区间最低余额')}</small>
               <strong className={+x.low < 0 ? 'negative' : ''}>{cash(x.low)}</strong>
             </div>
             <div>
-              <small>预计期末余额</small>
+              <small>{tx('预计期末余额')}</small>
               <strong>{cash(x.end)}</strong>
             </div>
             <div>
-              <small>最大缺口</small>
+              <small>{tx('最大缺口')}</small>
               <strong className={+x.gap > 0 ? 'negative' : ''}>{cash(x.gap)}</strong>
             </div>
           </div>
-          {x.first && <Note warn>{x.first} 首次出现缺口</Note>}
+          {x.first && (
+            <Note warn>
+              {x.first} {tx('首次出现缺口')}
+            </Note>
+          )}
           {state.current.missing.length > 0 && (
-            <Note warn>缺少 {state.current.missing.join('、')} 报价，预测仅供参考。</Note>
+            <Note warn>
+              {tx('缺少')} {state.current.missing.join(tx('、'))} {tx('报价，预测仅供参考。')}
+            </Note>
           )}
         </Panel>
       </Module>
-      <Module id="schedule" label="到期收支">
-        <Panel title="到期收支" className="arrival">
+      <Module id="schedule" label={tx('到期收支')}>
+        <Panel title={tx('到期收支')} className="arrival">
           {x.schedule.length ? (
             <div className="paymentList">
               <div className="paymentRow paymentHead" aria-hidden="true">
-                <span>到期日</span>
-                <span>项目</span>
-                <span>收支金额</span>
-                <span>当日预计余额</span>
-                <span>操作</span>
+                <span>{tx('到期日')}</span>
+                <span>{tx('项目')}</span>
+                <span>{tx('收支金额')}</span>
+                <span>{tx('当日预计余额')}</span>
+                <span>{tx('操作')}</span>
               </div>
               {x.schedule.map((r, i) => {
                 const day = postingDay(r.due)
@@ -302,30 +313,32 @@ export function Plans() {
                   <div className="paymentRow" key={r.planId || r.position}>
                     <time dateTime={r.due}>
                       {r.due}
-                      {r.due < state.today && <Tag kind="warn">逾期</Tag>}
+                      {r.due < state.today && <Tag kind="warn">{tx('逾期')}</Tag>}
                     </time>
                     <div>
                       <b>{r.name}</b>
                       <small>
                         {state.current.scope === 'family' && state.bookNames[r.book] + ' · '}
-                        {r.planId ? '收支计划' : '账户到期'}
+                        {r.planId ? tx('收支计划') : tx('账户到期')}
                       </small>
                     </div>
                     <div>
                       <strong className={tone(r.cny)}>{cash(r.cny, true)}</strong>
                       {r.unit !== 'CNY' && (
                         <small>
-                          {balance(r.value, r.unit)} {r.unit}
+                          {balance(state, r.value, r.unit)} {r.unit}
                         </small>
                       )}
                       {r.planId && hasSubcent(r.value) && (
-                        <small>原填 {qty(r.value)} 元，预测四舍五入到分</small>
+                        <small>
+                          {tx('原填')} {qty(r.value)} {tx('元，预测四舍五入到分')}
+                        </small>
                       )}
                     </div>
                     <div className="paymentBalance">
                       {closing !== undefined && (
                         <>
-                          <small>当日预计余额</small>
+                          <small>{tx('当日预计余额')}</small>
                           <b className={+closing < 0 ? 'negative' : ''}>{cash(closing)}</b>
                         </>
                       )}
@@ -336,7 +349,7 @@ export function Plans() {
                         : r.position && (
                             <FlatAction
                               icon={ArrowUpRight}
-                              label="查看账户"
+                              label={tx('查看账户')}
                               onClick={() => open({ type: 'detail', id: r.position! })}
                             />
                           )}
@@ -346,11 +359,13 @@ export function Plans() {
               })}
             </div>
           ) : (
-            <Empty title="期间没有已知到期款项" />
+            <Empty title={tx('期间没有已知到期款项')} />
           )}
           {!!x.pending.length && (
             <details className="otherPlans pendingCash" open>
-              <summary>未计入 {x.pending.length} 项待核款项</summary>
+              <summary>
+                {tx('未计入')} {x.pending.length} {tx('项待核款项')}
+              </summary>
               {x.pending.map((r) => {
                 const account = r.position && positions.get(r.position)
                 if (account)
@@ -364,7 +379,7 @@ export function Plans() {
                       <div className="grow">
                         <b>{plan.name}</b>
                         <small>
-                          {state.bookNames[r.book]} · {r.due} · {r.reasons.join(' · ')}
+                          {state.bookNames[r.book]} · {r.due} · {r.reasons.map((s) => tx(s)).join(' · ')}
                         </small>
                       </div>
                       <strong>{cash(plan.amount, true)}</strong>
@@ -377,7 +392,9 @@ export function Plans() {
           )}
           {!!other.length && (
             <details className="otherPlans">
-              <summary>其他收支计划 · {other.length}</summary>
+              <summary>
+                {tx('其他收支计划 ·')} {other.length}
+              </summary>
               {other.map((p) => (
                 <div key={p.id} className="pair">
                   <div className="grow">
@@ -385,18 +402,22 @@ export function Plans() {
                     <small>
                       {p.due} ·{' '}
                       {p.cancelled
-                        ? '已取消'
+                        ? tx('已取消')
                         : p.done
-                          ? '已完成'
+                          ? tx('已完成')
                           : p.due < state.today
-                            ? '逾期待核'
-                            : '预测期外'}
+                            ? tx('逾期待核')
+                            : tx('预测期外')}
                       {state.current.scope === 'family' && ' · ' + state.bookNames[p.book || 'main']}
                     </small>
                   </div>
                   <div>
                     <strong>{cash((p.income ? '' : '-') + p.amount, true)}</strong>
-                    {hasSubcent(p.amount) && <small>原填 {qty(p.amount)} 元</small>}
+                    {hasSubcent(p.amount) && (
+                      <small>
+                        {tx('原填')} {qty(p.amount)} {tx('元')}
+                      </small>
+                    )}
                   </div>
                   {planAction(p)}
                 </div>

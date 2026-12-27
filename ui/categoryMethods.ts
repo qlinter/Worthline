@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 // An entry method maps to an existing category base. It is never a third saved choice.
 type Method = {
   question: string
@@ -66,5 +67,6 @@ export const methodGroups = {
 
 // Cash and current accounts share the first method. All three debt bases share the last one.
 export function entryMethod(base: string, defaultRule: string) {
-  return methods[defaultRule === '其他资产' ? base : defaultRule]
+  const method = methods[defaultRule === '其他资产' ? base : defaultRule]
+  return method && { question: tx(method.question), amount: tx(method.amount), detail: tx(method.detail) }
 }

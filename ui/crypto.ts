@@ -1,3 +1,4 @@
+import { tx } from './i18n'
 import { dollars, qty } from './amounts'
 
 export const presetId = 'crypto-investment'
@@ -58,6 +59,22 @@ export type Holding = {
   source: string
 }
 
+type Performance = {
+  xirr: Amount
+  issue: '' | 'balance' | 'quotes' | 'basis' | 'estimated' | 'dates' | 'root'
+  stable: Amount
+  fees: Record<string, string>
+  progress: { deposits: Amount; withdrawals: Amount; realized: Amount; unrealized: Amount }[]
+  contributions: {
+    unit: string
+    average: Amount
+    price: Amount
+    spread: Amount
+    realized: Amount
+    unrealized: Amount
+    contribution: Amount
+  }[]
+}
 type Snapshot = { opening: Amount; net: Amount; invested: Amount; value: Amount; gain: Amount }
 export type Portfolio = Snapshot & {
   deposits: Amount
@@ -70,6 +87,7 @@ export type Portfolio = Snapshot & {
   mismatches: number
   missing: string[]
   stale: string[]
+  performance: Performance
   history: (Snapshot & { on: string })[]
 }
 
@@ -96,7 +114,7 @@ export type Journal = {
 
 export function tradeLabel(row: Pick<Trade, 'kind' | 'sell' | 'sold' | 'buy' | 'bought'>) {
   const quantity = qty(row.bought) + ' ' + row.buy
-  if (row.kind === 'opening') return '期初 ' + quantity
-  if (row.kind !== 'trade') return tradeKinds[row.kind] + ' ' + quantity
+  if (row.kind === 'opening') return tx('期初 {0}', quantity)
+  if (row.kind !== 'trade') return tx(tradeKinds[row.kind]) + ' ' + quantity
   return qty(row.sold) + ' ' + row.sell + ' → ' + quantity
 }

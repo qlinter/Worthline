@@ -1,3 +1,4 @@
+import { countLabel, isEnglish, tx } from './i18n'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -15,7 +16,12 @@ import {
 import { pageIcons } from './Navigation'
 import { guideBasics as basics, guideTitles as titles, type Page } from './pages'
 import { Dialog, useBook } from './shared'
-import summaries from '../docs/使用说明.md?guide'
+import chinese from '../docs/使用说明.md?guide'
+import english from '../docs/UserGuide.md?guide'
+
+function articles(title: string) {
+  return isEnglish() ? english[tx(title)] : chinese[title]
+}
 
 const concepts = [
   { name: '账本', role: '归属与合并', icon: BookOpen, action: '管理账本', modal: 'books' },
@@ -23,20 +29,21 @@ const concepts = [
   { name: '分类', role: '分组与规则', icon: Tags, action: '管理分类', modal: 'categories' },
   { name: '专项', role: '分组与跟踪', icon: FolderHeart, action: '查看专项', page: 'special' },
 ] as const
-const topics = (Object.keys(titles) as (keyof typeof titles)[]).map((key) => ({
-  key,
-  title: titles[key],
-  items: summaries[titles[key]],
-  Icon: pageIcons[key],
-}))
+const allTopics = () =>
+  (Object.keys(titles) as (keyof typeof titles)[]).map((key) => ({
+    key,
+    title: tx(titles[key]),
+    items: articles(titles[key]),
+    Icon: pageIcons[key],
+  }))
 
 export function Help({ page }: { page: Page }) {
   const [visible, show] = useState(false)
   return (
     <>
-      <button type="button" title="使用说明" aria-label="使用说明" onClick={() => show(true)}>
+      <button type="button" title={tx('使用说明')} aria-label={tx('使用说明')} onClick={() => show(true)}>
         <CircleHelp aria-hidden />
-        <span>使用说明</span>
+        <span>{tx('使用说明')}</span>
       </button>
       {visible && createPortal(<Guide page={page} close={() => show(false)} />, document.body)}
     </>
@@ -82,8 +89,9 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
     .split(/\s+/)
     .filter(Boolean)
   const searching = !!words.length
+  const topics = allTopics()
   const results = searching
-    ? [{ key: 'basics', title: basics, items: summaries[basics], Icon: BookOpen }, ...topics]
+    ? [{ key: 'basics', title: tx(basics), items: articles(basics), Icon: BookOpen }, ...topics]
         .map((topic) => ({
           ...topic,
           items: topic.items.filter(({ name, description }) => {
@@ -98,22 +106,22 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
     search(value)
   }
   return (
-    <Dialog title="使用说明" close={close}>
+    <Dialog title={tx('使用说明')} close={close}>
       <div className="guide">
         <div className="guideSearch">
           <Search size={17} aria-hidden />
           <input
             ref={field}
             type="search"
-            placeholder="搜索功能或问题，如「备份」"
-            aria-label="搜索使用说明"
+            placeholder={tx('搜索功能或问题，如「备份」')}
+            aria-label={tx('搜索使用说明')}
             value={query}
             onChange={(e) => change(e.target.value)}
           />
           {!!query && (
             <button
               className="icon"
-              aria-label="清空搜索"
+              aria-label={tx('清空搜索')}
               onClick={() => {
                 change('')
                 field.current?.focus()
@@ -126,7 +134,7 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
         <div className="guideContent" key={query}>
           {!searching && (
             <>
-              <div className="concepts" role="group" aria-label={basics}>
+              <div className="concepts" role="group" aria-label={tx(basics)}>
                 {concepts.map((item) => (
                   <button
                     key={item.name}
@@ -134,14 +142,14 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
                     onClick={() => select(item === concept ? undefined : item)}
                   >
                     <item.icon size={18} aria-hidden />
-                    <b>{item.name}</b>
-                    <small>{item.role}</small>
+                    <b>{tx(item.name)}</b>
+                    <small>{tx(item.role)}</small>
                   </button>
                 ))}
               </div>
               {concept && (
                 <div className="conceptAnswer">
-                  <p>{summaries[basics].find((item) => item.name === concept.name)?.description}</p>
+                  <p>{articles(basics).find((item) => item.name === tx(concept.name))?.description}</p>
                   <button
                     className="link"
                     onClick={() => {
@@ -150,7 +158,7 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
                       else go(concept.page)
                     }}
                   >
-                    {concept.action}
+                    {tx(concept.action)}
                     <ArrowUpRight />
                   </button>
                 </div>
@@ -161,11 +169,14 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
             {searching ? (
               <span role="status">
                 {results.length
-                  ? '找到 ' + results.reduce((n, r) => n + r.items.length, 0) + ' 条说明'
-                  : '未找到相关说明'}
+                  ? tx(
+                      '找到 {0} 条说明',
+                      results.reduce((n, r) => n + r.items.length, 0),
+                    )
+                  : tx('未找到相关说明')}
               </span>
             ) : (
-              <span>功能目录</span>
+              <span>{tx('功能目录')}</span>
             )}
           </div>
           {results.map(({ key, title, items, Icon }) => (
@@ -182,8 +193,10 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
                 <span>
                   <Highlight text={title} words={words} />
                 </span>
-                {!searching && key === page && <span className="currentTopic">当前页</span>}
-                <small>{items.length} 条</small>
+                {!searching && key === page && <span className="currentTopic">{tx('当前页')}</span>}
+                <small>
+                  {items.length} {countLabel(items.length, '条')}
+                </small>
                 <ChevronDown size={16} aria-hidden className="guideChevron" />
               </summary>
               <dl>
@@ -200,7 +213,9 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
               </dl>
             </details>
           ))}
-          {!results.length && <p className="noGuide">试试更短的词，例如「分类」「余额」或「汇率」。</p>}
+          {!results.length && (
+            <p className="noGuide">{tx('试试更短的词，例如「分类」「余额」或「汇率」。')}</p>
+          )}
         </div>
       </div>
     </Dialog>
@@ -208,17 +223,18 @@ function Guide({ page, close }: { page: Page; close: () => void }) {
 }
 
 export function RuleHint({ name }: { name: string }) {
-  const entry = summaries[titles.rules]?.find((item) => item.name === name)
+  const entry = articles(titles.rules)?.find((item) => item.name === tx(name))
   if (!entry) return null
-  const [short, ...more] = entry.description.split('。')
+  const stop = isEnglish() ? '. ' : '。'
+  const [short, ...more] = entry.description.split(stop)
   return (
     <details className="ruleHint" key={name}>
-      <summary aria-label={'查看' + name + '说明'}>
+      <summary aria-label={tx('查看{0}说明', entry.name)}>
         <Info size={14} />
         {short}
       </summary>
       <p>
-        {name} · {more.join('。')}
+        {entry.name} · {more.join(stop)}
       </p>
     </details>
   )

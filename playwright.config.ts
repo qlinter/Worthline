@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 const win = process.platform === 'win32'
 // Actions installs the Chromium build paired with the locked Playwright version.
 // Keep using the local browser on developers' machines, including offline runs.
@@ -19,10 +20,29 @@ const packaged = testDir ? '"' + testDir + '\\Worthline.exe"' : '.\\release\\Wor
 const port = live ? 18764 : 18763
 const baseURL = 'http://127.0.0.1:' + port
 const python = win ? '.venv\\Scripts\\python.exe' : '.venv/bin/python'
-const path = binary && testDir ? testDir + '\\data' : 'tmp/e2e-' + Date.now()
+
+// The archive verifier owns its directory. For source tests keep all four
+// synthetic profiles together, then discard them once the servers have exited.
+function testWorkspace() {
+  if (binary && testDir) return testDir
+  mkdirSync('tmp', { recursive: true })
+  const root = realpathSync('tmp')
+  const folder = mkdtempSync('tmp/e2e-')
+  const absolute = resolve(folder)
+  process.once('exit', () => {
+    if (existsSync(absolute) && dirname(realpathSync(absolute)) === root)
+      rmSync(absolute, { recursive: true, maxRetries: 3 })
+  })
+  return folder
+}
+const work = testWorkspace()
+const path = join(work, 'data')
+
 function server(port: number, folder: string, legacy = false) {
   const seed = legacy ? python + ' -m tests.legacy_profile "' + folder + '" && ' : ''
   return {
+    // A packaged server can be stopped before PyInstaller cleans its extraction.
+    env: binary ? { TEMP: resolve(work), TMP: resolve(work) } : undefined,
     command:
       seed +
       (binary ? packaged : python + ' -m worthline') +
@@ -44,6 +64,7 @@ export default defineConfig({
   testMatch: live ? '**/live.spec.ts' : '**/*.spec.ts',
   testIgnore: live ? [] : '**/live.spec.ts',
   workers: 1,
+  preserveOutput: 'failures-only',
   timeout: 60000,
   reporter: 'list',
   use: {

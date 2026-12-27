@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { tx, useLanguage } from './i18n'
+import { displayState } from './displayLabels'
+import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { watchLauncher } from './launcher'
 import { desktop } from './desktop'
@@ -15,7 +17,7 @@ import {
 } from 'lucide-react'
 import { api, ApiError, remember, sessionToken, errorText } from './api'
 import type { Status, Auth, State, Scope, Modal, Ctx, Market } from './types'
-import { Brand, Context, marketSymbols, Loading, monthEnd } from './shared'
+import { Brand, Context, marketSymbols, Loading, monthEnd, displayDay } from './shared'
 import { analysisPages, type Page } from './pages'
 import { nav, PageHeader } from './Navigation'
 import { AppDialogs } from './AppDialogs'
@@ -31,6 +33,7 @@ import { SidePanel } from './SidePanel'
 import { useProfileTheme } from './Theme'
 import { MonthlyChecklist } from './MonthlyChecklist'
 import { Markets } from './Markets'
+import { CurrencyManager } from './CurrencyManager'
 import { DataCenter } from './DataCenter'
 import { Welcome } from './Welcome'
 import './style.css'
@@ -39,6 +42,7 @@ const sessionChanges =
   typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('worthline.session-change')
 
 function App() {
+  const [trial, saveTrial] = useState<{ scope: string; rev: number; on: string; data: Ctx['scenario'] }>()
   const [status, setStatus] = useState<Status | null>(null),
     [state, setState] = useState<State | null>(null)
   const [error, setError] = useState(''),
@@ -57,6 +61,11 @@ function App() {
   const [insightSource, locate] = useState('')
   const [specialId, filterSpecial] = useState('')
   const [stopped, setStopped] = useState(false)
+  const lang = useLanguage(status?.exists)
+  useEffect(() => {
+    if (status?.launcher && desktop) desktop.postMessage(lang === 'en' ? 'language:en' : 'language:zh')
+  }, [lang, status?.launcher])
+  const localized = useMemo(() => state && displayState(state), [state, lang])
   useProfileTheme(state?.storage?.backupTag, !!state?.demo)
   useEffect(() => {
     if (!status?.launcher || stopped) return
@@ -81,7 +90,7 @@ function App() {
     timer.current = window.setTimeout(() => setToast(null), err ? 7000 : 3600)
   }, [])
   function leave() {
-    return !document.documentElement.dataset.editing || window.confirm('还有未保存的内容，确定离开吗？')
+    return !document.documentElement.dataset.editing || window.confirm(tx('还有未保存的内容，确定离开吗？'))
   }
   async function exit() {
     if (busy || !leave()) return
@@ -126,8 +135,9 @@ function App() {
   const clearSession = useCallback(() => {
     ++sequence.current
     remember('')
-    open(null)
+    open(null) // Discard all session-only data.
     setState(null)
+    saveTrial(undefined)
     window.clearTimeout(timer.current)
   }, [])
   const locked = useCallback(() => {
@@ -284,8 +294,8 @@ function App() {
     return (
       <main className="fail">
         <Brand />
-        <h2>程序已退出</h2>
-        <p>可以关闭此页。再次双击启动器即可打开。</p>
+        <h2>{tx('程序已退出')}</h2>
+        <p>{tx('可以关闭此页。再次双击启动器即可打开。')}</p>
       </main>
     )
   if (!state) {
@@ -295,7 +305,7 @@ function App() {
           <Brand />
           <p>{error}</p>
           <button className="btn" onClick={() => location.reload()}>
-            重新连接
+            {tx('重新连接')}
           </button>
         </div>
       )
@@ -303,7 +313,7 @@ function App() {
     return <Welcome status={status} onAuth={auth} exit={exit} />
   }
   const mutate: Ctx['mutate'] = async (cmd, payload, success) => {
-    if (saving.current) throw Error('上一项正在保存')
+    if (saving.current) throw Error(tx('上一项正在保存'))
     saving.current = true
     setBusy(true)
     try {
@@ -312,7 +322,7 @@ function App() {
         ...payload,
       })
       await reload()
-      if (success || r.warning) msg(r.warning || success!, !!r.warning)
+      if (success || r.warning) msg(r.warning ? tx(r.warning) : success!, !!r.warning)
       if (cmd === 'special' && (!payload.id || payload.remove)) filterSpecial('')
       return r
     } catch (e) {
@@ -348,9 +358,9 @@ function App() {
       msg(
         market.busy.length
           ? on && on !== state.today
-            ? '已请求历史行情'
-            : '正在更新行情'
-          : '刚刚已请求过，请稍后再试',
+            ? tx('已请求历史行情')
+            : tx('正在更新行情')
+          : tx('刚刚已请求过，请稍后再试'),
       )
     } catch (e) {
       msg(errorText(e), true)
@@ -364,8 +374,14 @@ function App() {
   }
   const refreshing = state.market.busy.length > 0
   const ctx: Ctx = {
+    scenario:
+      trial?.scope === state.current.scope && trial.rev === state.rev && trial.on === state.today
+        ? trial.data
+        : undefined,
+    setScenario: (data) =>
+      saveTrial(data ? { scope: state.current.scope, rev: state.rev, on: state.today, data } : undefined),
     scope,
-    state,
+    state: localized!,
     busy,
     refreshing,
     go,
@@ -379,7 +395,7 @@ function App() {
   }
   const view = state.current
   const section = nav.find((entry) => entry.page === page || entry.tabs?.includes(page))!
-  const { scopes, specialLinks } = state
+  const { scopes, specialLinks } = localized!
   const selectedSpecial = specialLinks.some((s) => s.id === specialId) ? specialId : ''
   function navigate(target: Page) {
     if (page === target) {
@@ -390,9 +406,10 @@ function App() {
     }
     go(target)
   }
-  const latest = Object.values(view.prices).filter(
-    (q) => !q.stale && q.kind !== 'import' && q.kind !== 'manual',
-  ).length
+  const subscribed = marketSymbols(state).filter((k) => state.currencies[k].auto)
+  const latest = subscribed
+    .map((k) => view.prices[k])
+    .filter((q) => q && !q.stale && !['import', 'manual', 'portfolio'].includes(q.kind)).length
   const preview = state.demo && Object.values(view.prices).some((q) => q.kind === 'demo')
   return (
     <Context.Provider value={ctx}>
@@ -413,7 +430,7 @@ function App() {
               <button
                 ref={menuButton}
                 aria-controls="navigation"
-                aria-label="展开导航"
+                aria-label={tx('展开导航')}
                 aria-expanded={navOpen}
                 className="icon mobile"
                 onClick={() => setNav(true)}
@@ -422,8 +439,8 @@ function App() {
               </button>
               <button
                 className="icon desktop railToggle"
-                title={collapsed ? '展开侧栏' : '收起侧栏'}
-                aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+                title={collapsed ? tx('展开侧栏') : tx('收起侧栏')}
+                aria-label={collapsed ? tx('展开侧栏') : tx('收起侧栏')}
                 aria-controls="navigation"
                 aria-expanded={!collapsed}
                 onClick={() => setCollapsed(!collapsed)}
@@ -431,13 +448,13 @@ function App() {
                 {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
               </button>
               <span className={collapsed ? 'bookTitle' : 'mobile bookTitle'}>{scopes[scope]}</span>
-              <span className="stampDate desktop" title="北京时间">
+              <span className="stampDate desktop" title={tx('北京时间')}>
                 <CalendarDays size={15} />
-                <time dateTime={state.today}>{state.today}</time>
+                <time dateTime={state.today}>{displayDay(state.today)}</time>
               </span>
               {state.demo && (
-                <span className="demoTag" title="退出即清空">
-                  演示
+                <span className="demoTag" title={tx('退出即清空')}>
+                  {tx('演示')}
                 </span>
               )}
             </div>
@@ -445,24 +462,24 @@ function App() {
               <button className="marketChip" onClick={() => navigate('markets')}>
                 <i className={'dot ' + (state.market.offline || (!latest && !refreshing) ? 'amber' : '')} />
                 {state.market.offline
-                  ? '离线模式'
+                  ? tx('离线模式')
                   : refreshing
-                    ? '更新中'
+                    ? tx('更新中')
                     : preview
-                      ? '模拟行情'
+                      ? tx('模拟行情')
                       : state.settings.auto
-                        ? '自动行情'
-                        : '手动更新'}
+                        ? tx('自动行情')
+                        : tx('手动更新')}
                 <span className="desktop coverage">
-                  {latest}/{marketSymbols.length}
+                  {latest}/{subscribed.length}
                 </span>
               </button>
               {page !== 'markets' && !state.market.offline && (
                 <button
                   className="icon"
                   disabled={refreshing}
-                  title="刷新行情"
-                  aria-label="刷新行情"
+                  title={tx('刷新行情')}
+                  aria-label={tx('刷新行情')}
                   onClick={() => refresh()}
                 >
                   <RefreshCw className={refreshing ? 'spin' : ''} />
@@ -471,8 +488,8 @@ function App() {
               <span className="toolRule" aria-hidden />
               <button
                 className="icon"
-                aria-label="隐藏财务信息"
-                title="隐私模式"
+                aria-label={tx('隐藏财务信息')}
+                title={tx('隐私模式')}
                 onClick={() => setHide(true)}
               >
                 <Eye />
@@ -487,7 +504,7 @@ function App() {
               selectedSpecial={selectedSpecial}
               filterSpecial={filterSpecial}
             />
-            {state.warning && <p className="error">{state.warning}</p>}
+            {state.warning && <p className="error">{tx(state.warning)}</p>}
             {page === 'overview' && <Overview />}
             {page === 'payments' && <Plans />}
             {page === 'insights' && <Insights key={scope} source={insightSource} />}
@@ -499,6 +516,7 @@ function App() {
             {page === 'history' && <History key={scope} />}
             {page === 'special' && <Special selected={selectedSpecial} />}
             {page === 'markets' && <Markets />}
+            {page === 'currencies' && <CurrencyManager />}
             {page === 'data' && <DataCenter />}
           </div>
         </main>
@@ -518,13 +536,13 @@ function App() {
           }}
         >
           <EyeOff size={36} />
-          <h2>财务信息已隐藏</h2>
+          <h2>{tx('财务信息已隐藏')}</h2>
           <div className="row">
             <button className="btn primary" onClick={() => setHide(false)}>
-              恢复显示
+              {tx('恢复显示')}
             </button>
             <button className="btn" onClick={lock}>
-              锁定账本
+              {tx('锁定账本')}
             </button>
           </div>
         </div>

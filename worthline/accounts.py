@@ -119,7 +119,11 @@ def opening_recovery(data):
     return sum((num(data.get(k) or 0, label="累计回收") for k in ("capitalBack", "dividends")), ZERO)
 
 
-def pos_data(data, *, purposes=None, custodies=None, owners=("main", "edu")):
+def is_coin(pos):
+    return pos["unit"] in COINS or pos.get("unitKind") == "coin"
+
+
+def pos_data(data, *, purposes=None, custodies=None, owners=("main", "edu"), units=None):
     cat = "crypto" if data["category"] == "数字资产" else data["category"]
     unit = data["unit"]
     book = data.get("book", "main")
@@ -132,10 +136,14 @@ def pos_data(data, *, purposes=None, custodies=None, owners=("main", "edu")):
     else:
         check(use_key == use, "资金限制无效")
     check(
-        cat in CATEGORIES and unit in UNITS and book in owners and use in RULES["use"],
+        cat in CATEGORIES
+        and unit in (units if units is not None else UNITS)
+        and book in owners
+        and use in RULES["use"],
         "分类、单位或账本无效",
     )
-    check(unit not in COINS or cat == "crypto", "代币数量请选择 crypto 分类")
+    kind = units[unit]["kind"] if units is not None else ("coin" if unit in COINS else "fx")
+    check(kind != "coin" or cat == "crypto", "代币数量请选择 crypto 分类")
     share = num(data.get("share") or "0", label="教育基金比例")
     if share or use == SCOPES["edu"]:
         check("edu" in owners, "未启用教育基金划拨，请先在「管理账本」核对划拨设置")
@@ -169,6 +177,7 @@ def pos_data(data, *, purposes=None, custodies=None, owners=("main", "edu")):
         name=string(data.get("name")),
         category=cat,
         unit=unit,
+        unitKind=kind,
         book=book,
         region=region,
         institution=string(data.get("institution", ""), "机构", 80, True),
@@ -221,7 +230,7 @@ class AccountIndex:
         wallet = wallet_key(pos)
         if wallet is None:
             return
-        if pos["unit"] in COINS:
+        if is_coin(pos):
             self.coins.setdefault(wallet, set()).add((pos["unit"], pos.get("network", "").casefold()))
         else:
             self.totals.add(wallet)
@@ -231,7 +240,7 @@ class AccountIndex:
         if wallet is not None:
             coins = self.coins.get(wallet)
             check(
-                wallet not in self.totals and (not coins or fields["unit"] in COINS),
+                wallet not in self.totals and (not coins or is_coin(fields)),
                 "该 crypto 账户已登记总值或明细。同一账户只能选一种方式",
             )
             if coins and fields.get("wallet"):
