@@ -27,7 +27,7 @@ type Props = {
 }
 
 export function SidePanel({ page, active, navigate, close, launcher }: Props) {
-  const { state, scope, setScope, open, busy, lockUser } = useBook()
+  const { state, scope, setScope, open } = useBook()
   const { scopes } = state
   const [expanded, setExpanded] = useState(active === 'data')
   const settingsActive = active === 'data' && !expanded
@@ -117,17 +117,10 @@ export function SidePanel({ page, active, navigate, close, launcher }: Props) {
       </nav>
       <div className="sideBottom">
         {state.storage ? (
-          <button
-            className="profileSwitch"
-            aria-label={tx('切换用户')}
-            title={tx('{0} · 切换用户', state.storage.username)}
-            onClick={lockUser}
-            disabled={busy}
-          >
-            <UserRound size={16} />
+          <div className="profileName" title={state.storage.username}>
+            <UserRound size={16} aria-hidden />
             <span>{state.storage.username}</span>
-            <ChevronsUpDown size={13} />
-          </button>
+          </div>
         ) : (
           <span className="demoProfile">{tx('演示账本')}</span>
         )}
@@ -142,8 +135,11 @@ export function SidePanel({ page, active, navigate, close, launcher }: Props) {
         </button>
       </div>
       <small className="sideVersion">
-        <ShieldCheck size={12} />
-        {state.demo ? tx('退出即清空') : tx('本地加密')}
+        <span>
+          <ShieldCheck size={12} aria-hidden />
+          {state.demo ? tx('退出即清空') : tx('本地加密')}
+        </span>
+        <span>v{state.version}</span>
       </small>
     </>
   )

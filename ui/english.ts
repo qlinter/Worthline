@@ -1863,7 +1863,6 @@ export const english: Readonly<Record<string, string>> = {
   主导航: 'Main navigation',
   设置: 'Settings',
   切换用户: 'Switch user',
-  '{0} · 切换用户': '{0} · Switch user',
   演示账本: 'Demo book',
   退出: 'Exit',
   锁定: 'Lock',

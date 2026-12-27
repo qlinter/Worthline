@@ -24,7 +24,9 @@ def test_portable_release_uses_current_user_sections():
     notes = documents["RELEASE.md"].decode()
     assert notes.startswith(f"# Worthline v{VERSION} · Windows x64")
     assert "发布日期 2026-01-03 · 源码提交 012345abcdef（含本地修改） · 构建号 aaaaaaaa" in notes
+    assert CLI.archive != GUI.archive
     for edition in (CLI, GUI):
+        assert edition.archive.isascii() and edition.archive.endswith(f"-v{VERSION}-Windows-x64.zip")
         assert f"{edition.name}.exe" in notes
     assert "启动与升级" in notes and "备份与恢复" in notes
     assert "本地开发" not in notes and "docs/" not in notes

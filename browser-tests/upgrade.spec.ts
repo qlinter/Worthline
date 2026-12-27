@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { btn, click, openPage, request } from './navigation'
+import { btn, click, openPage, reportEvidence, request } from './navigation'
 import type { Journal } from '../ui/crypto'
 
 test.use({ baseURL: 'http://127.0.0.1:18765' })
@@ -51,7 +51,7 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
   const download = page.waitForEvent('download')
   await original.getByRole('button', { name: '另存' }).click()
   const backup = await download
-  await click(page, '切换用户')
+  await click(page, '切换登录用户')
   await click(page, '从备份恢复')
   const dialog = page.getByRole('dialog')
   await dialog.locator('input[type=file]').setInputFiles(await backup.path())
@@ -72,6 +72,13 @@ test('bind a password-only book, unlock it, then restore a pre-upgrade backup', 
   await historyPanel.locator('summary').click()
   await expect(historyPanel.locator('.pair').filter({ hasText: '恢复前' })).toHaveCount(0)
   await expect(historyPanel.locator('.pair').filter({ hasText: '绑定用户前' })).toHaveCount(0)
+
+  await openPage(page, '历史分析')
+  await click(page, '历史报表')
+  await page.locator('.historyTable').getByText('2025-01-31').click()
+  await expect(dialog.locator('.valueBox h2')).toContainText('9,876.54')
+  expect(await reportEvidence(page)).toEqual(Buffer.from('%PDF-1.5\nSynthetic\n%%EOF'))
+  await click(page, '关闭')
 
   // This is a real restored, old-order portfolio. No mocked API or external service.
   await openPage(page, '专项资产')

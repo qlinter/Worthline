@@ -31,7 +31,7 @@ Use Settings → User Guide or the included guides for details. AI Insights show
 3. Check assets, debts and missing quotes. At month end, open Review & Analysis → Monthly Review to reconcile balances.
 4. Create and verify a separate backup for each profile.
 
-Use the sidebar to switch books at the top and users at the bottom. Under Settings, open Data & Markets to manage files, backups, quotes and currencies. The eye icon temporarily masks amounts. Save your work and lock the app before leaving.
+Switch books at the top of the sidebar. The bottom shows your username and app version, with a lock or exit button beside your name. Under Settings, open Data & Markets to manage files, backups, quotes and currencies. The eye icon temporarily masks amounts. Save your work and lock the app before leaving.
 
 ## Books, accounts, categories and portfolios
 
@@ -437,7 +437,7 @@ In Data Management, search by file name, account or institution. Filter by origi
 
 ### Switch users
 
-Usernames are case sensitive. Each profile has separate data. Only one user can be signed in for a given data directory at a time. Save your work and select the sidebar username to switch or create another profile. Other tabs also sign out.
+Usernames are case sensitive. Each profile has separate data. Only one user can be signed in for a given data directory at a time. Save your work and open Settings → Data & Markets → Data Management. Under Data storage & security, select Switch user to sign in or create another profile. Other tabs also sign out.
 
 ### Move the live file
 

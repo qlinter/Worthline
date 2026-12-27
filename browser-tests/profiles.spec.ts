@@ -22,7 +22,13 @@ async function create(page: Page, name: string) {
 async function login(page: Page, name: string, secret = password) {
   await credentials(page, name, secret)
   await click(page, '登录')
-  await expect(btn(page, '切换用户')).toContainText(name)
+  await expect(page.locator('.profileName')).toContainText(name)
+}
+
+async function lock(page: Page) {
+  await click(page, '锁定账本')
+  await click(page, '确认锁定')
+  await expect(page.locator('.welcome')).toBeVisible()
 }
 
 test('separate logins, shared browser tabs, private exports and restore as a new account', async ({
@@ -34,7 +40,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/')
   await create(page, first)
-  await expect(btn(page, '切换用户')).toContainText(first)
+  await expect(page.locator('.profileName')).toContainText(first)
   await expect(page.getByLabel('切换账本').locator('option')).toHaveText(['个人', '合并'])
   await openPage(page, '账户与资产')
   await click(page, '自定义布局')
@@ -151,7 +157,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await create(page, first)
   await expect(page.getByRole('alert')).toContainText('用户名已使用')
   await create(page, second)
-  await expect(btn(page, '切换用户')).toContainText(second)
+  await expect(page.locator('.profileName')).toContainText(second)
   await expect(page.getByLabel('切换账本').locator('option')).toHaveText(['个人', '合并'])
   await openPage(page, '账户与资产')
   await expect(page.locator('.moduleBox').first()).toHaveAttribute('data-module', 'metrics')
@@ -177,8 +183,13 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(page.locator('.bookBranches')).toContainText('教育基金')
   await click(page, '关闭')
   await openPage(page, '总览')
-  await expect(page.locator('.profileSwitch')).toHaveAttribute('title', second + ' · 切换用户')
-  await expect(page.locator('.sideVersion')).toHaveText('本地加密')
+  const profile = page.locator('.profileName')
+  await expect(profile).toHaveAttribute('title', second)
+  await expect(page.locator('.sideBottom').getByRole('button')).toHaveCount(1)
+  await profile.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const { version } = await request<{ version: string }>(page, 'state')
+  await expect(page.locator('.sideVersion span')).toHaveText(['本地加密', 'v' + version])
   await openSettings(page)
   await expect(picker).toHaveValue('system')
   await expect(page.getByLabel('切换账本')).not.toContainText('甲的专项储蓄')
@@ -189,7 +200,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
       return {
         nav: size('nav button span'),
         tools: ['.settingsList button span', '.themePicker span'].map(size),
-        session: ['.profileSwitch span', '.sessionControl span'].map(size),
+        session: ['.profileName span', '.sessionControl span'].map(size),
         version: size('.sideVersion'),
       }
     })
@@ -218,7 +229,7 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   await expect(dialog.getByRole('alert')).toBeVisible()
   await expect(btn(page, '继续恢复主数据')).toHaveCount(0)
   await click(page, '取消')
-  await click(page, '切换用户')
+  await lock(page)
   await click(page, '从备份恢复')
   await dialog.locator('input[type=file]').setInputFiles(file)
   await dialog.getByLabel('备份用户名').fill(first)
@@ -243,26 +254,26 @@ test('separate logins, shared browser tabs, private exports and restore as a new
   ).toBeTruthy()
   await page.setViewportSize({ width: 1440, height: 970 })
   await click(page, '确认恢复')
-  await expect(btn(page, '切换用户')).toContainText(third)
+  await expect(page.locator('.profileName')).toContainText(third)
   await expect(page.locator('.bigNet')).toContainText('1,234.56')
   await openPage(page, '数据管理')
   await expect(page.getByLabel('切换账本')).toContainText('甲的专项储蓄')
   await expect(storage).toContainText(third)
   await expect(page.locator('.backupReminder')).toContainText('尚无手动备份记录')
-  await click(page, '切换用户')
+  await lock(page)
   await login(page, second)
   await expect(page.locator('.bigNet')).toContainText('¥ —')
-  await click(page, '切换用户')
+  await lock(page)
   await login(page, third, backupPassword)
   await expect(page.locator('.bigNet')).toContainText('1,234.56')
-  await click(page, '切换用户')
+  await lock(page)
   await login(page, first)
   await openSettings(page)
   await expect(picker).toHaveValue('dark')
   await openPage(page, '数据管理')
   await expect(storage).toContainText(firstTag)
   await expect(page.locator('.backupReminder')).toContainText('最新副本待验证')
-  await click(page, '切换用户')
+  await lock(page)
   const browserData = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
   for (const value of [first, second, third, password, backupPassword])
     expect(browserData).not.toContain(value)

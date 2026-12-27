@@ -684,8 +684,7 @@ textarea {
   gap: 5px;
   margin: 22px 0 12px;
 }
-.side nav :where(button, .themePicker),
-.profileSwitch {
+.side nav :where(button, .themePicker) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -699,8 +698,7 @@ textarea {
   border-radius: 10px;
   color: #c7d4ea;
 }
-.side nav :is(button, .themePicker) > svg,
-.profileSwitch > svg {
+.side nav :is(button, .themePicker) > svg {
   width: 18px;
   height: 18px;
   flex: none;
@@ -734,8 +732,7 @@ textarea {
   font-size: var(--type-control);
   font-weight: 400;
 }
-.side .settingsList :is(button, .themePicker) > svg,
-.profileSwitch > svg:first-child {
+.side .settingsList :is(button, .themePicker) > svg {
   width: 16px;
   height: 16px;
 }
@@ -755,7 +752,8 @@ textarea {
   color: #a9bfdd;
   font-size: var(--type-small);
 }
-.profileSwitch,
+.profileName,
+.demoProfile,
 .side .sessionControl {
   font-size: var(--type-caption);
   font-weight: 400;
@@ -765,7 +763,6 @@ textarea {
   border-radius: 8px;
 }
 .side nav button:hover,
-.profileSwitch:hover,
 .side .sessionControl:hover {
   color: white;
 }
@@ -775,32 +772,24 @@ textarea {
   margin-top: 6px;
   border-top: 1px solid #ffffff14;
 }
-.profileSwitch,
+.profileName,
 .demoProfile {
+  display: flex;
+  align-items: center;
   min-width: 0;
   flex: 1;
   gap: 5px;
   padding-inline: 8px 0;
 }
-.profileSwitch span {
+.profileName span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.profileSwitch > svg:last-child {
-  width: 12px;
-  height: 12px;
-  color: #97aac7;
-}
-@media (min-width: 981px) and (max-width: 1399px) {
-  .profileSwitch > svg:last-child {
-    display: none;
-  }
-}
-.demoProfile {
-  color: #c6d3e9;
-  font-size: var(--type-caption);
+.profileName > svg {
+  flex: none;
+  color: #9cb2d3;
 }
 .side .sessionControl {
   width: auto;
@@ -815,13 +804,19 @@ textarea {
 }
 .side .sideVersion {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
   color: #92a6c6;
   font-size: var(--type-small);
   line-height: 1.4;
-  padding: 6px 12px 0;
+  padding: 6px 8px 0;
   white-space: nowrap;
+}
+.sideVersion > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .side button:focus-visible {
   outline: 2px solid #a1c4ff;
@@ -1025,7 +1020,7 @@ textarea {
   .collapsed .brand > span,
   .collapsed .switcher > :is(div, svg),
   .collapsed .themePicker span,
-  .collapsed .profileSwitch > :is(span, svg:last-child),
+  .collapsed .profileName span,
   .collapsed .sideVersion,
   .collapsed .demoProfile,
   .collapsed .sessionControl span,
@@ -1033,7 +1028,7 @@ textarea {
     display: none;
   }
   .collapsed .switcher,
-  .collapsed .profileSwitch,
+  .collapsed .profileName,
   .collapsed .side nav :is(button, .themePicker) {
     justify-content: center;
     padding: 0;
@@ -1049,7 +1044,7 @@ textarea {
   .collapsed .side .settingsList :is(button, .themePicker) {
     min-height: 38px;
   }
-  .collapsed .profileSwitch {
+  .collapsed .profileName {
     flex: none;
     width: 100%;
   }
@@ -1120,7 +1115,7 @@ textarea {
   .side nav > button,
   .side .settingsList :is(button, .themePicker),
   .side .sessionControl,
-  .side .profileSwitch {
+  .side .profileName {
     min-height: 34px;
   }
   .bookDock {
@@ -1134,7 +1129,7 @@ textarea {
 @media (min-width: 981px) and (max-height: 790px) {
   .collapsed .side nav :is(button, .themePicker),
   .collapsed .side .settingsList :is(button, .themePicker),
-  .collapsed .side .profileSwitch {
+  .collapsed .side .profileName {
     min-height: 36px;
   }
 }

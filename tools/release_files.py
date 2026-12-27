@@ -25,7 +25,10 @@ class Edition:
 
 CLI = Edition("Worthline", "__main__.py", f"Worthline-v{VERSION}-Windows-x64.zip", "SHA256SUMS.txt")
 GUI = Edition(
-    "Worthline启动器", "launcher.py", "Worthline启动器-Windows-x64.zip", "SHA256SUMS-launcher.txt"
+    "Worthline启动器",
+    "launcher.py",
+    f"Worthline-Desktop-v{VERSION}-Windows-x64.zip",
+    "SHA256SUMS-launcher.txt",
 )
 
 

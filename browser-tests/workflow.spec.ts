@@ -1,4 +1,4 @@
-import { btn, click, openPage, lastMonth } from './navigation'
+import { btn, click, openPage, lastMonth, reportEvidence } from './navigation'
 import { test, expect, Page } from '@playwright/test'
 import { mkdirSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -289,13 +289,7 @@ test('new vault, import, edits, quote overrides, monthly reconciliation, backup 
   await click(page, '历史报表')
   await page.getByRole('row').filter({ hasText: '65,300' }).click()
   await expect(modal(page)).toContainText('65,300.00')
-  await modal(page)
-    .getByText(/本期凭证/)
-    .click()
-  const saved = page.waitForEvent('download')
-  page.once('dialog', (dialog) => dialog.accept())
-  await modal(page).getByRole('button', { name: '另存' }).click()
-  expect(readFileSync(await (await saved).path())).toEqual(attachment)
+  expect(await reportEvidence(page)).toEqual(attachment)
   await click(page, '关闭')
   await openPage(page, '数据管理')
   await expect(page.locator('.sideBottom')).toBeVisible()

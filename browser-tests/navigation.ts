@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, type Page } from '@playwright/test'
 import { sections, pageTitles } from '../ui/pages'
 
@@ -6,6 +7,16 @@ export const click = (page: Page, label: string) => btn(page, label).click()
 
 export const dialog = (page: Page) => page.getByRole('dialog')
 export const field = (page: Page, name: string) => dialog(page).getByLabel(name, { exact: true })
+
+export async function reportEvidence(page: Page) {
+  await dialog(page)
+    .getByText(/本期凭证/)
+    .click()
+  const saved = page.waitForEvent('download')
+  page.once('dialog', (prompt) => prompt.accept())
+  await dialog(page).getByRole('button', { name: '另存' }).click()
+  return readFileSync(await (await saved).path())
+}
 
 export async function waitForCharts(page: Page) {
   // ResizeObserver resizes each ECharts canvas after the layout pass.
