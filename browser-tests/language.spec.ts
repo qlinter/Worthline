@@ -39,6 +39,17 @@ async function english(page: Page) {
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
 }
 
+test('overview trend labels follow the selected language in both directions', async ({ page }) => {
+  await openDemo(page)
+  const trend = page.locator('.trendWrap svg').first()
+  await expect(trend).toContainText(/\d万/)
+  await english(page)
+  await expect(trend).toContainText(/\dM/)
+  await expect(trend).not.toContainText('万')
+  await lang(page).selectOption('zh')
+  await expect(trend).toContainText(/\d万/)
+})
+
 test('English settings keep the language and its value on one line at desktop widths', async ({ page }) => {
   await openDemo(page)
   await english(page)

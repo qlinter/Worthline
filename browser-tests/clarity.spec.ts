@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { axisAmount, cash, money, percentText, qty, storedPercent, sumValues, unitPrice } from '../ui/amounts'
+import { isEnglish } from '../ui/i18n'
 import { btn, click, openDemo, openPage, request } from './navigation'
 
 test('number formats preserve exact cents, raw quantities and consistent currency signs', () => {
@@ -23,7 +24,8 @@ test('number formats preserve exact cents, raw quantities and consistent currenc
   expect(sumValues(['9007199254740993.00000000000000001', '-9007199254740993'])).toBe('0.00000000000000001')
   expect(qty('1200.1', 2)).toBe('1,200.10')
   expect(qty('1200.0001', 2)).toBe('1,200.0001')
-  expect(axisAmount(-23500)).toBe('−2.35万')
+  // This check runs in Node, whose locale is independent of Playwright's browser context.
+  expect(axisAmount(-23500)).toBe(isEnglish() ? '−23.5K' : '−2.35万')
   expect([money(null, 'USD'), cash(null), unitPrice(null), percentText(null), qty(null)]).toEqual(
     Array(5).fill('—'),
   )
